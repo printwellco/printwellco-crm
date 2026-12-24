@@ -139,7 +139,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 </table></div>
 
 
-<div class="card" style="margin-top:16px" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 — every customer conversation, assistant and agent</div>
+<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 — every customer conversation, assistant and agent</div>
 <div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
 <div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
@@ -196,7 +196,7 @@ function quick(b){document.getElementById('reply').value=b.textContent;sendReply
 renderList();openChat(0);
 </script>
 </main></div>
-<div class="card" style="margin-top:16px" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">Incoming calls on 987 987 6460 ring here. The assigned agent answers in the browser.</div>
+<div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">Incoming calls on 987 987 6460 ring here. The assigned agent answers in the browser.</div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0"><button class="btn" onclick="testCall()">Simulate Incoming Call</button><span style="align-self:center;color:#6b7280;font-size:13px">Status: <b id="callstatus">Ready</b></span></div>
 <table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent</th><th>Type</th><th>Duration</th><th>Status</th></tr>
 <tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>Incoming</td><td>—</td><td>No calls yet</td></tr></table></div>
@@ -213,7 +213,7 @@ function testCall(){document.getElementById('callwin').style.display='grid';docu
 function answerCall(){document.getElementById('callstatus').textContent='On call';callS=0;clearInterval(callT);callT=setInterval(()=>{callS++;document.getElementById('calltimer').textContent='Connected • '+Math.floor(callS/60)+':'+String(callS%60).padStart(2,'0');},1000);}
 function endCall(x){clearInterval(callT);document.getElementById('callwin').style.display='none';document.getElementById('callstatus').textContent=x;document.getElementById('calltimer').textContent='';}
 </script>
-<div class="card" style="margin-top:16px" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders</div>
+<div class="card" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center">
 <select id="shopRange" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="custom">Custom dates</option></select>
 <input type="date" id="shopFrom" onchange="shopFilter()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -300,7 +300,7 @@ function showView(v,el){
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify'].includes(c.id))dash.push(c);});
   dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});
   ['inbox','calls','shopify'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
-  window.scrollTo({top:0,behavior:'smooth'});
+  window.scrollTo(0,0);
 }
 document.addEventListener('DOMContentLoaded',()=>showView('dashboard',document.querySelector('.side a')));
 </script>
