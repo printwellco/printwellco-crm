@@ -109,36 +109,6 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 </div>
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input placeholder="Search leads, names or numbers…"><button class="btn">+ New Lead</button></div></div>
-<div class="kpis">
-<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
-<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
-<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num">0</div><div class="lbl">Follow-ups Today</div><div class="delta">No lead left unattended</div></div>
-<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num">₹0</div><div class="lbl">Order Value</div><div class="delta">Confirmed orders total</div></div>
-</div>
-<div class="grid">
-<div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
-<div class="pipe">
-<div class="stage"><b>0</b><span>NEW LEAD</span></div>
-<div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
-<div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
-<div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
-<div class="stage"><b>0</b><span>DELIVERED</span></div>
-</div>
-<div class="empty"><div class="big">🎁</div>No leads yet.<br>Meta connect hote hi leads yahan apne aap aani shuru ho jayengi.</div>
-</div>
-<div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
-<div class="agent"><div class="av" style="background:#7c3aed">A1</div><div><b>Agent 1</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
-<div class="agent"><div class="av" style="background:#db2777">A2</div><div><b>Agent 2</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
-<div class="agent"><div class="av" style="background:#f59e0b">A3</div><div><b>Agent 3</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
-<div class="agent"><div class="av" style="background:#111827">T</div><div><b>Tarun (Admin)</b><span>All leads and reports</span></div><span class="pill">Admin</span></div>
-</div>
-</div>
-<div class="card" style="margin-top:16px"><h3>Recent Leads</h3><div class="sub">Latest leads from Meta and WhatsApp</div>
-<table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
-<tr><td colspan="6" class="empty">New leads will appear here with name, number, requirement, agent and status.</td></tr>
-</table></div>
-
-
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 — every customer conversation, assistant and agent</div>
 <div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
@@ -255,6 +225,36 @@ document.getElementById('shopBody').innerHTML=
 (o.note?'<br><br><b>Note:</b> '+o.note:'')+(o.tags?'<br><b>Tags:</b> '+o.tags:'')+(o.source?'<br><b>Source:</b> '+o.source:'');
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
+<div class="kpis">
+<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
+<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
+<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num">0</div><div class="lbl">Follow-ups Today</div><div class="delta">No lead left unattended</div></div>
+<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num">₹0</div><div class="lbl">Order Value</div><div class="delta">Confirmed orders total</div></div>
+</div>
+<div class="grid">
+<div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
+<div class="pipe">
+<div class="stage"><b>0</b><span>NEW LEAD</span></div>
+<div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
+<div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
+<div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
+<div class="stage"><b>0</b><span>DELIVERED</span></div>
+</div>
+<div class="empty"><div class="big">🎁</div>No leads yet.<br>Meta connect hote hi leads yahan apne aap aani shuru ho jayengi.</div>
+</div>
+<div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
+<div class="agent"><div class="av" style="background:#7c3aed">A1</div><div><b>Agent 1</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
+<div class="agent"><div class="av" style="background:#db2777">A2</div><div><b>Agent 2</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
+<div class="agent"><div class="av" style="background:#f59e0b">A3</div><div><b>Agent 3</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
+<div class="agent"><div class="av" style="background:#111827">T</div><div><b>Tarun (Admin)</b><span>All leads and reports</span></div><span class="pill">Admin</span></div>
+</div>
+</div>
+<div class="card" style="margin-top:16px"><h3>Recent Leads</h3><div class="sub">Latest leads from Meta and WhatsApp</div>
+<table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
+<tr><td colspan="6" class="empty">New leads will appear here with name, number, requirement, agent and status.</td></tr>
+</table></div>
+
+
 <div id="chatwin" style="position:fixed;inset:0;background:rgba(23,10,54,.55);backdrop-filter:blur(3px);z-index:60;display:none;place-items:center;padding:14px">
 <div style="background:#ece5f7;width:100%;max-width:760px;height:min(94dvh,820px);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(0,0,0,.35)">
 <div id="winhead" style="background:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #eee9fb"></div>
