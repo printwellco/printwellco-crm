@@ -3,3 +3,4 @@
  Bot v4.
  Bot v5.
  Bot v6.
+ Bot v7.
