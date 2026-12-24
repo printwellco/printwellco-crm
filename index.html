@@ -88,12 +88,10 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <div class="logo"><div class="mark">P</div><div><b>Print Well Co.</b><span>CRM • Leads • Orders</span></div></div>
 <nav>
 <a class="active" href="#" onclick="showView('dashboard',this);return false">▦ Dashboard</a>
-<a href="#" onclick="showView('dashboard',this);return false">◎ Leads <span class="dot"></span></a>
 <a href="#inbox" onclick="showView('inbox',this);return false">💬 WhatsApp Inbox</a>
 <a href="#calls" onclick="showView('calls',this);return false">📞 Calls</a>
-<a href="#shopify" onclick="showView('shopify',this);return false">🛍️ Shopify</a>
+<a href="#shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
 <a href="#" onclick="showView('dashboard',this);return false">👥 Agents</a>
-<a href="#" onclick="showView('shopify',this);return false">🧾 Orders</a>
 <a href="#" onclick="showView('dashboard',this);return false">📣 Meta Leads</a>
 <a href="#" onclick="showView('dashboard',this);return false">📊 Reports</a>
 <a href="#" onclick="showView('dashboard',this);return false">⚙ Settings</a>
@@ -105,7 +103,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <button class="btn mnav" onclick="showView('dashboard',this)">Dashboard</button>
 <button class="btn mnav" onclick="showView('inbox',this)">WhatsApp Inbox</button>
 <button class="btn mnav" onclick="showView('calls',this)">Calls</button>
-<button class="btn mnav" onclick="showView('shopify',this)">Shopify</button>
+<button class="btn mnav" onclick="showView('shopify',this)">Shopify Orders</button>
 </div>
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input placeholder="Search leads, names or numbers…"><button class="btn">+ New Lead</button></div></div>
@@ -294,7 +292,7 @@ openWindow(cur);inp.value='';}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify'};const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders'};const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
   if(el)el.classList.add('active');
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify'].includes(c.id))dash.push(c);});
