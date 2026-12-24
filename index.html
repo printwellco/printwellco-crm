@@ -77,7 +77,7 @@ table{display:block;overflow-x:auto;white-space:nowrap}
 </div></div>
 <script>
 function doLogin(){const pw=document.getElementById('pw').value;
-if(pw!=='printwell'){document.getElementById('err').textContent='Incorrect password. Please try again.';return;}
+if(pw!==(localStorage.getItem('pwc_pass')||'printwell')){document.getElementById('err').textContent='Incorrect password. Please try again.';return;}
 const who=document.getElementById('who').value;localStorage.setItem('pwc_user',who);
 document.getElementById('login').style.display='none';
 const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+who.replace(' (Admin)','')+' 👋';}
@@ -91,10 +91,10 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <a href="#inbox" onclick="showView('inbox',this);return false">💬 WhatsApp Inbox</a>
 <a href="#calls" onclick="showView('calls',this);return false">📞 Calls</a>
 <a href="#shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
-<a href="#" onclick="showView('dashboard',this);return false">👥 Agents</a>
-<a href="#" onclick="showView('dashboard',this);return false">📣 Meta Leads</a>
-<a href="#" onclick="showView('dashboard',this);return false">📊 Reports</a>
-<a href="#" onclick="showView('dashboard',this);return false">⚙ Settings</a>
+<a href="#" onclick="showView('settings',this);return false">👥 Agents</a>
+<a href="#" onclick="showView('metaleads',this);return false">📣 Meta Leads</a>
+<a href="#" onclick="showView('reports',this);return false">📊 Reports</a>
+<a href="#" onclick="showView('settings',this);return false">⚙ Settings</a>
 </nav>
 <div class="side-foot"><b><a href="#" onclick="localStorage.removeItem('pwc_user');location.reload()" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
 </aside>
@@ -222,6 +222,32 @@ document.getElementById('shopBody').innerHTML=
 (o.note?'<br><br><b>Note:</b> '+o.note:'')+(o.tags?'<br><b>Tags:</b> '+o.tags:'')+(o.source?'<br><b>Source:</b> '+o.source:'');
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
+<div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls. Changes save on this device until team accounts are connected.</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+<div><b>Change Password</b><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="savePass()">Save Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
+<div><b>Admin Alert Number</b><input id="adminnum" placeholder="9891773857" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
+<div><b>Team Agents</b><div id="agentfields"></div><button class="btn" onclick="saveAgents()" style="margin-top:10px">Save Agents</button><div style="color:#6b7280;font-size:12.5px;margin-top:8px">Agent WhatsApp stays normal. Numbers are used only for alerts.</div></div>
+</div></div>
+<div class="card" id="followups" style="margin-top:16px"><h3>Follow-up Reminders</h3><div class="sub">Reminder triggers 5 minutes before. Missed follow-ups escalate to Admin.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
+<div id="fuList" style="margin-top:14px"></div></div>
+<div class="card" id="metaleads"><h3>Meta Leads</h3><div class="sub">Facebook and Instagram ad leads will appear here once connected.</div><p style="color:#6b7280">No Meta leads yet.</p></div>
+<div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
+<div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
+<script>
+function savePass(){const v=document.getElementById('newpass').value;if(v.length<4){alert('Password too short');return;}localStorage.setItem('pwc_pass',v);document.getElementById('passmsg').textContent='Password changed. Use it next login.';}
+function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementById('adminnum').value);localStorage.setItem('pwc_remmin',document.getElementById('remmin').value);localStorage.setItem('pwc_escmin',document.getElementById('escmin').value);alert('Settings saved');}
+function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
+function renderAgents(){const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
+function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
+function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
+function addFollowup(){const f=fuData();f.push({name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
+function doneFu(i){const f=fuData();f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
+function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:10px;align-items:center;padding:11px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+x.name+'</b> — '+x.note+'<div style="color:#6b7280;font-size:12.5px">'+x.agent+' | '+new Date(x.time).toLocaleString('en-IN')+'</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
+function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
+function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(t-now<=rem&&t-now>0&&!x._rem){x._rem=1;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!x._esc){x._esc=1;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});}
+document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'9891773857';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
+</script>
 <div class="kpis">
 <div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
 <div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
@@ -292,12 +318,12 @@ openWindow(cur);inp.value='';}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders'};const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta Leads',reports:'Reports'};const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
   if(el)el.classList.add('active');
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
-  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify'].includes(c.id))dash.push(c);});
+  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','reports'].includes(c.id))dash.push(c);});
   dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});
-  ['inbox','calls','shopify'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
+  ['inbox','calls','shopify','settings','metaleads','reports'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
   window.scrollTo(0,0);
 }
 document.addEventListener('DOMContentLoaded',()=>showView('dashboard',document.querySelector('.side a')));
