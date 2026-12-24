@@ -10,7 +10,7 @@ aside{width:248px;background:linear-gradient(180deg,#2a0a5e,#4c1d95 55%,#5b21b6)
 .logo .mark{width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#f59e0b,#ec4899);display:grid;place-items:center;font-weight:800;font-size:20px}
 .logo b{font-size:17px;display:block}.logo span{font-size:12px;opacity:.75}
 nav a{display:flex;align-items:center;gap:11px;color:#e9e4ff;text-decoration:none;padding:11px 12px;border-radius:11px;font-size:14.5px;font-weight:500}
-nav a:hover{background:rgba(255,255,255,.09)}nav a.active{background:#fff;color:#4c1d95;font-weight:700}
+nav a:hover{background:rgba(255,255,255,.09)}nav a.active{background:rgba(251,191,36,.22);color:#fde68a;font-weight:700;border:1px solid rgba(251,191,36,.45)}
 nav .dot{width:8px;height:8px;border-radius:50%;background:#fbbf24;margin-left:auto}
 .side-foot{margin-top:auto;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:14px;font-size:13px;line-height:1.5}
 main{flex:1;padding:26px 30px;max-width:1280px;margin:0 auto;width:100%}
@@ -44,6 +44,7 @@ html{-webkit-text-size-adjust:100%}
 body{overflow-x:hidden}
 img,table{max-width:100%}
 @media(max-width:900px){
+#mobilenav{display:flex!important}.mnav{white-space:nowrap;background:#ede9fe;color:#4c1d95}.mnav.active{background:#5b21b6;color:#fff}
 main{padding:16px 14px}
 .top h1{font-size:22px}
 .search{width:100%}.search input{flex:1;width:auto;font-size:16px}
@@ -100,6 +101,12 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <div class="side-foot"><b><a href="#" onclick="localStorage.removeItem('pwc_user');location.reload()" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
 </aside>
 <main>
+<div id="mobilenav" style="display:none;gap:8px;overflow-x:auto;padding:4px 0 14px;-webkit-overflow-scrolling:touch">
+<button class="btn mnav" onclick="showView('dashboard',this)">Dashboard</button>
+<button class="btn mnav" onclick="showView('inbox',this)">WhatsApp Inbox</button>
+<button class="btn mnav" onclick="showView('calls',this)">Calls</button>
+<button class="btn mnav" onclick="showView('shopify',this)">Shopify</button>
+</div>
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input placeholder="Search leads, names or numbers…"><button class="btn">+ New Lead</button></div></div>
 <div class="kpis">
@@ -287,7 +294,7 @@ openWindow(cur);inp.value='';}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('.side a').forEach(a=>a.classList.remove('active'));
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify'};const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
   if(el)el.classList.add('active');
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify'].includes(c.id))dash.push(c);});
