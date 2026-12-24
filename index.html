@@ -39,7 +39,29 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;colo
 td{padding:13px 8px;border-bottom:1px solid #f5f2fd}
 .empty{text-align:center;color:#6b6486;padding:34px 10px}.empty .big{font-size:34px;margin-bottom:8px}
 </style></head>
-<body><div class="app">
+<body>
+<div id="login" style="position:fixed;inset:0;background:linear-gradient(135deg,#2a0a5e,#5b21b6);display:grid;place-items:center;z-index:50;padding:20px">
+<div style="background:#fff;border-radius:22px;padding:34px;width:100%;max-width:400px;box-shadow:0 24px 60px rgba(0,0,0,.3)">
+<div style="text-align:center;margin-bottom:22px"><div style="width:54px;height:54px;border-radius:15px;background:linear-gradient(135deg,#f59e0b,#ec4899);display:grid;place-items:center;color:#fff;font-weight:800;font-size:24px;margin:0 auto 12px">P</div>
+<b style="font-size:20px">Print Well Co. CRM</b><div style="color:#6b6486;font-size:13.5px;margin-top:4px">Team login — apna account chuno</div></div>
+<label style="font-size:13px;font-weight:600">Kaun login kar raha hai?</label>
+<select id="who" style="width:100%;padding:12px;border:1px solid #e2ddf5;border-radius:11px;margin:6px 0 14px;font:inherit">
+<option>Tarun (Admin)</option><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select>
+<label style="font-size:13px;font-weight:600">Password</label>
+<input id="pw" type="password" placeholder="Password daalo" style="width:100%;padding:12px;border:1px solid #e2ddf5;border-radius:11px;margin:6px 0 6px;font:inherit">
+<div id="err" style="color:#dc2626;font-size:13px;min-height:18px"></div>
+<button class="btn" style="width:100%;padding:13px" onclick="doLogin()">Login karo</button>
+<div style="text-align:center;color:#6b6486;font-size:12.5px;margin-top:14px">Demo password: <b>printwell</b> — asli password baad mein har agent ka alag set hoga</div>
+</div></div>
+<script>
+function doLogin(){const pw=document.getElementById('pw').value;
+if(pw!=='printwell'){document.getElementById('err').textContent='Password galat hai, dobara try karo.';return;}
+const who=document.getElementById('who').value;localStorage.setItem('pwc_user',who);
+document.getElementById('login').style.display='none';
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Namaste, '+who.replace(' (Admin)','')+' 👋';}
+if(localStorage.getItem('pwc_user')){document.getElementById('login').style.display='none';}
+</script>
+<div class="app">
 <aside>
 <div class="logo"><div class="mark">P</div><div><b>Print Well Co.</b><span>CRM • Leads • Orders</span></div></div>
 <nav>
@@ -52,7 +74,7 @@ td{padding:13px 8px;border-bottom:1px solid #f5f2fd}
 <a href="#">📊 Reports</a>
 <a href="#">⚙ Settings</a>
 </nav>
-<div class="side-foot"><b>Bot Status</b><br>WhatsApp bot setup pending — Meta test number connect hote hi live hoga.</div>
+<div class="side-foot"><b><a href="#" onclick="localStorage.removeItem('pwc_user');location.reload()" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>WhatsApp bot setup pending — Meta test number connect hote hi live hoga.</div>
 </aside>
 <main>
 <div class="top"><div><h1>Namaste, Tarun 👋</h1><p>Aaj ka kaam ek nazar mein — leads, follow-ups aur orders.</p></div>
