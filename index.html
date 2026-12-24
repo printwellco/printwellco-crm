@@ -45,7 +45,7 @@ td{padding:13px 8px;border-bottom:1px solid #f5f2fd}
 <nav>
 <a class="active" href="#">▦ Dashboard</a>
 <a href="#">◎ Leads <span class="dot"></span></a>
-<a href="#">💬 WhatsApp Inbox</a>
+<a href="#inbox">💬 WhatsApp Inbox</a>
 <a href="#">👥 Agents</a>
 <a href="#">🧾 Orders</a>
 <a href="#">📣 Meta Leads</a>
@@ -85,4 +85,30 @@ td{padding:13px 8px;border-bottom:1px solid #f5f2fd}
 <table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
 <tr><td colspan="6" class="empty">Leads aate hi yahan dikhengi — naam, number, requirement, agent aur status ke saath.</td></tr>
 </table></div>
+
+<div class="card" style="margin-top:16px" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 par aane wale saare customer chats — bot pehle reply karega, phir agent sambhalega</div>
+<div style="display:grid;grid-template-columns:320px 1fr;gap:0;border:1px solid #eee9fb;border-radius:16px;overflow:hidden">
+<div style="border-right:1px solid #eee9fb;background:#fbfaff">
+<div style="padding:14px;border-bottom:1px solid #eee9fb"><input placeholder="Chat search karo…" style="width:100%;padding:10px 14px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"></div>
+<div id="chatlist"></div>
+</div>
+<div style="display:flex;flex-direction:column;min-height:420px">
+<div id="chathead" style="padding:14px 18px;border-bottom:1px solid #eee9fb;font-weight:700">Koi chat chuno</div>
+<div id="chatbody" style="flex:1;padding:18px;background:#f7f5ff;display:flex;flex-direction:column;gap:8px"></div>
+<div style="padding:12px;border-top:1px solid #eee9fb;display:flex;gap:8px"><input id="reply" placeholder="Agent reply likho… (customer ko 987 number se jayega)" style="flex:1;padding:11px 14px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><button class="btn" onclick="sendReply()">Bhejo</button></div>
+</div></div>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Ye demo chats hain samjhane ke liye. Meta test number connect hote hi asli customer chats yahan aayengi, har chat apne agent ko allot hogi.</p>
+</div>
+<script>
+const chats=[
+{name:'Demo Customer 1',phone:'98XXXXXX01',agent:'Agent 1',status:'Bot handle kar raha hai',msgs:[['c','Birthday ke liye photo frame chahiye'],['b','Namaste! Print Well Co. mein swagat hai 🎁 Ye best options hain: Birthday Photo Frame ₹699. Photo bhej dijiye, preview bana deta hoon.']]},
+{name:'Demo Customer 2',phone:'98XXXXXX02',agent:'Agent 2',status:'Agent ke paas hai',msgs:[['c','Corporate gifting ke liye 100 mug chahiye'],['b','Dhanyavaad! Bulk order hamari team personally handle karegi, details aage bhej di hain. 🙏']]},
+{name:'Demo Customer 3',phone:'98XXXXXX03',agent:'Agent 3',status:'Order confirm',msgs:[['c','Preview pasand aaya, payment kar diya'],['b','Perfect! Order confirm ho gaya hai ✅ Delivery update yahin milega.']]}];
+let cur=0;
+function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>`<div onclick="openChat(${i})" style="padding:14px;cursor:pointer;border-bottom:1px solid #f0ecfb;${i===cur?'background:#ede9fe':''}"><b style="font-size:14.5px">${c.name}</b><div style="font-size:12.5px;color:#6b6486">${c.phone} • ${c.agent}</div><span style="font-size:11px;font-weight:700;color:#5b21b6">${c.status}</span></div>`).join('');}
+function openChat(i){cur=i;const c=chats[i];document.getElementById('chathead').textContent=c.name+' • '+c.agent+' • '+c.status;
+document.getElementById('chatbody').innerHTML=c.msgs.map(m=>`<div style="max-width:75%;padding:10px 14px;border-radius:14px;font-size:14px;line-height:1.45;${m[0]==='c'?'align-self:flex-start;background:#fff;border:1px solid #eee9fb':'align-self:flex-end;background:#5b21b6;color:#fff'}">${m[1]}</div>`).join('');renderList();}
+function sendReply(){const i=document.getElementById('reply');if(!i.value.trim())return;chats[cur].msgs.push(['b',i.value.trim()]);i.value='';openChat(cur);}
+renderList();openChat(0);
+</script>
 </main></div></body></html>
