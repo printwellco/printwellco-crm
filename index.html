@@ -13,8 +13,8 @@ nav a{display:flex;align-items:center;gap:11px;color:#e9e4ff;text-decoration:non
 nav a:hover{background:rgba(255,255,255,.09)}nav a.active{background:rgba(251,191,36,.22);color:#fde68a;font-weight:700;border:1px solid rgba(251,191,36,.45)}
 nav .dot{width:8px;height:8px;border-radius:50%;background:#fbbf24;margin-left:auto}
 .side-foot{margin-top:auto;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:14px;font-size:13px;line-height:1.5}
-main{flex:1;padding:26px 30px;max-width:1280px;margin:0 auto;width:100%}
-.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+main{flex:1;padding:20px 26px;max-width:1280px;margin:0 auto;width:100%}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .top h1{margin:0;font-size:27px;letter-spacing:-.02em}.top p{margin:4px 0 0;color:#6b6486;font-size:14px}
 .search{display:flex;gap:10px;align-items:center}
 .search input{padding:11px 16px;border:1px solid #e2ddf5;border-radius:12px;width:260px;font:inherit;background:#fff}
@@ -294,7 +294,7 @@ openWindow(cur);inp.value='';}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify'};const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify'};const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
   if(el)el.classList.add('active');
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify'].includes(c.id))dash.push(c);});
