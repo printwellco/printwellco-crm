@@ -135,7 +135,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 </div></div>
 <div id="custinfo" style="background:#fbfaff;border-left:1px solid #eee9fb;padding:18px"></div>
 </div>
-<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Demo chats hain samjhane ke liye. Meta test number connect hote hi asli customer chats yahan aayengi — bot ki baat, agent ki baat, sab ek jagah dikhega.</p>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Demo chats for preview. Real customer chats will appear here once the official number is live.</p>
 </div>
 <script>
 const chats=[
@@ -165,7 +165,6 @@ function sendReply(){const i=document.getElementById('reply');if(!i.value.trim()
 function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();openChat(0);
 </script>
-</main></div>
 <div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">Incoming calls on 987 987 6460 ring here. The assigned agent answers in the browser.</div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0"><button class="btn" onclick="testCall()">Simulate Incoming Call</button><span style="align-self:center;color:#6b7280;font-size:13px">Status: <b id="callstatus">Ready</b></span></div>
 <table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent</th><th>Type</th><th>Duration</th><th>Status</th></tr>
@@ -255,6 +254,7 @@ shopRender();</script>
 </table></div>
 
 
+</main></div>
 <div id="chatwin" style="position:fixed;inset:0;background:rgba(23,10,54,.55);backdrop-filter:blur(3px);z-index:60;display:none;place-items:center;padding:14px">
 <div style="background:#ece5f7;width:100%;max-width:760px;height:min(94dvh,820px);border-radius:22px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(0,0,0,.35)">
 <div id="winhead" style="background:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #eee9fb"></div>
