@@ -38,7 +38,28 @@ main{flex:1;padding:26px 30px;max-width:1280px;margin:0 auto;width:100%}
 table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;color:#6b6486;font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:10px 8px;border-bottom:1px solid #eee9fb}
 td{padding:13px 8px;border-bottom:1px solid #f5f2fd}
 .empty{text-align:center;color:#6b6486;padding:34px 10px}.empty .big{font-size:34px;margin-bottom:8px}
-</style></head>
+</style>
+<style>
+html{-webkit-text-size-adjust:100%}
+body{overflow-x:hidden}
+img,table{max-width:100%}
+@media(max-width:900px){
+main{padding:16px 14px}
+.top h1{font-size:22px}
+.search{width:100%}.search input{flex:1;width:auto;font-size:16px}
+input,select{font-size:16px!important}
+.kpis{grid-template-columns:1fr 1fr;gap:10px}
+.kpi{padding:15px}.kpi .num{font-size:24px}
+.pipe{grid-template-columns:repeat(2,1fr)}
+.card{padding:16px;border-radius:16px}
+#inbox>div:nth-of-type(2){display:flex!important;flex-direction:column}
+#chatlist{max-height:300px}
+#custinfo{border-left:none!important;border-top:1px solid #eee9fb}
+table{display:block;overflow-x:auto;white-space:nowrap}
+}
+@media(max-width:480px){.kpis{grid-template-columns:1fr 1fr}.pipe{grid-template-columns:1fr 1fr}}
+</style>
+</head>
 <body>
 <div id="login" style="position:fixed;inset:0;background:linear-gradient(135deg,#2a0a5e,#5b21b6);display:grid;place-items:center;z-index:50;padding:20px">
 <div style="background:#fff;border-radius:22px;padding:34px;width:100%;max-width:400px;box-shadow:0 24px 60px rgba(0,0,0,.3)">
