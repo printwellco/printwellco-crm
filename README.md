@@ -5,3 +5,5 @@
  Bot v6.
  Bot v7.
  Bot v8.
+ 
+Token update redeploy.
