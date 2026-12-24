@@ -108,29 +108,61 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <tr><td colspan="6" class="empty">Leads aate hi yahan dikhengi — naam, number, requirement, agent aur status ke saath.</td></tr>
 </table></div>
 
-<div class="card" style="margin-top:16px" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 par aane wale saare customer chats — bot pehle reply karega, phir agent sambhalega</div>
-<div style="display:grid;grid-template-columns:320px 1fr;gap:0;border:1px solid #eee9fb;border-radius:16px;overflow:hidden">
-<div style="border-right:1px solid #eee9fb;background:#fbfaff">
-<div style="padding:14px;border-bottom:1px solid #eee9fb"><input placeholder="Chat search karo…" style="width:100%;padding:10px 14px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"></div>
-<div id="chatlist"></div>
-</div>
-<div style="display:flex;flex-direction:column;min-height:420px">
-<div id="chathead" style="padding:14px 18px;border-bottom:1px solid #eee9fb;font-weight:700">Koi chat chuno</div>
-<div id="chatbody" style="flex:1;padding:18px;background:#f7f5ff;display:flex;flex-direction:column;gap:8px"></div>
-<div style="padding:12px;border-top:1px solid #eee9fb;display:flex;gap:8px"><input id="reply" placeholder="Agent reply likho… (customer ko 987 number se jayega)" style="flex:1;padding:11px 14px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><button class="btn" onclick="sendReply()">Bhejo</button></div>
+
+<div class="card" style="margin-top:16px" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 — har customer chat, bot aur agent ki baat-cheet ke saath</div>
+<div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
+<div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
+<div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
+<input placeholder="🔍 Naam ya number search karo" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
+<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+<span style="font-size:12px;font-weight:700;background:#5b21b6;color:#fff;padding:5px 11px;border-radius:99px">Sab Chats</span>
+<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">Bot ke paas</span>
+<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">Agent ke paas</span>
+<span style="font-size:12px;font-weight:700;background:#fef3c7;color:#92400e;padding:5px 11px;border-radius:99px">Reply Pending</span>
 </div></div>
-<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Ye demo chats hain samjhane ke liye. Meta test number connect hote hi asli customer chats yahan aayengi, har chat apne agent ko allot hogi.</p>
+<div id="chatlist" style="overflow:auto"></div>
+</div>
+<div style="display:flex;flex-direction:column;min-height:520px;background:#ece5f7;background-image:radial-gradient(#d9cff5 1px,transparent 1px);background-size:18px 18px">
+<div id="chathead" style="padding:13px 18px;background:#fff;border-bottom:1px solid #eee9fb;display:flex;align-items:center;gap:12px"></div>
+<div id="chatbody" style="flex:1;padding:20px;display:flex;flex-direction:column;gap:9px;overflow:auto"></div>
+<div style="padding:10px 14px;background:#fff;border-top:1px solid #eee9fb">
+<div style="display:flex;gap:6px;margin-bottom:9px;flex-wrap:wrap">
+<button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Preview bhej raha hoon 🙏</button>
+<button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Payment link bhej dun?</button>
+<button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Delivery update</button>
+</div>
+<div style="display:flex;gap:8px"><input id="reply" placeholder="Agent reply likho… customer ko 987 number se jayega" style="flex:1;padding:12px 15px;border:1px solid #e2ddf5;border-radius:12px;font:inherit" onkeydown="if(event.key==='Enter')sendReply()"><button class="btn" onclick="sendReply()">Bhejo ➤</button></div>
+</div></div>
+<div id="custinfo" style="background:#fbfaff;border-left:1px solid #eee9fb;padding:18px"></div>
+</div>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Demo chats hain samjhane ke liye. Meta test number connect hote hi asli customer chats yahan aayengi — bot ki baat, agent ki baat, sab ek jagah dikhega.</p>
 </div>
 <script>
 const chats=[
-{name:'Demo Customer 1',phone:'98XXXXXX01',agent:'Agent 1',status:'Bot handle kar raha hai',msgs:[['c','Birthday ke liye photo frame chahiye'],['b','Namaste! Print Well Co. mein swagat hai 🎁 Ye best options hain: Birthday Photo Frame ₹699. Photo bhej dijiye, preview bana deta hoon.']]},
-{name:'Demo Customer 2',phone:'98XXXXXX02',agent:'Agent 2',status:'Agent ke paas hai',msgs:[['c','Corporate gifting ke liye 100 mug chahiye'],['b','Dhanyavaad! Bulk order hamari team personally handle karegi, details aage bhej di hain. 🙏']]},
-{name:'Demo Customer 3',phone:'98XXXXXX03',agent:'Agent 3',status:'Order confirm',msgs:[['c','Preview pasand aaya, payment kar diya'],['b','Perfect! Order confirm ho gaya hai ✅ Delivery update yahin milega.']]}];
+{name:'Rahul Sharma',phone:'+91 98XXXXXX01',agent:'Agent 1',status:'Bot handle kar raha hai',color:'#7c3aed',time:'11:42 PM',unread:2,need:'Birthday photo frame',value:'₹699',msgs:[['c','Customer','11:38 PM','Bhaiya birthday ke liye photo frame chahiye, kal tak mil jayega?'],['b','Bot','11:38 PM','Namaste Rahul ji! Print Well Co. mein swagat hai 🎁 Birthday Photo Frame ₹699 mein best rahega. Photo bhej dijiye, preview bana kar deta hoon.'],['c','Customer','11:41 PM','Photo bhej di hai, naam Aarav likhna hai'],['b','Bot','11:42 PM','Mil gayi photo ✅ Preview ban raha hai, 10 minute mein bhejta hoon.']]},
+{name:'Priya Verma',phone:'+91 98XXXXXX02',agent:'Agent 2',status:'Agent ke paas hai',color:'#db2777',time:'11:15 PM',unread:0,need:'Corporate 100 mugs',value:'Bulk quote',msgs:[['c','Customer','11:02 PM','Hamari company ke liye 100 photo mug chahiye, logo ke saath'],['b','Bot','11:02 PM','Dhanyavaad Priya ji! Bulk order hamari team personally handle karegi, details aage bhej di hain. 🙏'],['a','Agent 2','11:15 PM','Namaste Priya ji, main Print Well Co. se bol raha hoon. 100 mug ka best rate bhej raha hoon, logo file bhej dijiye.']]},
+{name:'Amit Gupta',phone:'+91 98XXXXXX03',agent:'Agent 3',status:'Order confirm',color:'#f59e0b',time:'10:48 PM',unread:0,need:'Anniversary lamp',value:'₹649',msgs:[['c','Customer','10:30 PM','Anniversary lamp ka preview pasand aaya'],['a','Agent 3','10:35 PM','Bahut badhiya Amit ji! Payment link bhej raha hoon.'],['c','Customer','10:48 PM','Payment kar diya ✅'],['b','Bot','10:48 PM','Perfect! Order confirm ho gaya hai 🎉 Delivery update yahin milega.']]}];
 let cur=0;
-function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>`<div onclick="openChat(${i})" style="padding:14px;cursor:pointer;border-bottom:1px solid #f0ecfb;${i===cur?'background:#ede9fe':''}"><b style="font-size:14.5px">${c.name}</b><div style="font-size:12.5px;color:#6b6486">${c.phone} • ${c.agent}</div><span style="font-size:11px;font-weight:700;color:#5b21b6">${c.status}</span></div>`).join('');}
-function openChat(i){cur=i;const c=chats[i];document.getElementById('chathead').textContent=c.name+' • '+c.agent+' • '+c.status;
-document.getElementById('chatbody').innerHTML=c.msgs.map(m=>`<div style="max-width:75%;padding:10px 14px;border-radius:14px;font-size:14px;line-height:1.45;${m[0]==='c'?'align-self:flex-start;background:#fff;border:1px solid #eee9fb':'align-self:flex-end;background:#5b21b6;color:#fff'}">${m[1]}</div>`).join('');renderList();}
-function sendReply(){const i=document.getElementById('reply');if(!i.value.trim())return;chats[cur].msgs.push(['b',i.value.trim()]);i.value='';openChat(cur);}
+function initials(n){return n.split(' ').map(x=>x[0]).join('')}
+function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>`
+<div onclick="openChat(${i})" style="display:flex;gap:12px;padding:14px;cursor:pointer;border-bottom:1px solid #f3effc;${i===cur?'background:#f1ebff;border-left:4px solid #5b21b6':'border-left:4px solid transparent'}">
+<div style="width:46px;height:46px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800;flex-shrink:0">${initials(c.name)}</div>
+<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:14.5px">${c.name}</b><span style="font-size:11.5px;color:#059669;font-weight:700">${c.time}</span></div>
+<div style="font-size:12.5px;color:#6b6486;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.msgs[c.msgs.length-1][3]}</div>
+<div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${c.agent}</span><span style="font-size:11px;font-weight:700;background:#ecfdf5;color:#059669;padding:3px 8px;border-radius:99px">${c.status}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${c.unread}</span>`:''}</div></div></div>`).join('');}
+function openChat(i){cur=i;const c=chats[i];c.unread=0;
+document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800">${initials(c.name)}</div><div style="flex:1"><b>${c.name}</b><div style="font-size:12.5px;color:#6b6486">${c.phone} • ${c.agent} • ${c.status}</div></div><span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#059669;padding:6px 12px;border-radius:99px">● Online</span>`;
+document.getElementById('chatbody').innerHTML=c.msgs.map(m=>{
+const me=m[0]!=='c';const who=m[0]==='b'?'🤖 Bot':m[0]==='a'?'👤 '+m[1]:'';
+return `<div style="max-width:72%;padding:10px 14px 7px;border-radius:${me?'16px 16px 4px 16px':'16px 16px 16px 4px'};font-size:14px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.06);${me?'align-self:flex-end;background:#dcf8c6':'align-self:flex-start;background:#fff'}">${who?`<div style="font-size:11px;font-weight:800;color:#5b21b6;margin-bottom:3px">${who}</div>`:''}${m[3]}<div style="text-align:right;font-size:11px;color:#7a7a7a;margin-top:4px">${m[2]} ${me?'✓✓':''}</div></div>`}).join('');
+document.getElementById('custinfo').innerHTML=`<div style="text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto 10px">${initials(c.name)}</div><b>${c.name}</b><div style="color:#6b6486;font-size:13px">${c.phone}</div></div>
+<div style="margin-top:20px;font-size:13.5px;line-height:2.1">
+<div>🎯 <b>Requirement:</b> ${c.need}</div><div>💰 <b>Value:</b> ${c.value}</div><div>👤 <b>Agent:</b> ${c.agent}</div><div>📌 <b>Status:</b> ${c.status}</div><div>📣 <b>Source:</b> WhatsApp</div></div>
+<button class="btn" style="width:100%;margin-top:16px">📞 Call karo</button>
+<button style="width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid #ddd2f7;background:#fff;font:inherit;font-weight:700;cursor:pointer">Order confirm karo</button>`;
+renderList();}
+function sendReply(){const i=document.getElementById('reply');if(!i.value.trim())return;chats[cur].msgs.push(['a',chats[cur].agent,'Abhi',i.value.trim()]);i.value='';openChat(cur);}
+function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();openChat(0);
 </script>
 </main></div></body></html>
