@@ -534,6 +534,9 @@ function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l
  +fld('Notes','notes','edit_notes',l.notes)
  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveLeadEdit('+id+')">Save</button>'
  +'<a class="btn" target="_blank" href="https://wa.me/'+String(l.phone).replace(/[^0-9]/g,'')+'">WhatsApp</a>'
+ +'</div><label style="font-size:13px;font-weight:600">Follow-up Reminder</label><div style="display:flex;gap:8px;margin:4px 0 12px"><input id="le_followup" type="datetime-local" style="flex:1;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><button class="btn" onclick="addLeadFollowup('+id+')">Set Follow-up</button></div>'
+ +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+ +(localStorage.getItem('pwc_role')==='Admin'?'<button class="btn" style="background:#dc2626;color:#fff" onclick="deleteLead('+id+')">Delete Lead (Admin)</button>':'')
  +'<button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 async function saveLeadEdit(id){var body={};
  [['requirement','edit_requirement'],['status','edit_status'],['agent','assign_agent'],['notes','edit_notes']].forEach(function(f){if(can(f[1]))body[f[0]]=document.getElementById('le_'+f[0]).value;});
@@ -601,5 +604,16 @@ document.addEventListener('DOMContentLoaded',function(){
  if(host)host.parentNode.appendChild(all);
  metaSub('leads');
 });
+</script>
+<script>
+async function addLeadFollowup(id){var l=ALL_LEADS.find(function(x){return x.id===id;});
+ var dt=document.getElementById('le_followup').value;if(!dt){alert('Select follow-up date and time.');return;}
+ await fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({name:l.name+' ('+l.phone+')',agent:l.agent||localStorage.getItem('pwc_user')||'',time:dt,note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
+ alert('Follow-up reminder set. You will be reminded 5 minutes before.');}
+async function deleteLead(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can delete a lead.');return;}
+ if(!confirm('Delete this lead permanently?'))return;
+ await fetch('/api/db?table=crm_leads&id='+id,{method:'DELETE'});
+ document.getElementById('metaModal').style.display='none';loadLeadsDB();}
 </script>
 </body></html>
