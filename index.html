@@ -350,25 +350,22 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 </div>
 <div class="grid">
 <div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
-<div class="pipe">
+<div class="pipe" id="pipeBox">
 <div class="stage"><b>0</b><span>NEW LEAD</span></div>
 <div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
 <div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
 <div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
 <div class="stage"><b>0</b><span>DELIVERED</span></div>
 </div>
-<div class="empty"><div class="big">🎁</div>No leads yet.<br>Meta leads will appear here once connected.</div>
 </div>
 <div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
-<div class="agent"><div class="av" style="background:#7c3aed">A1</div><div><b>Agent 1</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
-<div class="agent"><div class="av" style="background:#db2777">A2</div><div><b>Agent 2</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
-<div class="agent"><div class="av" style="background:#f59e0b">A3</div><div><b>Agent 3</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
+<div id="salesTeam"></div>
 <div class="agent"><div class="av" style="background:#111827">T</div><div><b>Tarun (Admin)</b><span>All leads and reports</span></div><span class="pill">Admin</span></div>
 </div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Recent Leads</h3><div class="sub">Latest leads from Meta and WhatsApp</div>
 <table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
-<tr><td colspan="6" class="empty">New leads will appear here with name, number, requirement, agent and status.</td></tr>
+<tbody id="recentLeads"></tbody>
 </table></div>
 
 
@@ -701,5 +698,27 @@ async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){aler
 async function deleteFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin')return;
  if(!confirm('Delete this follow-up?'))return;
  await fetch('/api/db?table=crm_followups&id='+id,{method:'DELETE'});renderFuTab();syncDashboard();}
+</script>
+<script>
+function renderDashboardExtras(leads,users){
+ var stages=['New','In Conversation','Preview Sent','Order Confirmed','Delivered'];
+ var pipe=document.getElementById('pipeBox');
+ if(pipe)pipe.innerHTML=stages.map(function(st){var n=leads.filter(function(l){return (l.status||'New')===st;}).length;
+  return '<div class="stage"><b>'+n+'</b><span>'+st.toUpperCase()+'</span></div>';}).join('');
+ var team=document.getElementById('salesTeam');
+ if(team)team.innerHTML=users.filter(function(u){return u.role==='Agent';}).map(function(u,i){
+  var n=leads.filter(function(l){return l.agent===u.name;}).length;
+  return '<div class="agent"><div class="av" style="background:#7c3aed">'+esc(u.name.slice(0,1))+'</div><div><b>'+esc(u.name)+'</b><span>'+n+' leads assigned</span></div><span class="pill">Agent</span></div>';}).join('')
+  ||'<p style="color:#6b7280">No agents yet.</p>';
+ var rec=document.getElementById('recentLeads');
+ if(rec)rec.innerHTML=leads.slice().sort(function(a,b){return b.id-a.id;}).slice(0,8).map(function(l){
+  return '<tr><td>'+esc(l.name)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.requirement||'-')+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td><td>'+(l.value?'Rs '+Number(l.value).toLocaleString('en-IN'):'-')+'</td></tr>';}).join('')
+  ||'<tr><td colspan="6" class="empty">No leads yet.</td></tr>';}
+var _sync=syncDashboard;
+syncDashboard=async function(){await _sync();
+ try{var leads=await (await fetch('/api/db?table=crm_leads')).json();
+ var users=await (await fetch('/api/db?table=crm_users')).json();
+ if(Array.isArray(leads)&&Array.isArray(users)){renderDashboardExtras(leads,users);if(typeof renderAgentsView==='function')renderAgentsView();}}catch(e){}};
+document.addEventListener('DOMContentLoaded',function(){syncDashboard();});
 </script>
 </body></html>
