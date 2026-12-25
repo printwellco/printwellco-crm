@@ -7,3 +7,5 @@
  Bot v8.
  
 Token update redeploy.
+
+Supabase env redeploy.
