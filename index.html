@@ -62,8 +62,8 @@ table{display:block;overflow-x:auto;white-space:nowrap}
 </style>
 </head>
 <body>
-<div id="login" style="position:fixed;inset:0;background:linear-gradient(135deg,#2a0a5e,#5b21b6);display:grid;place-items:center;z-index:50;padding:20px">
-<div style="background:#fff;border-radius:22px;padding:34px;width:100%;max-width:400px;box-shadow:0 24px 60px rgba(0,0,0,.3)">
+<div id="login" style="position:fixed;inset:0;background:linear-gradient(135deg,#2a0a5e,#5b21b6);display:grid;place-items:center;z-index:50;padding:16px;overflow-y:auto">
+<div style="background:#fff;border-radius:22px;padding:28px;width:100%;max-width:400px;max-height:94dvh;overflow-y:auto;box-shadow:0 24px 60px rgba(0,0,0,.3)">
 <div style="text-align:center;margin-bottom:22px"><div style="width:54px;height:54px;border-radius:15px;background:linear-gradient(135deg,#f59e0b,#ec4899);display:grid;place-items:center;color:#fff;font-weight:800;font-size:24px;margin:0 auto 12px">P</div>
 <b style="font-size:20px">Print Well Co. CRM</b><div style="color:#6b6486;font-size:13.5px;margin-top:4px">Team sign in</div></div>
 <label style="font-size:13px;font-weight:600">Email</label>
@@ -240,7 +240,7 @@ document.getElementById('shopBody').innerHTML=
 (o.note?'<br><br><b>Note:</b> '+o.note:'')+(o.tags?'<br><b>Tags:</b> '+o.tags:'')+(o.source?'<br><b>Source:</b> '+o.source:'');
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
-<div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls. Changes save on this device until team accounts are connected.</div>
+<div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls. Changes save to the database.</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
 <div><b>Admin Alert Number</b><input id="adminnum" placeholder="9891773857" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
@@ -317,7 +317,7 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 <div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
 <div class="stage"><b>0</b><span>DELIVERED</span></div>
 </div>
-<div class="empty"><div class="big">🎁</div>No leads yet.<br>Meta connect hote hi leads yahan apne aap aani shuru ho jayengi.</div>
+<div class="empty"><div class="big">🎁</div>No leads yet.<br>Meta leads will appear here once connected.</div>
 </div>
 <div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
 <div class="agent"><div class="av" style="background:#7c3aed">A1</div><div><b>Agent 1</b><span>0 leads • 0 orders</span></div><span class="pill">Online</span></div>
