@@ -112,8 +112,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <a href="#calls" onclick="showView('calls',this);return false">📞 Calls</a>
 <a href="#shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
 <a href="#" onclick="showView('agents',this);return false">👥 Agents</a>
-<a href="#" onclick="showView('metaleads',this);return false">📣 Meta</a>
-<a href="#" onclick="showView('newleads',this);return false">🆕 New Leads</a>
+<a href="#" onclick="showView('metaleads',this);return false">📣 Meta and Leads</a>
 <a href="#" onclick="showView('reports',this);return false">📊 Reports</a>
 <a href="#" onclick="showView('settings',this);return false">⚙ Settings</a>
 </nav>
@@ -126,8 +125,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <button class="btn mnav" onclick="showView('calls',this)">Calls</button>
 <button class="btn mnav" onclick="showView('shopify',this)">Shopify Orders</button>
 <button class="btn mnav" onclick="showView('agents',this)">Agents</button>
-<button class="btn mnav" onclick="showView('metaleads',this)">Meta</button>
-<button class="btn mnav" onclick="showView('newleads',this)">New Leads</button>
+<button class="btn mnav" onclick="showView('metaleads',this)">Meta and Leads</button>
 <button class="btn mnav" onclick="showView('reports',this)">Reports</button>
 <button class="btn mnav" onclick="showView('settings',this)">Settings</button>
 </div>
@@ -263,9 +261,11 @@ shopRender();</script>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
 <div id="fuList" style="margin-top:14px"></div></div>
 <div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta Business Manager connected • Print Well Co • Leads and campaigns • Updated 25 Dec 2026</div>
-<div id="metaSubTabs" style="display:flex;gap:8px;margin:14px 0">
+<div id="metaSubTabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <button class="btn" id="subLeads" onclick="metaSub('leads')">Leads</button>
-<button class="btn" id="subCampaigns" onclick="metaSub('campaigns')">Campaigns</button></div>
+<button class="btn" id="subCampaigns" onclick="metaSub('campaigns')">Campaigns</button>
+<button class="btn" id="subNew" onclick="metaSub('new')">New Leads</button>
+<button class="btn" id="subAll" onclick="metaSub('all')">All Leads</button></div>
 <div id="metaLeadsPanel">
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <input id="leadSearch" placeholder="Search name, phone or email…" oninput="leadPage=0;renderLeads()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -411,7 +411,7 @@ openWindow(cur);inp.value='';}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
   if(el)el.classList.add('active');
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','reports','agents','newleads','rightsCard'].includes(c.id))dash.push(c);});
@@ -436,8 +436,8 @@ document.addEventListener('DOMContentLoaded',dbLoad);
 <script>
 function applyRole(){const role=localStorage.getItem('pwc_role');const name=localStorage.getItem('pwc_user');
 if(role!=='Agent')return;
-document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings|Reports|Agents|Meta|Shopify/.test(t))a.style.display='none';});
-document.querySelectorAll('.mnav').forEach(b=>{if(/Settings|Reports|Agents|Meta|Shopify/.test(b.textContent))b.style.display='none';});
+document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings|Reports|Agents|Shopify/.test(t))a.style.display='none';});
+document.querySelectorAll('.mnav').forEach(b=>{if(/Settings|Reports|Agents|Shopify/.test(b.textContent))b.style.display='none';});
 if(typeof chats!=='undefined'){const mine=chats.filter(c=>c.agent===name);chats.length=0;mine.forEach(c=>chats.push(c));if(typeof renderList==='function')renderList();}
 }
 document.addEventListener('DOMContentLoaded',()=>setTimeout(applyRole,800));
@@ -568,5 +568,38 @@ async function loadChatsDB(){try{var rows=await (await fetch('/api/db?table=crm_
  if(Array.isArray(rows)&&rows.length){chats.length=0;rows.forEach(function(r){chats.push({name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',msgs:[]});});
  if(typeof renderList==='function')renderList();}}catch(e){}}
 document.addEventListener('DOMContentLoaded',function(){loadChatsDB();});
+</script>
+<script>
+function metaSub2(which){
+ if(localStorage.getItem('pwc_role')==='Agent'){['subLeads','subCampaigns','subAll'].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display='none';});which='new';}
+ ['metaLeadsPanel','metaCampaignsPanel','metaNewPanel','metaAllPanel'].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display='none';});
+ var map={leads:'metaLeadsPanel',campaigns:'metaCampaignsPanel',new:'metaNewPanel',all:'metaAllPanel'};
+ var el=document.getElementById(map[which]);if(el)el.style.display='';
+ [['subLeads','leads'],['subCampaigns','campaigns'],['subNew','new'],['subAll','all']].forEach(function(x){var b=document.getElementById(x[0]);if(b){b.style.background=x[1]===which?'#5b21b6':'#ede9fe';b.style.color=x[1]===which?'#fff':'#4c1d95';}});
+ if(which==='all')renderAllLeads(); if(which==='new')renderNewLeads();
+}
+metaSub=metaSub2;
+function agentNames(){try{return JSON.parse(localStorage.getItem('pwc_users')||'[]').map(function(u){return u.name;});}catch(e){return[];}}
+function renderAllLeads(){var el=document.getElementById('allRows');if(!el)return;
+ var q=(document.getElementById('allSearch').value||'').toLowerCase();
+ var rows=ALL_LEADS.filter(function(l){return !q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')).toLowerCase().includes(q);});
+ document.getElementById('allCount').textContent=rows.length+' leads (Meta + New)';
+ el.innerHTML=rows.map(function(l){
+  var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source||'')+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
+  ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No leads.</td></tr>';}
+async function assignLead(id,agent){await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:agent})});loadLeadsDB();}
+document.addEventListener('DOMContentLoaded',function(){
+ var nl=document.getElementById('newleads');var host=document.getElementById('metaCampaignsPanel');
+ if(nl&&host){var wrap=document.createElement('div');wrap.id='metaNewPanel';wrap.style.display='none';
+  while(nl.firstChild)wrap.appendChild(nl.firstChild);nl.remove();host.parentNode.appendChild(wrap);}
+ var all=document.createElement('div');all.id='metaAllPanel';all.style.display='none';
+ all.innerHTML='<input id="allSearch" placeholder="Search name, phone, source or agent…" oninput="renderAllLeads()" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:8px 0">'
+ +'<div id="allCount" style="color:#6b7280;font-size:13px;margin:8px 0"></div>'
+ +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:760px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Lead</th><th>Date</th><th>Phone</th><th>Source</th><th>Status</th><th>Assigned Agent</th></tr></thead><tbody id="allRows"></tbody></table></div>'
+ +'<p style="color:#6b7280;font-size:13px">Click a lead name to edit requirement, status, value and notes. Assign any lead to an agent from the dropdown.</p>';
+ if(host)host.parentNode.appendChild(all);
+ metaSub('leads');
+});
 </script>
 </body></html>
