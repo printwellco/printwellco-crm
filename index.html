@@ -156,10 +156,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Demo chats for preview. Real customer chats will appear here once the official number is live.</p>
 </div>
 <script>
-const chats=[
-{name:'Rahul Sharma',phone:'+91 98XXXXXX01',agent:'Agent 1',status:'Assistant handling',color:'#7c3aed',time:'11:42 PM',unread:2,need:'Birthday photo frame',value:'₹699',msgs:[['c','Customer','11:38 PM','I need a birthday photo frame. Can I get it by tomorrow?'],['b','Assistant','11:38 PM','Hello Rahul, welcome to Print Well Co. 🎁 The Birthday Photo Frame at ₹699 is a great option. Please send your photo and I will prepare a preview.'],['c','Customer','11:41 PM','I have sent the photo. Please add the name Aarav.'],['b','Assistant','11:42 PM','Photo received ✅ Your preview will be ready in 10 minutes.']]},
-{name:'Priya Verma',phone:'+91 98XXXXXX02',agent:'Agent 2',status:'With Agent',color:'#db2777',time:'11:15 PM',unread:0,need:'Corporate 100 mugs',value:'Bulk quote',msgs:[['c','Customer','11:02 PM','We need 100 photo mugs for our company, with our logo.'],['b','Assistant','11:02 PM','Thank you, Priya. Our team will handle your bulk order personally. I have shared the details with them. 🙏'],['a','Agent 2','11:15 PM','Hello Priya, this is Print Well Co. I will send the best rate for 100 mugs. Please share your logo file.']]},
-{name:'Amit Gupta',phone:'+91 98XXXXXX03',agent:'Agent 3',status:'Order confirm',color:'#f59e0b',time:'10:48 PM',unread:0,need:'Anniversary lamp',value:'₹649',msgs:[['c','Customer','10:30 PM','Anniversary lamp ka preview pasand aaya'],['a','Agent 3','10:35 PM','Bahut badhiya Amit ji! Payment link bhej raha hoon.'],['c','Customer','10:48 PM','Payment kar diya ✅'],['b','Assistant','10:48 PM','Perfect! Order confirm ho gaya hai 🎉 Delivery update yahin milega.']]}];
+const chats=[];
 let cur=0;
 function initials(n){return n.split(' ').map(x=>x[0]).join('')}
 function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>`
@@ -404,5 +401,13 @@ document.querySelectorAll('.mnav').forEach(b=>{if(/Shopify/.test(b.textContent))
 if(typeof chats!=='undefined'){const mine=chats.filter(c=>c.agent===name);chats.length=0;mine.forEach(c=>chats.push(c));if(typeof renderList==='function')renderList();}
 }
 document.addEventListener('DOMContentLoaded',()=>setTimeout(applyRole,800));
+</script>
+<script>
+document.querySelectorAll('input[type=password]').forEach(function(inp){
+  var b=document.createElement('button');b.type='button';b.textContent='👁';b.title='Show password';
+  b.style.cssText='margin-left:6px;background:none;border:none;cursor:pointer;font-size:16px;vertical-align:middle';
+  b.onclick=function(){inp.type=inp.type==='password'?'text':'password';b.textContent=inp.type==='password'?'👁':'🙈';};
+  inp.parentNode.insertBefore(b,inp.nextSibling);
+});
 </script>
 </body></html>
