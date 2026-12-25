@@ -616,4 +616,20 @@ async function deleteLead(id){if(localStorage.getItem('pwc_role')!=='Admin'){ale
  await fetch('/api/db?table=crm_leads&id='+id,{method:'DELETE'});
  document.getElementById('metaModal').style.display='none';loadLeadsDB();}
 </script>
+<script>
+var AGENT_MSGS=[];
+async function loadAgentMsgs(){try{var rows=await (await fetch('/api/db?table=crm_messages')).json();
+ if(Array.isArray(rows))AGENT_MSGS=rows.filter(function(m){return m.sender&&m.sender!=='customer';});}catch(e){}
+ if(typeof renderFu==='function')renderFu();}
+function fuReplied(x){var phone=String(x.name).replace(/\D/g,'').slice(-10);
+ return AGENT_MSGS.some(function(m){return String(m.phone).replace(/\D/g,'').slice(-10)===phone;});}
+var _renderFu=renderFu;
+renderFu=function(){var f=fuData();var el=document.getElementById('fuList');if(!el)return;
+ el.innerHTML=f.length?f.map(function(x,i){var ok=fuReplied(x);
+ return '<div style="display:flex;gap:10px;align-items:center;padding:11px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+new Date(x.time).toLocaleString('en-IN')+(ok?'':' | Reply to the customer on WhatsApp first to enable Mark Done')+'</div></div>'
+ +(x.done?'<span>Done</span>':'<button class="btn" '+(ok?'':'disabled style="opacity:.45;cursor:not-allowed"')+' onclick="doneFu('+i+')">Mark Done</button>')+'</div>';}).join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';};
+var _doneFu=doneFu;
+doneFu=function(i){var f=fuData();if(!fuReplied(f[i])){alert('Reply to the customer on WhatsApp first. Mark Done will enable after your message.');return;}_doneFu(i);};
+document.addEventListener('DOMContentLoaded',function(){loadAgentMsgs();setInterval(loadAgentMsgs,30000);});
+</script>
 </body></html>
