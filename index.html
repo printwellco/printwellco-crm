@@ -101,10 +101,6 @@ if(n.length<6){document.getElementById('fpmsg').textContent='Password must be at
 if(n!==c){document.getElementById('fpmsg').textContent='New password and confirm password do not match.';return;}
 const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reset',email,newpass:n})});const j=await r.json();
 document.getElementById('fpmsg').textContent=r.ok?'Password reset successful. Sign in now.':(j.error||'Reset failed');}
-if(n.length<6){document.getElementById('fpmsg').textContent='Password must be at least 6 characters.';return;}
-if(n!==c){document.getElementById('fpmsg').textContent='New password and confirm password do not match.';return;}
-const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'verify',email,otp,newpass:n})});const j=await r.json();
-document.getElementById('fpmsg').textContent=r.ok?'Password reset successful. Sign in now.':(j.error||'Reset failed');}
 if(localStorage.getItem('pwc_user')){document.getElementById('login').style.display='none';}
 </script>
 <div class="app">
