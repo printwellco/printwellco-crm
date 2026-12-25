@@ -44,7 +44,7 @@ html{-webkit-text-size-adjust:100%}
 body{overflow-x:hidden}
 img,table{max-width:100%}
 @media(max-width:900px){
-#mobilenav{display:flex!important}.mnav{white-space:nowrap;background:#ede9fe;color:#4c1d95}.mnav.active{background:#5b21b6;color:#fff}
+#mobilenav{display:flex!important;position:sticky;top:0;z-index:20;background:#f7f5ff;padding-top:10px!important}.mnav{white-space:nowrap;background:#ede9fe;color:#4c1d95}.mnav.active{background:#5b21b6;color:#fff}
 main{padding:16px 14px}
 .top h1{font-size:22px}
 .search{width:100%}.search input{flex:1;width:auto;font-size:16px}
@@ -124,6 +124,10 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <button class="btn mnav" onclick="showView('inbox',this)">WhatsApp Inbox</button>
 <button class="btn mnav" onclick="showView('calls',this)">Calls</button>
 <button class="btn mnav" onclick="showView('shopify',this)">Shopify Orders</button>
+<button class="btn mnav" onclick="showView('agents',this)">Agents</button>
+<button class="btn mnav" onclick="showView('metaleads',this)">Meta Leads</button>
+<button class="btn mnav" onclick="showView('reports',this)">Reports</button>
+<button class="btn mnav" onclick="showView('settings',this)">Settings</button>
 </div>
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input placeholder="Search leads, names or numbers…"><button class="btn">+ New Lead</button></div></div>
@@ -255,18 +259,17 @@ shopRender();</script>
 <div class="card" id="followups" style="margin-top:16px"><h3>Follow-up Reminders</h3><div class="sub">Reminder triggers 5 minutes before. Missed follow-ups escalate to Admin.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
 <div id="fuList" style="margin-top:14px"></div></div>
-<div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta Business Manager connected • Print Well Co • Last 30 days • Updated 25 Dec 2026</div>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0">
-<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Ad Views (Impressions)</div></div>
-<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Reach</div></div>
-<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Clicks</div></div>
-<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Leads</div></div>
-<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">₹0</div><div style="color:#6b7280;font-size:13px">Amount Spent</div></div>
+<div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta Business Manager connected • Print Well Co • All campaigns • Updated 25 Dec 2026</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
+<input id="metaSearch" placeholder="Search campaign…" oninput="renderMeta()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<select id="metaStatus" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All Status</option><option>ACTIVE</option><option>PAUSED</option></select>
+<select id="metaSort" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="views">Highest Views</option><option value="spent">Highest Spend</option><option value="clicks">Highest Clicks</option><option value="date">Newest Date</option></select>
+<input id="metaFrom" type="date" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<input id="metaTo" type="date" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 </div>
-<table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Status</th><th>Views</th><th>Clicks</th><th>Leads</th><th>Spent</th></tr>
-<tr style="border-top:1px solid #eee"><td style="padding:8px">Traffic Campaign</td><td>ACTIVE</td><td>0</td><td>0</td><td>—</td><td>₹0.00</td></tr>
-<tr style="border-top:1px solid #eee"><td style="padding:8px">Sales Campaign</td><td>ACTIVE</td><td>0</td><td>0</td><td>—</td><td>₹0.00</td></tr></table>
-<p style="color:#6b7280;font-size:13px;margin-top:12px">Connected: Print Well Co business, Print Well Co. Facebook Page, Printwellco Instagram. Note: main ad account "Print Well Ads" is still in Meta rollout for data access; figures above are from the connected read-only account. New lead-form leads will be added here as they arrive.</p></div>
+<div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Lead count shows — where Meta reports no lead-form leads for that campaign (WhatsApp/message campaigns count conversations, not form leads). Main ad account "Print Well Ads" is still in Meta rollout for data access.</p></div>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
@@ -426,5 +429,23 @@ document.querySelectorAll('input[type=password]').forEach(function(inp){
   b.onclick=function(){var show=inp.type==='password';inp.type=show?'text':'password';b.innerHTML=show?EYE:EYEOFF;};
   wrap.appendChild(b);
 });
+</script>
+<script>
+var META_CAMPAIGNS=[
+{name:"Magnetic badge-6-8-26-leads",date:"2026-08-06",status:"ACTIVE",views:0,reach:0,clicks:0,leads:null,spent:0},
+{name:"LED lightboxes-lead-6-8-26",date:"2026-08-06",status:"ACTIVE",views:0,reach:0,clicks:0,leads:null,spent:0},
+{name:"Magnetic Badge-Sales-campaign-12-june26-campaign",date:"2026-06-12",status:"PAUSED",views:2197,reach:2052,clicks:154,leads:null,spent:508.51},
+{name:"Instagram post: Bhagwan Ne Bhi Mana Kar Diya...",date:"2026-01-14",status:"PAUSED",views:22901,reach:21955,clicks:1275,leads:null,spent:544.09},
+{name:"WhatsApp promotion 9891773857",date:"2025-01-24",status:"PAUSED",views:5871,reach:4891,clicks:82,leads:null,spent:303.61},
+{name:"Instagram post: Sanskari Bahu | Simar Anand",date:"2024-07-21",status:"PAUSED",views:16155,reach:13833,clicks:742,leads:null,spent:419.77}];
+function renderMeta(){
+ var q=(document.getElementById('metaSearch').value||'').toLowerCase(),st=document.getElementById('metaStatus').value,so=document.getElementById('metaSort').value,fr=document.getElementById('metaFrom').value,to=document.getElementById('metaTo').value;
+ var rows=META_CAMPAIGNS.filter(function(c){return(!q||c.name.toLowerCase().includes(q))&&(!st||c.status===st)&&(!fr||c.date>=fr)&&(!to||c.date<=to);});
+ rows.sort(function(a,b){return so==='date'?b.date.localeCompare(a.date):b[so]-a[so];});
+ var t={views:0,reach:0,clicks:0,spent:0};rows.forEach(function(c){t.views+=c.views;t.reach+=c.reach;t.clicks+=c.clicks;t.spent+=c.spent;});
+ document.getElementById('metaTotals').innerHTML=[['Campaigns',rows.length],['Views',t.views.toLocaleString('en-IN')],['Reach',t.reach.toLocaleString('en-IN')],['Clicks',t.clicks.toLocaleString('en-IN')],['Spent','₹'+t.spent.toFixed(2)]].map(function(x){return '<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:24px;font-weight:800">'+x[1]+'</div><div style="color:#6b7280;font-size:13px">'+x[0]+'</div></div>';}).join('');
+ document.getElementById('metaRows').innerHTML=rows.map(function(c){return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600">'+c.name+'</td><td>'+c.date+'</td><td>'+c.status+'</td><td>'+c.views.toLocaleString('en-IN')+'</td><td>'+c.reach.toLocaleString('en-IN')+'</td><td>'+c.clicks.toLocaleString('en-IN')+'</td><td>'+(c.leads===null?'—':c.leads)+'</td><td>₹'+c.spent.toFixed(2)+'</td></tr>';}).join('')||'<tr><td colspan="8" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
+}
+document.addEventListener('DOMContentLoaded',renderMeta);
 </script>
 </body></html>
