@@ -342,10 +342,10 @@ document.getElementById('transwin').style.display='grid';}
 document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
 </script>
 <div class="kpis">
-<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
-<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
-<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num">0</div><div class="lbl">Follow-ups Today</div><div class="delta">No lead left unattended</div></div>
-<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num">₹0</div><div class="lbl">Order Value</div><div class="delta">Confirmed orders total</div></div>
+<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
+<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
+<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta">No lead left unattended</div></div>
+<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta">Confirmed orders total</div></div>
 </div>
 <div class="grid">
 <div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
@@ -631,5 +631,35 @@ renderFu=function(){var f=fuData();var el=document.getElementById('fuList');if(!
 var _doneFu=doneFu;
 doneFu=function(i){var f=fuData();if(!fuReplied(f[i])){alert('Reply to the customer on WhatsApp first. Mark Done will enable after your message.');return;}_doneFu(i);};
 document.addEventListener('DOMContentLoaded',function(){loadAgentMsgs();setInterval(loadAgentMsgs,30000);});
+</script>
+<script>
+async function syncDashboard(){try{
+ var leads=await (await fetch('/api/db?table=crm_leads')).json();
+ var fus=await (await fetch('/api/db?table=crm_followups')).json();
+ var orders=await (await fetch('/api/db?table=crm_orders')).json();
+ var chatsDb=await (await fetch('/api/db?table=crm_chats')).json();
+ var users=await (await fetch('/api/db?table=crm_users')).json();
+ if(Array.isArray(leads)){ALL_LEADS=leads;META_LEADS=leads.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
+  document.getElementById('kpiLeads').textContent=leads.filter(function(l){return l.status==='New'||!l.status;}).length;
+  var ae=document.activeElement;if(!ae||(ae.tagName!=='INPUT'&&ae.tagName!=='SELECT')){if(typeof renderLeads==='function')renderLeads();if(typeof renderAllLeads==='function')renderAllLeads();if(typeof renderNewLeads==='function')renderNewLeads();}}
+ if(Array.isArray(fus)){var today=new Date().toISOString().slice(0,10);
+  document.getElementById('kpiFu').textContent=fus.filter(function(f){return !f.done&&String(f.time).slice(0,10)<=today;}).length;
+  localStorage.setItem('pwc_fu',JSON.stringify(fus.map(function(f){return{name:f.name,note:f.note,time:f.time,agent:f.agent,done:f.done};})));
+  if(typeof renderFu==='function')renderFu();}
+ if(Array.isArray(orders))document.getElementById('kpiOrders').textContent='Rs '+orders.reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN');
+ if(Array.isArray(chatsDb))document.getElementById('kpiChats').textContent=chatsDb.filter(function(c){return c.status!=='Closed';}).length;
+ if(Array.isArray(users)&&users.length){localStorage.setItem('pwc_users',JSON.stringify(users));
+  if(typeof renderAgents==='function')renderAgents();if(typeof renderRights==='function')renderRights();}
+}catch(e){}}
+function alertsOn(){return localStorage.getItem('pwc_alerts')!=='off';}
+var _showAlert=typeof showAlert==='function'?showAlert:null;
+if(_showAlert)showAlert=function(m){if(alertsOn())_showAlert(m);};
+document.addEventListener('DOMContentLoaded',function(){
+ syncDashboard();setInterval(syncDashboard,30000);
+ var rc=document.getElementById('rightsCard');
+ if(rc&&!document.getElementById('alertToggle')){var d=document.createElement('div');
+  d.innerHTML='<h3 style="margin-top:18px">Admin Alerts</h3><label style="font-size:14px"><input type="checkbox" id="alertToggle" '+(alertsOn()?'checked':'')+' onchange="localStorage.setItem(\'pwc_alerts\',this.checked?\'on\':\'off\')"> Follow-up and escalation alerts ON</label><p style="color:#6b7280;font-size:13px">Admin can turn alerts off here. Agent WhatsApp reminders keep working.</p>';
+  rc.appendChild(d);}
+});
 </script>
 </body></html>
