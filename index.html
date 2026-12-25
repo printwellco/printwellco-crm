@@ -105,7 +105,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 </script>
 <div class="app">
 <aside>
-<div class="logo"><div class="mark">P</div><div><b>Print Well Co.</b><span>CRM • Leads • Orders</span></div></div>
+<div class="logo"><img src="https://printwellco.in/cdn/shop/files/IMG_6280.png?v=1756731088" alt="Print Well Co." style="width:44px;height:44px;object-fit:contain;background:#fff;border-radius:12px;padding:4px"><div><b>Print Well Co.</b><span>CRM • Leads • Orders</span></div></div>
 <nav>
 <a class="active" href="#" onclick="showView('dashboard',this);return false">▦ Dashboard</a>
 <a href="#inbox" onclick="showView('inbox',this);return false">💬 WhatsApp Inbox</a>
@@ -269,7 +269,7 @@ shopRender();</script>
 </div>
 <div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
-<p style="color:#6b7280;font-size:13px;margin-top:12px">Lead count shows — where Meta reports no lead-form leads for that campaign (WhatsApp/message campaigns count conversations, not form leads). Print Well Ads account | 31 campaigns | Total spent Rs 33,345.32 | 4,63,080 views | 8,463 clicks | Kisi bhi campaign par click karo - full detail aur smart verdict milega.</p></div>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Print Well Ads account | 31 campaigns | Total spent ₹33,345.32 | 4,63,080 views | 8,463 clicks | Click any campaign for full detail and performance verdict.</p></div>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
@@ -442,12 +442,12 @@ function renderMeta(){
 }
 
 function metaDetail(i){var c=META_CAMPAIGNS[i];if(!c)return;
-var verdict=c.status==='PAYMENT ERROR'?'Payment error - campaign switch ON hai lekin deliver nahi ho raha. Ads Manager me payment method fix karo.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well - cost per result kam hai.':(c.spent>0&&c.res===0?'Paisa laga, result zero - paused hi rakho.':'Paused / completed.'));
+var verdict=c.status==='PAYMENT ERROR'?'Payment error — campaign is switched ON but not delivering. Fix the payment method in Ads Manager.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well — low cost per result.':(c.spent>0&&c.res===0?'Spent with zero results — keep it paused.':'Paused / completed.'));
 var m=document.getElementById('metaModal');m.style.display='flex';
 document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+c.name+'</h3><div style="color:#6b7280;font-size:13px">'+c.date+' | '+c.status+' | Budget '+c.budget+'</div>'
-+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',c.views.toLocaleString('en-IN')],['Reach',c.reach.toLocaleString('en-IN')],['Clicks',c.clicks.toLocaleString('en-IN')],['Spent','Rs '+c.spent.toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'Rs '+c.cpr:'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+x[1]+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
++'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',c.views.toLocaleString('en-IN')],['Reach',c.reach.toLocaleString('en-IN')],['Clicks',c.clicks.toLocaleString('en-IN')],['Spent','₹'+c.spent.toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+x[1]+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
 +'<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:12px;font-size:14px">'+verdict+'</p>'
-+'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=4065868013678941&business_id=381426799044465">Ads Manager me kholo (Pause / Activate)</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
++'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=4065868013678941&business_id=381426799044465">Open in Ads Manager (Pause / Activate)</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 
 document.addEventListener('DOMContentLoaded',renderMeta);
 </script>
