@@ -682,7 +682,24 @@ async function renderFuTab(){var el=document.getElementById('fuTabRows');if(!el)
 document.addEventListener('DOMContentLoaded',function(){
  var host=document.getElementById('metaCampaignsPanel');if(!host||document.getElementById('metaFuPanel'))return;
  var d=document.createElement('div');d.id='metaFuPanel';d.style.display='none';
- d.innerHTML='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Follow-up Time</th><th>Agent</th><th>Note</th><th>Status</th></tr></thead><tbody id="fuTabRows"></tbody></table></div><p style="color:#6b7280;font-size:13px">Reminders go to the agent on WhatsApp every 2 minutes until done. Mark Done enables after the agent replies to the customer.</p>';
+ d.innerHTML='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Follow-up Time</th><th>Agent</th><th>Note</th><th>Status</th><th>Admin</th></tr></thead><tbody id="fuTabRows"></tbody></table></div><p style="color:#6b7280;font-size:13px">Reminders go to the agent on WhatsApp every 2 minutes until done. Mark Done enables after the agent replies to the customer.</p>';
  host.parentNode.appendChild(d);});
+</script>
+<script>
+function alertSound(){try{if(navigator.vibrate)navigator.vibrate([300,100,300,100,500]);
+ var ctx=new (window.AudioContext||window.webkitAudioContext)();var o=ctx.createOscillator();var g=ctx.createGain();
+ o.connect(g);g.connect(ctx.destination);o.frequency.value=880;g.gain.value=0.15;o.start();
+ setTimeout(function(){o.frequency.value=660;},250);setTimeout(function(){o.stop();},600);}catch(e){}}
+var _sa2=showAlert;showAlert=function(m){alertSound();_sa2(m);};
+async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can edit follow-ups.');return;}
+ var fus=await (await fetch('/api/db?table=crm_followups')).json();var f=fus.find(function(x){return x.id===id;});if(!f)return;
+ var note=prompt('Follow-up note',f.note||'');if(note===null)return;
+ var agent=prompt('Assigned agent',f.agent||'');if(agent===null)return;
+ var time=prompt('Follow-up time (YYYY-MM-DDTHH:MM)',String(f.time).slice(0,16));if(time===null)return;
+ await fetch('/api/db?table=crm_followups&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({note:note,agent:agent,time:new Date(time).toISOString()})});renderFuTab();syncDashboard();}
+async function deleteFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin')return;
+ if(!confirm('Delete this follow-up?'))return;
+ await fetch('/api/db?table=crm_followups&id='+id,{method:'DELETE'});renderFuTab();syncDashboard();}
 </script>
 </body></html>
