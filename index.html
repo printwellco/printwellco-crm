@@ -394,4 +394,13 @@ async function dbLoad(){try{
 async function dbSave(table,row){try{await fetch('/api/db?table='+table,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});}catch(e){}}
 document.addEventListener('DOMContentLoaded',dbLoad);
 </script>
+<script>
+function applyRole(){const role=localStorage.getItem('pwc_role');const name=localStorage.getItem('pwc_user');
+if(role!=='Agent')return;
+document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings|Reports|Agents|Meta Leads|Shopify/.test(t))a.style.display='none';});
+document.querySelectorAll('.mnav').forEach(b=>{if(/Shopify/.test(b.textContent))b.style.display='none';});
+if(typeof chats!=='undefined'){const mine=chats.filter(c=>c.agent===name);chats.length=0;mine.forEach(c=>chats.push(c));if(typeof renderList==='function')renderList();}
+}
+document.addEventListener('DOMContentLoaded',()=>setTimeout(applyRole,800));
+</script>
 </body></html>
