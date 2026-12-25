@@ -76,9 +76,11 @@ table{display:block;overflow-x:auto;white-space:nowrap}
 <div id="forgotbox" style="display:none;margin-top:14px;border-top:1px solid #eee9fb;padding-top:14px">
 <label style="font-size:13px;font-weight:600">Reset password</label>
 <input id="fpemail" type="email" placeholder="Your email" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:8px 0;font:inherit">
+<button class="btn" style="width:100%" onclick="sendOtp()">Send OTP to Email</button>
+<input id="fpotp" placeholder="Enter OTP" inputmode="numeric" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit">
 <input id="fpnew" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit">
 <input id="fpconfirm" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit">
-<button class="btn" style="width:100%" onclick="resetPass()">Reset Password</button>
+<button class="btn" style="width:100%" onclick="resetPass()">Verify OTP & Reset Password</button>
 <div id="fpmsg" style="font-size:13px;margin-top:8px;color:#059669"></div></div>
 </div></div>
 <script>
@@ -91,12 +93,12 @@ localStorage.setItem('pwc_user',u.name);localStorage.setItem('pwc_role',u.role);
 document.getElementById('login').style.display='none';
 const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+u.name;}
 function forgotPass(){document.getElementById('forgotbox').style.display='block';}
-function resetPass(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const n=document.getElementById('fpnew').value;const c=document.getElementById('fpconfirm').value;
+async function sendOtp(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'send',email})});const j=await r.json();document.getElementById('fpmsg').textContent=r.ok?('OTP sent to '+j.sentTo):(j.error||'OTP failed');}
+async function resetPass(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const otp=document.getElementById('fpotp').value.trim();const n=document.getElementById('fpnew').value;const c=document.getElementById('fpconfirm').value;
 if(n.length<6){document.getElementById('fpmsg').textContent='Password must be at least 6 characters.';return;}
 if(n!==c){document.getElementById('fpmsg').textContent='New password and confirm password do not match.';return;}
-const us=usersDB();const u=us.find(x=>x.email.toLowerCase()===email);
-if(!u){document.getElementById('fpmsg').textContent='No account found with this email.';return;}
-u.pass=n;saveUsers(us);if(u.id)fetch('/api/db?table=crm_users&id='+u.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:n})});document.getElementById('fpmsg').textContent='Password reset successful. Sign in now.';}
+const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'verify',email,otp,newpass:n})});const j=await r.json();
+document.getElementById('fpmsg').textContent=r.ok?'Password reset successful. Sign in now.':(j.error||'Reset failed');}
 if(localStorage.getItem('pwc_user')){document.getElementById('login').style.display='none';}
 </script>
 <div class="app">
