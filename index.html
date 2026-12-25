@@ -255,7 +255,18 @@ shopRender();</script>
 <div class="card" id="followups" style="margin-top:16px"><h3>Follow-up Reminders</h3><div class="sub">Reminder triggers 5 minutes before. Missed follow-ups escalate to Admin.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
 <div id="fuList" style="margin-top:14px"></div></div>
-<div class="card" id="metaleads"><h3>Meta Leads</h3><div class="sub">Facebook and Instagram ad leads will appear here once connected.</div><p style="color:#6b7280">No Meta leads yet.</p></div>
+<div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta Business Manager connected • Print Well Co • Last 30 days • Updated 25 Dec 2026</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0">
+<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Ad Views (Impressions)</div></div>
+<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Reach</div></div>
+<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Clicks</div></div>
+<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">0</div><div style="color:#6b7280;font-size:13px">Leads</div></div>
+<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:26px;font-weight:800">₹0</div><div style="color:#6b7280;font-size:13px">Amount Spent</div></div>
+</div>
+<table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Status</th><th>Views</th><th>Clicks</th><th>Leads</th><th>Spent</th></tr>
+<tr style="border-top:1px solid #eee"><td style="padding:8px">Traffic Campaign</td><td>ACTIVE</td><td>0</td><td>0</td><td>—</td><td>₹0.00</td></tr>
+<tr style="border-top:1px solid #eee"><td style="padding:8px">Sales Campaign</td><td>ACTIVE</td><td>0</td><td>0</td><td>—</td><td>₹0.00</td></tr></table>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Connected: Print Well Co business, Print Well Co. Facebook Page, Printwellco Instagram. Note: main ad account "Print Well Ads" is still in Meta rollout for data access; figures above are from the connected read-only account. New lead-form leads will be added here as they arrive.</p></div>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
