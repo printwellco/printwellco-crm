@@ -265,7 +265,8 @@ shopRender();</script>
 <button class="btn" id="subLeads" onclick="metaSub('leads')">Leads</button>
 <button class="btn" id="subCampaigns" onclick="metaSub('campaigns')">Campaigns</button>
 <button class="btn" id="subNew" onclick="metaSub('new')">New Leads</button>
-<button class="btn" id="subAll" onclick="metaSub('all')">All Leads</button></div>
+<button class="btn" id="subAll" onclick="metaSub('all')">All Leads</button>
+<button class="btn" id="subFu" onclick="metaSub('followups')">Follow-ups</button></div>
 <div id="metaLeadsPanel">
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <input id="leadSearch" placeholder="Search name, phone or email…" oninput="leadPage=0;renderLeads()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -661,5 +662,27 @@ document.addEventListener('DOMContentLoaded',function(){
   d.innerHTML='<h3 style="margin-top:18px">Admin Alerts</h3><label style="font-size:14px"><input type="checkbox" id="alertToggle" '+(alertsOn()?'checked':'')+' onchange="localStorage.setItem(\'pwc_alerts\',this.checked?\'on\':\'off\')"> Follow-up and escalation alerts ON</label><p style="color:#6b7280;font-size:13px">Admin can turn alerts off here. Agent WhatsApp reminders keep working.</p>';
   rc.appendChild(d);}
 });
+</script>
+<script>
+var _showView=showView;
+showView=function(v,el){_showView(v,el);if(typeof syncDashboard==='function')syncDashboard();if(typeof loadLeadsDB==='function')loadLeadsDB();if(typeof loadDBAll==='function')loadDBAll();};
+var _metaSub=metaSub;
+metaSub=function(which){
+ if(which==='followups'){
+  ['metaLeadsPanel','metaCampaignsPanel','metaNewPanel','metaAllPanel'].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display='none';});
+  var fp=document.getElementById('metaFuPanel');if(fp)fp.style.display='';
+  [['subLeads','leads'],['subCampaigns','campaigns'],['subNew','new'],['subAll','all'],['subFu','followups']].forEach(function(x){var b=document.getElementById(x[0]);if(b){b.style.background=x[1]===which?'#5b21b6':'#ede9fe';b.style.color=x[1]===which?'#fff':'#4c1d95';}});
+  renderFuTab();return;}
+ var fp2=document.getElementById('metaFuPanel');if(fp2)fp2.style.display='none';
+ _metaSub(which);syncDashboard();};
+async function renderFuTab(){var el=document.getElementById('fuTabRows');if(!el)return;
+ var fus=await (await fetch('/api/db?table=crm_followups')).json();
+ el.innerHTML=(fus||[]).map(function(f){return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600">'+esc(f.name)+'</td><td>'+new Date(f.time).toLocaleString('en-IN')+'</td><td>'+esc(f.agent||'')+'</td><td>'+esc((f.note||'').replace(/ \[reminded:[^\]]*\]/,''))+'</td><td>'+(f.done?'Done':'Pending')+'</td></tr>';}).join('')
+ ||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No follow-ups yet.</td></tr>';}
+document.addEventListener('DOMContentLoaded',function(){
+ var host=document.getElementById('metaCampaignsPanel');if(!host||document.getElementById('metaFuPanel'))return;
+ var d=document.createElement('div');d.id='metaFuPanel';d.style.display='none';
+ d.innerHTML='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Follow-up Time</th><th>Agent</th><th>Note</th><th>Status</th></tr></thead><tbody id="fuTabRows"></tbody></table></div><p style="color:#6b7280;font-size:13px">Reminders go to the agent on WhatsApp every 2 minutes until done. Mark Done enables after the agent replies to the customer.</p>';
+ host.parentNode.appendChild(d);});
 </script>
 </body></html>
