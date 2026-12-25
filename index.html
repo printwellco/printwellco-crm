@@ -66,21 +66,37 @@ table{display:block;overflow-x:auto;white-space:nowrap}
 <div style="background:#fff;border-radius:22px;padding:34px;width:100%;max-width:400px;box-shadow:0 24px 60px rgba(0,0,0,.3)">
 <div style="text-align:center;margin-bottom:22px"><div style="width:54px;height:54px;border-radius:15px;background:linear-gradient(135deg,#f59e0b,#ec4899);display:grid;place-items:center;color:#fff;font-weight:800;font-size:24px;margin:0 auto 12px">P</div>
 <b style="font-size:20px">Print Well Co. CRM</b><div style="color:#6b6486;font-size:13.5px;margin-top:4px">Team sign in</div></div>
-<label style="font-size:13px;font-weight:600">Select account</label>
-<select id="who" style="width:100%;padding:12px;border:1px solid #e2ddf5;border-radius:11px;margin:6px 0 14px;font:inherit">
-<option>Tarun (Admin)</option><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select>
+<label style="font-size:13px;font-weight:600">Email</label>
+<input id="loginemail" type="email" placeholder="you@printwellco.in" style="width:100%;padding:12px;border:1px solid #e2ddf5;border-radius:11px;margin:6px 0 14px;font:inherit">
 <label style="font-size:13px;font-weight:600">Password</label>
 <input id="pw" type="password" placeholder="Enter password" style="width:100%;padding:12px;border:1px solid #e2ddf5;border-radius:11px;margin:6px 0 6px;font:inherit">
 <div id="err" style="color:#dc2626;font-size:13px;min-height:18px"></div>
 <button class="btn" style="width:100%;padding:13px" onclick="doLogin()">Sign in</button>
-<div style="text-align:center;color:#6b6486;font-size:12.5px;margin-top:14px">Demo password: <b>printwell</b></div>
+<div style="text-align:center;margin-top:14px"><a href="#" onclick="forgotPass();return false" style="color:#5b21b6;font-size:13px;font-weight:600;text-decoration:none">Forgot password?</a></div>
+<div id="forgotbox" style="display:none;margin-top:14px;border-top:1px solid #eee9fb;padding-top:14px">
+<label style="font-size:13px;font-weight:600">Reset password</label>
+<input id="fpemail" type="email" placeholder="Your email" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:8px 0;font:inherit">
+<input id="fpnew" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit">
+<input id="fpconfirm" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit">
+<button class="btn" style="width:100%" onclick="resetPass()">Reset Password</button>
+<div id="fpmsg" style="font-size:13px;margin-top:8px;color:#059669"></div></div>
 </div></div>
 <script>
-function doLogin(){const pw=document.getElementById('pw').value;
-if(pw!==(localStorage.getItem('pwc_pass')||'printwell')){document.getElementById('err').textContent='Incorrect password. Please try again.';return;}
-const who=document.getElementById('who').value;localStorage.setItem('pwc_user',who);
+function usersDB(){try{return JSON.parse(localStorage.getItem('pwc_users')||'null')||[{name:'Tarun',email:'admin@printwellco.in',phone:'9891773857',pass:localStorage.getItem('pwc_pass')||'printwell',role:'Admin'}]}catch(e){return[]}}
+function saveUsers(u){localStorage.setItem('pwc_users',JSON.stringify(u));}
+function doLogin(){const email=document.getElementById('loginemail').value.trim().toLowerCase();const pw=document.getElementById('pw').value;
+const u=usersDB().find(x=>x.email.toLowerCase()===email&&x.pass===pw);
+if(!u){document.getElementById('err').textContent='Incorrect email or password.';return;}
+localStorage.setItem('pwc_user',u.name);localStorage.setItem('pwc_role',u.role);localStorage.setItem('pwc_email',u.email);
 document.getElementById('login').style.display='none';
-const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+who.replace(' (Admin)','')+' 👋';}
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+u.name;}
+function forgotPass(){document.getElementById('forgotbox').style.display='block';}
+function resetPass(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const n=document.getElementById('fpnew').value;const c=document.getElementById('fpconfirm').value;
+if(n.length<6){document.getElementById('fpmsg').textContent='Password must be at least 6 characters.';return;}
+if(n!==c){document.getElementById('fpmsg').textContent='New password and confirm password do not match.';return;}
+const us=usersDB();const u=us.find(x=>x.email.toLowerCase()===email);
+if(!u){document.getElementById('fpmsg').textContent='No account found with this email.';return;}
+u.pass=n;saveUsers(us);document.getElementById('fpmsg').textContent='Password reset successful. Sign in now.';}
 if(localStorage.getItem('pwc_user')){document.getElementById('login').style.display='none';}
 </script>
 <div class="app">
@@ -224,9 +240,16 @@ document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
 <div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls. Changes save on this device until team accounts are connected.</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
-<div><b>Change Password</b><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="savePass()">Save Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
+<div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
 <div><b>Admin Alert Number</b><input id="adminnum" placeholder="9891773857" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
-<div><b>Team Agents</b><div id="agentfields"></div><button class="btn" onclick="saveAgents()" style="margin-top:10px">Save Agents</button><div style="color:#6b7280;font-size:12.5px;margin-top:8px">Agent WhatsApp stays normal. Numbers are used only for alerts.</div></div>
+<div><b>Add Team Agent</b>
+<input id="newagname" placeholder="Agent name" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit">
+<input id="newagemail" type="email" placeholder="Agent email (login ID)" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
+<input id="newagnum" placeholder="Agent WhatsApp number" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
+<input id="newagpass" type="password" placeholder="Agent password" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
+<button class="btn" onclick="addAgent()" style="margin-top:10px">Create Agent Login</button>
+<div id="agentlist" style="margin-top:14px"></div>
+<div style="color:#6b7280;font-size:12.5px;margin-top:8px">Agent WhatsApp stays normal. Numbers are used only for alerts.</div></div>
 </div></div>
 <div class="card" id="followups" style="margin-top:16px"><h3>Follow-up Reminders</h3><div class="sub">Reminder triggers 5 minutes before. Missed follow-ups escalate to Admin.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
@@ -235,10 +258,16 @@ shopRender();</script>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
-function savePass(){const v=document.getElementById('newpass').value;if(v.length<4){alert('Password too short');return;}localStorage.setItem('pwc_pass',v);document.getElementById('passmsg').textContent='Password changed. Use it next login.';}
+function savePass(){const cur=document.getElementById('curpass').value;const v=document.getElementById('newpass').value;const c=document.getElementById('confirmpass').value;const us=usersDB();const me=us.find(x=>x.email===(localStorage.getItem('pwc_email')||'admin@printwellco.in'));if(!me||me.pass!==cur){document.getElementById('passmsg').textContent='Current password is incorrect.';return;}if(v.length<6){document.getElementById('passmsg').textContent='New password must be at least 6 characters.';return;}if(v!==c){document.getElementById('passmsg').textContent='New and confirm password do not match.';return;}me.pass=v;saveUsers(us);document.getElementById('passmsg').textContent='Password changed successfully.';}
 function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementById('adminnum').value);localStorage.setItem('pwc_remmin',document.getElementById('remmin').value);localStorage.setItem('pwc_escmin',document.getElementById('escmin').value);alert('Settings saved');}
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
-function renderAgents(){const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
+function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
+if(!name||!email||pass.length<6){alert('Name, email and 6+ character password required');return;}
+const us=usersDB();if(us.find(x=>x.email===email)){alert('This email already has a login');return;}
+us.push({name,email,phone,pass,role:'Agent'});saveUsers(us);renderAgentList();alert('Agent login created for '+name);}
+function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1"><b>'+u.name+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+u.role+'</span><div style="color:#6b7280;font-size:12.5px">'+u.email+' | '+(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
+function removeAgent(i){const us=usersDB();us.splice(i,1);saveUsers(us);renderAgentList();}
+function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
 function addFollowup(){const f=fuData();f.push({name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
