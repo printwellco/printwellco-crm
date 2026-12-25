@@ -262,14 +262,14 @@ shopRender();</script>
 <div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta Business Manager connected • Print Well Co • All campaigns • Updated 25 Dec 2026</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <input id="metaSearch" placeholder="Search campaign…" oninput="renderMeta()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
-<select id="metaStatus" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All Status</option><option>ACTIVE</option><option>PAUSED</option></select>
+<select id="metaStatus" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All Status</option><option>ACTIVE</option><option>PAUSED</option><option>COMPLETED</option></select>
 <select id="metaSort" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="views">Highest Views</option><option value="spent">Highest Spend</option><option value="clicks">Highest Clicks</option><option value="date">Newest Date</option></select>
 <input id="metaFrom" type="date" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <input id="metaTo" type="date" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 </div>
 <div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
-<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
-<p style="color:#6b7280;font-size:13px;margin-top:12px">Lead count shows — where Meta reports no lead-form leads for that campaign (WhatsApp/message campaigns count conversations, not form leads). Main ad account "Print Well Ads" is still in Meta rollout for data access.</p></div>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Lead count shows — where Meta reports no lead-form leads for that campaign (WhatsApp/message campaigns count conversations, not form leads). Data: Print Well Ads account (Print Well Co. business), all campaigns. Leads Centre: no real leads yet (1 sample), Instant Form "Print Well Co." 0 leads.</p></div>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
@@ -432,12 +432,11 @@ document.querySelectorAll('input[type=password]').forEach(function(inp){
 </script>
 <script>
 var META_CAMPAIGNS=[
-{name:"Magnetic badge-6-8-26-leads",date:"2026-08-06",status:"ACTIVE",views:0,reach:0,clicks:0,leads:null,spent:0},
-{name:"LED lightboxes-lead-6-8-26",date:"2026-08-06",status:"ACTIVE",views:0,reach:0,clicks:0,leads:null,spent:0},
-{name:"Magnetic Badge-Sales-campaign-12-june26-campaign",date:"2026-06-12",status:"PAUSED",views:2197,reach:2052,clicks:154,leads:null,spent:508.51},
-{name:"Instagram post: Bhagwan Ne Bhi Mana Kar Diya...",date:"2026-01-14",status:"PAUSED",views:22901,reach:21955,clicks:1275,leads:null,spent:544.09},
-{name:"WhatsApp promotion 9891773857",date:"2025-01-24",status:"PAUSED",views:5871,reach:4891,clicks:82,leads:null,spent:303.61},
-{name:"Instagram post: Sanskari Bahu | Simar Anand",date:"2024-07-21",status:"PAUSED",views:16155,reach:13833,clicks:742,leads:null,spent:419.77}];
+{name:"Sales cam-Maganetic-badge-7Aug26",date:"2026-08-07",status:"PAUSED",views:0,reach:0,clicks:0,leads:null,spent:0,result:"—"},
+{name:"PW || Purchase || Sales Cam || 16-02-2026",date:"2026-02-16",status:"PAUSED",views:3119,reach:2550,clicks:0,leads:null,spent:497.59,result:"1 Website purchase"},
+{name:"PWC_Sales_Cam_Badge/T-shirts_07-jan-2025",date:"2026-01-07",status:"PAUSED",views:18981,reach:15008,clicks:0,leads:null,spent:731.34,result:"12 Website initiates checkout"},
+{name:"PW | Magnetic Badges | Sales_Cam | 24 Dec 2025",date:"2025-12-24",status:"PAUSED",views:33769,reach:21174,clicks:0,leads:null,spent:2608.76,result:"31 Website initiates checkout"},
+{name:"Get more messages on WhatsApp",date:"2025-01-24",status:"COMPLETED",views:6125,reach:0,clicks:0,leads:null,spent:303.61,result:"34 Messaging conversations"}];
 function renderMeta(){
  var q=(document.getElementById('metaSearch').value||'').toLowerCase(),st=document.getElementById('metaStatus').value,so=document.getElementById('metaSort').value,fr=document.getElementById('metaFrom').value,to=document.getElementById('metaTo').value;
  var rows=META_CAMPAIGNS.filter(function(c){return(!q||c.name.toLowerCase().includes(q))&&(!st||c.status===st)&&(!fr||c.date>=fr)&&(!to||c.date<=to);});
