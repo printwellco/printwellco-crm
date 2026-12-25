@@ -264,13 +264,13 @@ function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'
 function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
 if(!name||!email||pass.length<6){alert('Name, email and 6+ character password required');return;}
 const us=usersDB();if(us.find(x=>x.email===email)){alert('This email already has a login');return;}
-us.push({name,email,phone,pass,role:'Agent'});saveUsers(us);renderAgentList();alert('Agent login created for '+name);}
+us.push({name,email,phone,pass,role:'Agent'});saveUsers(us);dbSave('crm_users',{name,email,phone,pass,role:'Agent'});renderAgentList();alert('Agent login created for '+name);}
 function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1"><b>'+u.name+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+u.role+'</span><div style="color:#6b7280;font-size:12.5px">'+u.email+' | '+(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
 function removeAgent(i){const us=usersDB();us.splice(i,1);saveUsers(us);renderAgentList();}
 function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
-function addFollowup(){const f=fuData();f.push({name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
+function addFollowup(){const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);dbSave('crm_followups',{name:_fu.name,note:_fu.note,agent:_fu.agent,due_at:_fu.time,done:false});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
 function doneFu(i){const f=fuData();f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
 function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:10px;align-items:center;padding:11px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+x.name+'</b> — '+x.note+'<div style="color:#6b7280;font-size:12.5px">'+x.agent+' | '+new Date(x.time).toLocaleString('en-IN')+'</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
 function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
@@ -356,5 +356,17 @@ function showView(v,el){
   window.scrollTo(0,0);
 }
 document.addEventListener('DOMContentLoaded',()=>showView('dashboard',document.querySelector('.side a')));
+</script>
+<script>
+async function dbLoad(){try{
+ const u=await (await fetch('/api/db?table=crm_users')).json();
+ if(Array.isArray(u)&&u.length)localStorage.setItem('pwc_users',JSON.stringify(u));
+ const f=await (await fetch('/api/db?table=crm_followups')).json();
+ if(Array.isArray(f))localStorage.setItem('pwc_fu',JSON.stringify(f.map(x=>({id:x.id,name:x.name,note:x.note,agent:x.agent,time:x.due_at,done:x.done}))));
+ if(typeof renderAgentList==='function')renderAgentList();
+ if(typeof renderFu==='function')renderFu();
+}catch(e){}}
+async function dbSave(table,row){try{await fetch('/api/db?table='+table,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});}catch(e){}}
+document.addEventListener('DOMContentLoaded',dbLoad);
 </script>
 </body></html>
