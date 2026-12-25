@@ -107,7 +107,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <a href="#inbox" onclick="showView('inbox',this);return false">💬 WhatsApp Inbox</a>
 <a href="#calls" onclick="showView('calls',this);return false">📞 Calls</a>
 <a href="#shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
-<a href="#" onclick="showView('settings',this);return false">👥 Agents</a>
+<a href="#" onclick="showView('agents',this);return false">👥 Agents</a>
 <a href="#" onclick="showView('metaleads',this);return false">📣 Meta Leads</a>
 <a href="#" onclick="showView('reports',this);return false">📊 Reports</a>
 <a href="#" onclick="showView('settings',this);return false">⚙ Settings</a>
@@ -277,6 +277,29 @@ function showAlert(msg){const b=document.getElementById('alertbar');b.textConten
 function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(t-now<=rem&&t-now>0&&!x._rem){x._rem=1;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!x._esc){x._esc=1;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});}
 document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'9891773857';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
 </script>
+<div class="card" id="agents"><h3>Agents</h3><div class="sub">Select an agent to see full day history and transcripts.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
+<input type="date" id="agFrom" onchange="renderAgentHistory()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<input type="date" id="agTo" onchange="renderAgentHistory()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<span style="color:#6b7280;font-size:13px">Custom date range</span></div>
+<div id="agentCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px"></div>
+<div id="agentHistory" style="margin-top:18px"></div></div>
+<div id="transwin" style="position:fixed;inset:0;background:rgba(23,10,54,.55);z-index:80;display:none;place-items:center;padding:14px"><div style="background:#fff;border-radius:18px;padding:24px;max-width:640px;width:100%;max-height:92dvh;overflow-y:auto">
+<div style="display:flex;justify-content:space-between;align-items:center"><h3 id="transTitle" style="margin:0">Transcript</h3><button class="btn" onclick="document.getElementById('transwin').style.display='none'">Close</button></div>
+<div id="transBody" style="margin-top:14px"></div></div></div>
+<script>
+let selAgent=null;
+function renderAgentsView(){const us=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Agent');
+const names=us.length?us.map(u=>u.name):['Agent 1','Agent 2','Agent 3'];
+document.getElementById('agentCards').innerHTML=names.map(n=>{const cs=(chats||[]).filter(c=>c.agent===n);return '<div onclick="selAgent=\''+n+'\';renderAgentHistory()" style="border:1px solid #e2ddf5;border-radius:16px;padding:18px;cursor:pointer;background:#fbfaff"><b style="font-size:16px">'+n+'</b><div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>c.status==='Order confirm').length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View history</div></div>';}).join('');
+if(!selAgent)selAgent=names[0];renderAgentHistory();}
+function renderAgentHistory(){if(!selAgent)return;const cs=(chats||[]).filter(c=>c.agent===selAgent);
+document.getElementById('agentHistory').innerHTML='<h3 style="margin:0 0 10px">'+selAgent+' — Customer History</h3>'+(cs.length?cs.map(c=>{const i=chats.indexOf(c);return '<div onclick="openTranscript('+i+')" style="display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;cursor:pointer"><div style="flex:1"><b>'+c.name+'</b><div style="color:#6b7280;font-size:13px">'+c.need+' | '+c.value+'</div></div><span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">'+c.status+'</span><span style="color:#6b7280;font-size:13px">'+c.time+'</span></div>';}).join(''):'<p style="color:#6b7280">No customer chats for this agent in selected range.</p>');}
+function openTranscript(i){const c=chats[i];document.getElementById('transTitle').textContent=c.name+' — Full Transcript';
+document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Agent:</b> '+c.agent+'<br><b>Phone:</b> '+c.phone+'<br><b>Requirement:</b> '+c.need+'<br><b>Value:</b> '+c.value+'<br><b>Status:</b> '+c.status+'<br><b>Result:</b> '+(c.status==='Order confirm'?'Successful — order confirmed':'In progress')+'</div>'+c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left"><b style="font-size:12px">'+m[1]+'</b><br>'+m[3]+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+m[2]+'</div></div></div>').join('');
+document.getElementById('transwin').style.display='grid';}
+document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
+</script>
 <div class="kpis">
 <div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
 <div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
@@ -347,12 +370,12 @@ openWindow(cur);inp.value='';}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta Leads',reports:'Reports'};const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta Leads',reports:'Reports',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
   if(el)el.classList.add('active');
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
-  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','reports'].includes(c.id))dash.push(c);});
+  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','reports','agents'].includes(c.id))dash.push(c);});
   dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});
-  ['inbox','calls','shopify','settings','metaleads','reports'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
+  ['inbox','calls','shopify','settings','metaleads','reports','agents'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
   window.scrollTo(0,0);
 }
 document.addEventListener('DOMContentLoaded',()=>showView('dashboard',document.querySelector('.side a')));
