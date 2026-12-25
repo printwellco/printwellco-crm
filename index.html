@@ -589,7 +589,7 @@ function renderAllLeads(){var el=document.getElementById('allRows');if(!el)retur
  document.getElementById('allCount').textContent=rows.length+' leads (Meta + New)';
  el.innerHTML=rows.map(function(l){
   var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
-  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source||'')+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No leads.</td></tr>';}
 async function assignLead(id,agent){await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:agent})});loadLeadsDB();}
 document.addEventListener('DOMContentLoaded',function(){
