@@ -318,7 +318,10 @@ function addFollowup(){if(!document.getElementById('fuName').value.trim()||!docu
 function doneFu(i){const f=fuData();f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();if(f[i].id)fetch('/api/db?table=crm_followups&id='+f[i].id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done:true})}).then(function(r){if(!r.ok)alert('Could not save. Check connection and try again.');});}
 function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+x.name+'</b> — '+x.note+'<div style="color:#6b7280;font-size:12.5px">'+x.agent+' | '+new Date(x.time).toLocaleString('en-IN')+'</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
 function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
-function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(t-now<=rem&&t-now>0&&!x._rem){x._rem=1;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!x._esc){x._esc=1;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});}
+function fuAlerted(){try{return JSON.parse(localStorage.getItem('pwc_fu_alerted')||'{}')}catch(e){return{}}}
+function fuKey(x){return x.id!=null?('id'+x.id):(x.name+'|'+x.time);}
+function clearFuAlert(id){const a=fuAlerted();delete a['id'+id];localStorage.setItem('pwc_fu_alerted',JSON.stringify(a));}
+function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;const alerted=fuAlerted();let changed=false;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(!t)return;const k=fuKey(x);alerted[k]=alerted[k]||{};if(t-now<=rem&&t-now>0&&!alerted[k].rem){alerted[k].rem=now;changed=true;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!alerted[k].esc){alerted[k].esc=now;changed=true;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));}
 document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'9891773857';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
 </script>
 <div class="card" id="agents"><h3>Agents</h3><div class="sub">Select an agent to see full day history and transcripts.</div>
@@ -696,10 +699,14 @@ async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){aler
  var agent=prompt('Assigned agent',f.agent||'');if(agent===null)return;
  var time=prompt('Follow-up time (YYYY-MM-DDTHH:MM)',String(f.time).slice(0,16));if(time===null)return;
  await fetch('/api/db?table=crm_followups&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({note:note,agent:agent,time:new Date(time).toISOString()})});renderFuTab();syncDashboard();}
+ body:JSON.stringify({note:note,agent:agent,time:new Date(time).toISOString()})});if(typeof clearFuAlert==='function')clearFuAlert(id);renderFuTab();syncDashboard();}
 async function deleteFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin')return;
  if(!confirm('Delete this follow-up?'))return;
- await fetch('/api/db?table=crm_followups&id='+id,{method:'DELETE'});renderFuTab();syncDashboard();}
+ var r=await fetch('/api/db?table=crm_followups&id='+id,{method:'DELETE'});
+ if(!r.ok){alert('Delete failed. Check connection and try again.');return;}
+ localStorage.setItem('pwc_fu',JSON.stringify(fuData().filter(function(x){return x.id!==id;})));
+ if(typeof clearFuAlert==='function')clearFuAlert(id);
+ renderFu();renderFuTab();syncDashboard();}
 </script>
 <script>
 function renderDashboardExtras(leads,users){
