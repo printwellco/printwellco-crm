@@ -3,6 +3,7 @@ export default async function handler(req, res) {
   const key = process.env.SUPABASE_ANON_KEY;
   if (!base || !key) return res.status(500).json({ error: 'db not configured' });
   const table = req.query.table;
+  if (req.query.id !== undefined && !/^\d+$/.test(String(req.query.id))) return res.status(400).json({ error: 'bad id' });
   if (!['crm_users','crm_followups','crm_leads','crm_orders','crm_campaigns','crm_chats','crm_messages'].includes(table)) return res.status(400).json({ error: 'bad table' });
   const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=representation' };
   try {
