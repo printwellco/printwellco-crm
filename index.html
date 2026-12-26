@@ -116,10 +116,11 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <a href="#" onclick="showView('reports',this);return false">📊 Reports</a>
 <a href="#" onclick="showView('settings',this);return false">⚙ Settings</a>
 </nav>
-<div class="side-foot"><b><a href="#" onclick="localStorage.removeItem('pwc_user');location.reload()" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
+<div class="side-foot"><b><a href="#" onclick="Object.keys(localStorage).filter(function(k){return k.indexOf('pwc_')===0}).forEach(function(k){localStorage.removeItem(k)});location.reload()" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
 </aside>
 <main>
-<div id="mobilenav" style="display:none;gap:8px;overflow-x:auto;padding:4px 0 14px;-webkit-overflow-scrolling:touch">
+<div id="mobilenav" style="display:none;gap:8px;overflow-x:auto;padding:4px 0 14px;-webkit-overflow-scrolling:touch;align-items:center">
+<img src="https://printwellco.in/cdn/shop/files/IMG_6280.png?v=1756731088" alt="Print Well Co." style="width:34px;height:34px;flex:0 0 auto;object-fit:contain;background:#fff;border-radius:9px;padding:3px">
 <button class="btn mnav" onclick="showView('dashboard',this)">Dashboard</button>
 <button class="btn mnav" onclick="showView('inbox',this)">WhatsApp Inbox</button>
 <button class="btn mnav" onclick="showView('calls',this)">Calls</button>
@@ -130,7 +131,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <button class="btn mnav" onclick="showView('settings',this)">Settings</button>
 </div>
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
-<div class="search"><input placeholder="Search leads, names or numbers…"><button class="btn">+ New Lead</button></div></div>
+<div class="search"><input id="topSearch" placeholder="Search leads, names or numbers…" onkeydown="if(event.key==='Enter'){showView('metaleads');metaSub('all');var a=document.getElementById('allSearch');if(a){a.value=this.value;renderAllLeads();}}}"><button class="btn" onclick="showView('metaleads');metaSub('new')">+ New Lead</button></div></div>
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 — every customer conversation, assistant and agent</div>
 <div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
@@ -157,7 +158,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 </div></div>
 <div id="custinfo" style="background:#fbfaff;border-left:1px solid #eee9fb;padding:18px"></div>
 </div>
-<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Demo chats for preview. Real customer chats will appear here once the official number is live.</p>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Coming soon — real customer chats will appear here once the official number is live.</p>
 </div>
 <script>
 const chats=[];
@@ -180,11 +181,11 @@ document.getElementById('custinfo').innerHTML=`<div style="text-align:center"><d
 <button class="btn" style="width:100%;margin-top:16px">📞 Call</button>
 <button style="width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid #ddd2f7;background:#fff;font:inherit;font-weight:700;cursor:pointer">Confirm Order</button>`;
 renderList();}
-function sendReply(){const i=document.getElementById('reply');if(!i.value.trim())return;chats[cur].msgs.push(['a',chats[cur].agent,'Abhi',i.value.trim()]);i.value='';openChat(cur);}
+function sendReply(){const i=document.getElementById('reply');if(!i.value.trim())return;chats[cur].msgs.push(['a',chats[cur].agent,'Now',i.value.trim()]);i.value='';openChat(cur);}
 function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();if(chats.length)openChat(0);
 </script>
-<div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">Incoming calls on 987 987 6460 ring here. The assigned agent answers in the browser.</div>
+<div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">Coming soon — live after the official number is connected. Preview only.</div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0"><button class="btn" onclick="testCall()">Simulate Incoming Call</button><span style="align-self:center;color:#6b7280;font-size:13px">Status: <b id="callstatus">Ready</b></span></div>
 <table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent</th><th>Type</th><th>Duration</th><th>Status</th></tr>
 <tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>Incoming</td><td>—</td><td>No calls yet</td></tr></table></div>
@@ -227,23 +228,23 @@ shopList=SHOP.filter(o=>{const d=new Date(o.date);
  return true;});shopPg=1;shopRender();}
 function shopRender(){const pages=Math.max(1,Math.ceil(shopList.length/SHOP_PER));if(shopPg>pages)shopPg=pages;
 const rows=shopList.slice((shopPg-1)*SHOP_PER,shopPg*SHOP_PER);
-document.getElementById('shopRows').innerHTML=rows.map(o=>{const i=SHOP.indexOf(o);return '<tr style="border-top:1px solid #eee;cursor:pointer" onclick="shopDetail('+i+')"><td style="padding:9px">'+o.name+'</td><td>'+o.date+'</td><td>'+o.customer+'</td><td>Rs '+o.amount.toLocaleString('en-IN')+'</td><td>'+o.pay+'</td><td>'+o.ship+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:14px;color:#6b7280">No orders in this range.</td></tr>';
+document.getElementById('shopRows').innerHTML=rows.map(o=>{const i=SHOP.indexOf(o);return '<tr style="border-top:1px solid #eee;cursor:pointer" onclick="shopDetail('+i+')"><td style="padding:9px">'+o.name+'</td><td>'+o.date+'</td><td>'+o.customer+'</td><td>₹'+o.amount.toLocaleString('en-IN')+'</td><td>'+o.pay+'</td><td>'+o.ship+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:14px;color:#6b7280">No orders in this range.</td></tr>';
 const tot=shopList.reduce((a,o)=>a+o.amount,0);
-document.getElementById('shopStats').innerHTML='<b>'+shopList.length+'</b> orders | Total value <b>Rs '+tot.toLocaleString('en-IN')+'</b>';
+document.getElementById('shopStats').innerHTML='<b>'+shopList.length+'</b> orders | Total value <b>₹'+tot.toLocaleString('en-IN')+'</b>';
 document.getElementById('shopPageInfo').textContent='Page '+shopPg+' of '+pages+' ('+SHOP_PER+' per page)';}
 function shopPage(d){shopPg+=d;if(shopPg<1)shopPg=1;shopRender();}
 function shopDetail(i){const o=SHOP[i];document.getElementById('shopTitle').textContent='Order '+o.name;
 document.getElementById('shopBody').innerHTML=
 '<b>Date:</b> '+o.date+' '+o.time+'<br><b>Customer:</b> '+o.customer+'<br><b>Phone:</b> '+(o.phone||'-')+'<br><b>Email:</b> '+(o.email||'-')+
-'<br><br><b>Items</b><br>'+o.items.map(x=>'• '+x.title+(x.variant?' ('+x.variant+')':'')+' x'+x.qty+' — Rs '+x.price.toLocaleString('en-IN')).join('<br>')+
-'<br><br><b>Subtotal:</b> Rs '+o.subtotal.toLocaleString('en-IN')+'<br><b>Shipping:</b> Rs '+o.shipping.toLocaleString('en-IN')+'<br><b>Tax:</b> Rs '+o.tax.toLocaleString('en-IN')+'<br><b>Discount:</b> Rs '+o.discount.toLocaleString('en-IN')+'<br><b>Total:</b> Rs '+o.amount.toLocaleString('en-IN')+
+'<br><br><b>Items</b><br>'+o.items.map(x=>'• '+x.title+(x.variant?' ('+x.variant+')':'')+' x'+x.qty+' — ₹'+x.price.toLocaleString('en-IN')).join('<br>')+
+'<br><br><b>Subtotal:</b> ₹'+o.subtotal.toLocaleString('en-IN')+'<br><b>Shipping:</b> ₹'+o.shipping.toLocaleString('en-IN')+'<br><b>Tax:</b> ₹'+o.tax.toLocaleString('en-IN')+'<br><b>Discount:</b> ₹'+o.discount.toLocaleString('en-IN')+'<br><b>Total:</b> ₹'+o.amount.toLocaleString('en-IN')+
 '<br><br><b>Payment:</b> '+o.pay+(o.gateway?' ('+o.gateway+')':'')+'<br><b>Fulfilment:</b> '+o.ship+
 (o.tracking.length?'<br><b>Tracking:</b> '+o.tracking.map(t=>t.company+' '+t.number+' '+t.status).join(', '):'')+
 '<br><br><b>Shipping Address</b><br>'+(o.shipAddr||'-')+'<br><br><b>Billing Address</b><br>'+(o.billAddr||'-')+
 (o.note?'<br><br><b>Note:</b> '+o.note:'')+(o.tags?'<br><b>Tags:</b> '+o.tags:'')+(o.source?'<br><b>Source:</b> '+o.source:'');
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
-<div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls. Changes save to the database.</div>
+<div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls.</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
 <div><b>Admin Alert Number</b><input id="adminnum" placeholder="9891773857" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
@@ -298,7 +299,7 @@ shopRender();</script>
 <button class="btn" onclick="addNewLead()">+ Add Lead</button></div>
 <div id="nlCount" style="color:#6b7280;font-size:13px;margin:8px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:680px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Lead</th><th>Date</th><th>Phone</th><th>Source</th><th>Agent</th><th>Status</th></tr></thead><tbody id="nlRows"></tbody></table></div></div>
-<div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><p style="color:#6b7280">Reports will build from live chats and orders.</p></div>
+<div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><div id="reportBox" style="color:#374151;font-size:14px;line-height:2">Loading report…</div></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
 function savePass(){const cur=document.getElementById('curpass').value;const v=document.getElementById('newpass').value;const c=document.getElementById('confirmpass').value;const us=usersDB();const me=us.find(x=>x.email===(localStorage.getItem('pwc_email')||'printsubkuch@gmail.com'));if(!me||me.pass!==cur){document.getElementById('passmsg').textContent='Current password is incorrect.';return;}if(v.length<6){document.getElementById('passmsg').textContent='New password must be at least 6 characters.';return;}if(v!==c){document.getElementById('passmsg').textContent='New and confirm password do not match.';return;}me.pass=v;saveUsers(us);if(me.id)fetch('/api/db?table=crm_users&id='+me.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:v})});document.getElementById('passmsg').textContent='Password changed successfully.';}
@@ -313,8 +314,8 @@ function removeAgent(i){const us=usersDB();us.splice(i,1);saveUsers(us);renderAg
 function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
-function addFollowup(){const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);dbSave('crm_followups',{name:_fu.name,note:_fu.note,agent:_fu.agent,due_at:_fu.time,done:false});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
-function doneFu(i){const f=fuData();f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
+function addFollowup(){if(!document.getElementById('fuName').value.trim()||!document.getElementById('fuTime').value){alert('Customer name and follow-up time are required.');return;}const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:_fu.name,note:_fu.note,agent:_fu.agent,time:_fu.time,done:false})}).then(function(r){if(!r.ok)throw new Error('save');return r.json()}).then(function(rows){if(rows&&rows[0]){_fu.id=rows[0].id;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();syncDashboard();}}).catch(function(){alert('Follow-up could not save. Check connection.');});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
+function doneFu(i){const f=fuData();f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();if(f[i].id)fetch('/api/db?table=crm_followups&id='+f[i].id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done:true})}).then(function(r){if(!r.ok)alert('Could not save. Check connection and try again.');});}
 function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+x.name+'</b> — '+x.note+'<div style="color:#6b7280;font-size:12.5px">'+x.agent+' | '+new Date(x.time).toLocaleString('en-IN')+'</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
 function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
 function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(t-now<=rem&&t-now>0&&!x._rem){x._rem=1;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!x._esc){x._esc=1;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});}
@@ -394,7 +395,7 @@ const w=document.getElementById('chatwin');w.style.display='grid';
 document.getElementById('winbody').scrollTop=99999;}
 function closeWindow(){document.getElementById('chatwin').style.display='none';}
 function winSend(){const i=document.getElementById('winreply');if(!i.value.trim())return;
-chats[cur].msgs.push(['a',chats[cur].agent,'Abhi',i.value.trim()]);i.value='';openWindow(cur);}
+chats[cur].msgs.push(['a',chats[cur].agent,'Now',i.value.trim()]);i.value='';openWindow(cur);}
 document.getElementById('chatwin').addEventListener('click',e=>{if(e.target.id==='chatwin')closeWindow();});
 const _rl=renderList;renderList=function(){_rl();document.querySelectorAll('#chatlist>div').forEach((el,i)=>{el.onclick=()=>openWindow(i);});};
 renderList();
@@ -405,7 +406,7 @@ function winEmoji(){const i=document.getElementById('winreply');i.value+=' 😊'
 function winAttach(inp){const f=inp.files[0];if(!f)return;const url=URL.createObjectURL(f);
 const isVid=f.type.startsWith('video');
 const media=isVid?`<video src="${url}" controls style="max-width:240px;width:100%;border-radius:12px;display:block"></video>`:`<img src="${url}" style="max-width:240px;width:100%;border-radius:12px;display:block">`;
-chats[cur].msgs.push(['a',chats[cur].agent,'Abhi',media+'<div style="margin-top:5px">'+f.name+'</div>']);
+chats[cur].msgs.push(['a',chats[cur].agent,'Now',media+'<div style="margin-top:5px">'+f.name+'</div>']);
 openWindow(cur);inp.value='';}
 </script>
 <script>
@@ -425,7 +426,7 @@ async function dbLoad(){try{
  const u=await (await fetch('/api/db?table=crm_users')).json();
  if(Array.isArray(u)&&u.length)localStorage.setItem('pwc_users',JSON.stringify(u));
  const f=await (await fetch('/api/db?table=crm_followups')).json();
- if(Array.isArray(f))localStorage.setItem('pwc_fu',JSON.stringify(f.map(x=>({id:x.id,name:x.name,note:x.note,agent:x.agent,time:x.due_at,done:x.done}))));
+ if(Array.isArray(f))localStorage.setItem('pwc_fu',JSON.stringify(f.map(x=>({id:x.id,name:x.name,note:x.note,agent:x.agent,time:x.time||x.due_at,done:x.done}))));
  if(typeof renderAgentList==='function')renderAgentList();
  if(typeof renderFu==='function')renderFu();
 }catch(e){}}
@@ -529,7 +530,7 @@ function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l
  +fld('Requirement','requirement','edit_requirement',l.requirement)
  +fld('Status (New / In Conversation / Order Confirmed / Delivered / Lost)','status','edit_status',l.status)
  +fld('Assigned Agent','agent','assign_agent',l.agent)
- +fld('Order Value (Rs)','value','edit_value',l.value)
+ +fld('Order Value (₹)','value','edit_value',l.value)
  +fld('Notes','notes','edit_notes',l.notes)
  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveLeadEdit('+id+')">Save</button>'
  +'<a class="btn" target="_blank" href="https://wa.me/'+String(l.phone).replace(/[^0-9]/g,'')+'">WhatsApp</a>'
@@ -584,7 +585,7 @@ metaSub=metaSub2;
 function agentNames(){try{return JSON.parse(localStorage.getItem('pwc_users')||'[]').map(function(u){return u.name;});}catch(e){return[];}}
 function renderAllLeads(){var el=document.getElementById('allRows');if(!el)return;
  var q=(document.getElementById('allSearch').value||'').toLowerCase();
- var rows=ALL_LEADS.filter(function(l){return !q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')).toLowerCase().includes(q);});
+ var rows=ALL_LEADS.filter(function(l){return !q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')+' '+(l.status||'New')).toLowerCase().includes(q);});
  document.getElementById('allCount').textContent=rows.length+' leads (Meta + New)';
  el.innerHTML=rows.map(function(l){
   var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
@@ -641,11 +642,11 @@ async function syncDashboard(){try{
  if(Array.isArray(leads)){ALL_LEADS=leads;META_LEADS=leads.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
   document.getElementById('kpiLeads').textContent=leads.filter(function(l){return l.status==='New'||!l.status;}).length;
   var ae=document.activeElement;if(!ae||(ae.tagName!=='INPUT'&&ae.tagName!=='SELECT')){if(typeof renderLeads==='function')renderLeads();if(typeof renderAllLeads==='function')renderAllLeads();if(typeof renderNewLeads==='function')renderNewLeads();}}
- if(Array.isArray(fus)){var today=new Date().toISOString().slice(0,10);
+ if(Array.isArray(fus)){var today=new Date(Date.now()+19800000).toISOString().slice(0,10);
   document.getElementById('kpiFu').textContent=fus.filter(function(f){return !f.done&&String(f.time).slice(0,10)<=today;}).length;
-  localStorage.setItem('pwc_fu',JSON.stringify(fus.map(function(f){return{name:f.name,note:f.note,time:f.time,agent:f.agent,done:f.done};})));
+  localStorage.setItem('pwc_fu',JSON.stringify(fus.map(function(f){return{id:f.id,name:f.name,note:f.note,time:f.time,agent:f.agent,done:f.done};})));
   if(typeof renderFu==='function')renderFu();}
- if(Array.isArray(orders))document.getElementById('kpiOrders').textContent='Rs '+orders.reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN');
+ if(Array.isArray(orders))document.getElementById('kpiOrders').textContent='₹'+orders.filter(function(o){return o.payment!=='VOIDED'&&o.payment!=='REFUNDED';}).reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN');
  if(Array.isArray(chatsDb))document.getElementById('kpiChats').textContent=chatsDb.filter(function(c){return c.status!=='Closed';}).length;
  if(Array.isArray(users)&&users.length){localStorage.setItem('pwc_users',JSON.stringify(users));
   if(typeof renderAgents==='function')renderAgents();if(typeof renderRights==='function')renderRights();}
@@ -705,7 +706,7 @@ function renderDashboardExtras(leads,users){
  var stages=['New','In Conversation','Preview Sent','Order Confirmed','Delivered'];
  var pipe=document.getElementById('pipeBox');
  if(pipe)pipe.innerHTML=stages.map(function(st){var n=leads.filter(function(l){return (l.status||'New')===st;}).length;
-  return '<div class="stage" style="cursor:pointer" onclick="showView(\'meta\');metaSub(\'leads\')"><b>'+n+'</b><span>'+st.toUpperCase()+'</span></div>';}).join('');
+  return '<div class="stage" style="cursor:pointer" title="View '+st+' leads" onclick="showView(\'metaleads\');metaSub(\'all\');var a=document.getElementById(\'allSearch\');if(a){a.value=\''+st+'\';renderAllLeads();}"><b>'+n+'</b><span>'+st.toUpperCase()+'</span></div>';}).join('');
  var team=document.getElementById('salesTeam');
  if(team)team.innerHTML=users.filter(function(u){return u.role==='Agent';}).map(function(u,i){
   var n=leads.filter(function(l){return l.agent===u.name;}).length;
@@ -713,7 +714,7 @@ function renderDashboardExtras(leads,users){
   ||'<p style="color:#6b7280">No agents yet.</p>';
  var rec=document.getElementById('recentLeads');
  if(rec)rec.innerHTML=leads.slice().sort(function(a,b){return b.id-a.id;}).slice(0,8).map(function(l){
-  return '<tr><td>'+esc(l.name)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.requirement||'-')+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td><td>'+(l.value?'Rs '+Number(l.value).toLocaleString('en-IN'):'-')+'</td></tr>';}).join('')
+  return '<tr><td>'+esc(l.name)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.requirement||'-')+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td><td>'+(l.value?'₹'+Number(l.value).toLocaleString('en-IN'):'-')+'</td></tr>';}).join('')
   ||'<tr><td colspan="6" class="empty">No leads yet.</td></tr>';}
 var _sync=syncDashboard;
 syncDashboard=async function(){await _sync();
@@ -733,11 +734,16 @@ metaSub=function(which){
  _metaSub2(which);};
 async function renderOldLeads(){var el=document.getElementById('oldLeadRows');if(!el)return;
  var leads=await (await fetch('/api/db?table=crm_leads')).json();
- el.innerHTML=leads.map(function(l){return '<tr style="background:#fef9c3;border-top:1px solid #fde68a"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.phone||'')+'</td><td>'+esc(l.platform||l.source||'')+'</td><td>'+esc(l.agent||'')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('');}
+ /* Old = imported Meta leads only (source 'Meta', as in loadLeadsDB) whose lead_date is over 30 days old or missing/unparseable. Manual/new leads (source!=='Meta', cf. renderNewLeads) and fresh Meta leads from the last 30 days are excluded. */
+ var cutoff=Date.now()-30*24*3600*1000;
+ var old=(Array.isArray(leads)?leads:[]).filter(function(l){if(l.source!=='Meta')return false;var t=new Date(l.lead_date||'').getTime();return !t||t<cutoff;});
+ var cnt=document.getElementById('oldLeadCount');if(cnt)cnt.textContent=old.length+' old leads';
+ el.innerHTML=old.map(function(l){return '<tr style="background:#fef9c3;border-top:1px solid #fde68a"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.phone||'')+'</td><td>'+esc(l.lead_date||'-')+'</td><td>'+esc(l.platform||l.source||'')+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')
+  ||'<tr style="background:#fef9c3"><td colspan="6" style="padding:14px;color:#854d0e">No old leads. Imported Meta leads older than 30 days will appear here.</td></tr>';}
 document.addEventListener('DOMContentLoaded',function(){
  var host=document.getElementById('metaCampaignsPanel');if(!host||document.getElementById('metaOldPanel'))return;
  var d=document.createElement('div');d.id='metaOldPanel';d.style.display='none';
- d.innerHTML='<p style="color:#854d0e;font-weight:600">Old Leads (yellow) - imported Meta leads, assigned to Jasmeet</p><div style="overflow-x:auto;max-height:60vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:640px"><thead><tr style="text-align:left"><th style="padding:8px">Customer</th><th>Phone</th><th>Source</th><th>Agent</th><th>Status</th></tr></thead><tbody id="oldLeadRows"></tbody></table></div>';
+ d.innerHTML='<p style="color:#854d0e;font-weight:600">Old Leads (yellow) - imported Meta leads older than 30 days <span id="oldLeadCount" style="font-weight:400"></span></p><div style="overflow-x:auto;max-height:60vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:640px"><thead><tr style="text-align:left"><th style="padding:8px">Customer</th><th>Phone</th><th>Date</th><th>Source</th><th>Assigned Agent</th><th>Status</th></tr></thead><tbody id="oldLeadRows"></tbody></table></div>';
  host.parentNode.appendChild(d);});
 /* color coding followups: missed red, done green */
 var _renderFu=renderFuTab;
@@ -745,5 +751,59 @@ renderFuTab=async function(){await _renderFu();
  document.querySelectorAll('#fuTabRows tr').forEach(function(tr){
   if(tr.textContent.indexOf('Done')>-1)tr.style.background='#dcfce7';
   else if(tr.textContent.indexOf('Pending')>-1)tr.style.background='#fee2e2';});};
+</script>
+<script>
+async function renderReport(){var el=document.getElementById('reportBox');if(!el)return;try{
+ var leads=await (await fetch('/api/db?table=crm_leads')).json();
+ var orders=await (await fetch('/api/db?table=crm_orders')).json();
+ var fus=await (await fetch('/api/db?table=crm_followups')).json();
+ var paid=orders.filter(function(o){return o.payment==='PAID';});
+ el.innerHTML='Total leads: <b>'+leads.length+'</b> (Meta '+leads.filter(function(l){return l.source==='Meta';}).length+')<br>'
+ +'Orders: <b>'+orders.length+'</b> | Paid value: <b>₹'+paid.reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN')+'</b><br>'
+ +'Follow-ups pending: <b>'+fus.filter(function(f){return !f.done;}).length+'</b> | Done: <b>'+fus.filter(function(f){return f.done;}).length+'</b>';
+}catch(e){el.textContent='Report could not load. Check connection.';}}
+document.addEventListener('DOMContentLoaded',renderReport);
+</script>
+
+<!-- builder-20261226 colour compact: new green, old yellow (existing), missed red, done green; compact follow-up column. No pivot/graphs: none existed in local code. -->
+<style>
+#followups{max-width:540px;padding:14px}
+#followups h3{font-size:16px;margin:0 0 4px}
+#fuList{max-height:320px;overflow-y:auto}
+#fuList>div{padding:6px 8px!important;font-size:12.5px!important;margin-bottom:5px!important}
+#subNew{background:#dcfce7;color:#166534}
+@media(max-width:700px){#followups{max-width:100%}}
+</style>
+<script>
+(function(){
+ var GREEN='#dcfce7',RED='#fee2e2';
+ function paintRows(sel,statusIdx){
+   document.querySelectorAll(sel).forEach(function(tr){
+     var cells=tr.querySelectorAll('td'); if(!cells.length)return;
+     var st=statusIdx>=0&&cells[statusIdx]?cells[statusIdx].textContent.trim():'';
+     if(st==='New')tr.style.background=GREEN;
+   });
+ }
+ var _rnl=renderNewLeads;
+ renderNewLeads=function(){_rnl();document.querySelectorAll('#nlRows tr').forEach(function(tr){if(tr.querySelector('td'))tr.style.background=GREEN;});};
+ var _ral=renderAllLeads;
+ renderAllLeads=function(){_ral();paintRows('#allRows tr',4);};
+ var _rde=renderDashboardExtras;
+ renderDashboardExtras=function(leads,users){_rde(leads,users);paintRows('#recentLeads tr',4);};
+ var _rfu=renderFu;
+ renderFu=function(){_rfu();var f=fuData();var now=Date.now();
+   document.querySelectorAll('#fuList>div').forEach(function(d,i){var x=f[i];if(!x)return;
+     d.style.background=x.done?GREEN:(new Date(x.time).getTime()<now?RED:'');});};
+ renderFuTab=async function(){var el=document.getElementById('fuTabRows');if(!el)return;
+   var fus=await (await fetch('/api/db?table=crm_followups')).json();var now=Date.now();
+   var admin=localStorage.getItem('pwc_role')==='Admin';
+   el.innerHTML=(fus||[]).map(function(f){
+     var missed=!f.done&&new Date(f.time).getTime()<now;
+     var bg=f.done?GREEN:(missed?RED:'');
+     var label=f.done?'Done':(missed?'Missed':'Pending');
+     var actions=admin?'<button class="btn" style="padding:4px 8px;font-size:12px" onclick="editFuTab('+f.id+')">Edit</button> <button class="btn" style="padding:4px 8px;font-size:12px" onclick="deleteFuTab('+f.id+')">Delete</button>':'';
+     return '<tr style="border-top:1px solid #eee;background:'+bg+'"><td style="padding:6px 8px;font-weight:600">'+esc(f.name)+'</td><td style="padding:6px 8px">'+new Date(f.time).toLocaleString('en-IN')+'</td><td style="padding:6px 8px">'+esc(f.agent||'')+'</td><td style="padding:6px 8px">'+esc((f.note||'').replace(/ \[reminded:[^\]]*\]/,''))+'</td><td style="padding:6px 8px">'+label+'</td><td style="padding:6px 8px;white-space:nowrap">'+actions+'</td></tr>';}).join('')
+   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No follow-ups yet.</td></tr>';};
+})();
 </script>
 </body></html>
