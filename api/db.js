@@ -13,9 +13,10 @@
 //  - Chats/messages are READ-ONLY for agents (POST/PATCH -> 403, audit-logged):
 //    only the WhatsApp webhook (server-side, bypasses this API) and the admin
 //    can write them, so an agent cannot fake an outbound message.
-//  - Mark Done gate (agents): follow-up done only when a WhatsApp reply
-//    recorded in crm_messages with sender='agent' AND agent = the follow-up's
-//    own agent, to that customer's phone, at/after the follow-up was created
+//  - Mark Done gate (agents): follow-up done only when a reply (WhatsApp,
+//    Facebook or Instagram) recorded in crm_messages with sender='agent'
+//    AND agent = the follow-up's own agent, to that customer's exact
+//    identity (phone, or fb:<PSID>/ig:<IGSID>), at/after follow-up creation
 //    (else HTTP 409). Historical replies, another agent's reply, inbound
 //    customer messages and Priya bot replies (sender='priya') never unlock it.
 //    Admin may override (owner account); every override is audit-logged.
@@ -35,6 +36,7 @@
 //  - Writes are rate-limited per user; every write/delete is audit-logged.
 import { sb, supaAuth, authMode, readSession, sanitizeRows, hashPassword,
   dbConfig, rateLimited, tooMany, audit } from './_lib.js';
+import sendMessageHandler from './_send-message.js';
 
 const TABLES = {
   crm_users:     { adminOnlyWrite: true,  fields: ['name', 'email', 'phone', 'role', 'rights'] },
@@ -78,26 +80,42 @@ function normalizeDone(v) {
 // reply recorded at/after the follow-up was created. Every condition is
 // re-checked in code (the query filter alone is never trusted). Fail closed:
 // no phone, no created_at (run sql/004 before deploy), or a DB error -> 409.
+const CHANNEL_ID = /^(fb|ig):[A-Za-z0-9._-]+$/;
+function fuIdentity(fu) {
+  const phone = String((fu && fu.phone) || '').trim();
+  if (CHANNEL_ID.test(phone)) return phone;
+  // Legacy FB/IG follow-ups stored identity only in the name: "Name (fb:123)".
+  const m = String((fu && fu.name) || '').match(/\((fb:[A-Za-z0-9._-]+|ig:[A-Za-z0-9._-]+)\)/);
+  return m ? m[1] : '';
+}
 async function markDoneAllowed(fu) {
   if (!fu || !fu.agent) return false;
-  const digits = last10(fu.phone) || last10(fu.name); // name fallback: legacy rows pre-004
-  if (digits.length < 10) return false;
+  const identity = fuIdentity(fu); // fb:/ig: channel identity, exact match only
+  const digits = identity ? '' : (last10(fu.phone) || last10(fu.name)); // name fallback: legacy rows pre-004
+  if (!identity && digits.length < 10) return false;
   const createdMs = Date.parse(fu.created_at || '');
   if (!Number.isFinite(createdMs)) return false;
   const q = 'crm_messages?select=id,phone,sender,agent,created_at' +
     '&agent=eq.' + encodeURIComponent(fu.agent) +
     '&sender=eq.agent' +
+    (identity ? '&phone=eq.' + encodeURIComponent(identity)
+              : '&phone=ilike.*' + digits + '*') +
     '&created_at=gte.' + encodeURIComponent(new Date(createdMs).toISOString()) +
     '&order=created_at.desc&limit=50';
   const m = await sb(q);
   if (!Array.isArray(m.body)) return false;
   return m.body.some(row => row.sender === 'agent' && row.agent === fu.agent &&
-    last10(row.phone) === digits &&
+    (identity
+      ? String(row.phone || '').trim() === identity
+      : /^\+?91\d{10}$/.test(String(row.phone || '').replace(/[\s-]/g, '')) &&
+        last10(row.phone) === digits) &&
     Number.isFinite(Date.parse(row.created_at || '')) &&
     Date.parse(row.created_at) >= createdMs);
 }
 
 export default async function handler(req, res) {
+  // POST /api/send-message rewrites here (see vercel.json): Hobby function cap.
+  if (req.query && req.query.send === 'message') return sendMessageHandler(req, res);
   if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Not signed in.' });
@@ -114,14 +132,45 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       if (TABLES[table].adminOnlyRead && !isAdmin) return res.status(403).json({ error: 'Admin access required.' });
-      let path = table + '?select=*&order=id.asc';
+      // Newest-first + limit, reversed back to ascending for the UI:
+      // PostgREST caps a response at ~1000 rows, so oldest-first ordering
+      // would silently hide the NEWEST leads/messages as tables grow.
+      const newest = (rows) => Array.isArray(rows) ? rows.slice().reverse() : rows;
+      if (scoped && table === 'crm_messages') {
+        // Agent sees the full thread of chats assigned to them: customer,
+        // Priya (sender='priya', agent='') and echo rows included. Scope is
+        // by assigned chat identity, never by message agent alone. Own
+        // agent rows are merged too (chat reassigned since). Nothing from
+        // another agent's chats is ever queried.
+        const chatsR = await sb('crm_chats?select=phone&agent=eq.' +
+          encodeURIComponent(session.name) + '&order=id.desc&limit=1000');
+        const phones = [...new Set((Array.isArray(chatsR.body) ? chatsR.body : [])
+          .map(c => String(c.phone || '').trim()).filter(Boolean))];
+        const byId = new Map();
+        const collect = (rows) => { if (Array.isArray(rows)) for (const row of rows) byId.set(row.id, row); };
+        const own = await sb('crm_messages?select=*&agent=eq.' +
+          encodeURIComponent(session.name) + '&order=id.desc&limit=1000');
+        if (!own.ok) return res.status(own.status).json(sanitizeRows(table, own.body));
+        collect(own.body);
+        for (let i = 0; i < phones.length; i += 50) {
+          const batch = phones.slice(i, i + 50)
+            .map(p => encodeURIComponent(p)).join(',');
+          const r = await sb('crm_messages?select=*&phone=in.(' + batch +
+            ')&order=id.desc&limit=1000');
+          if (!r.ok) return res.status(r.status).json(sanitizeRows(table, r.body));
+          collect(r.body);
+        }
+        const rows = [...byId.values()].sort((a, b) => a.id - b.id).slice(-1000);
+        return res.status(200).json(sanitizeRows(table, rows));
+      }
+      let path = table + '?select=*&order=id.desc&limit=1000';
       if (table === 'crm_users' && !isAdmin) {
         path = 'crm_users?id=eq.' + encodeURIComponent(session.uid) + '&select=id,name,email,phone,role,rights';
       } else if (scoped) {
-        path = table + '?agent=eq.' + encodeURIComponent(session.name) + '&select=*&order=id.asc';
+        path = table + '?agent=eq.' + encodeURIComponent(session.name) + '&select=*&order=id.desc&limit=1000';
       }
       const r = await sb(path);
-      return res.status(r.status).json(sanitizeRows(table, r.body));
+      return res.status(r.status).json(sanitizeRows(table, newest(r.body)));
     }
 
     // Temporary preview viewer session: reads only, never writes real data.
@@ -158,8 +207,12 @@ export default async function handler(req, res) {
       }
       if (table === 'crm_followups') {
         row.done = false; // never create-already-done, any role: Mark Done goes through the gate
-        const d = last10(row.phone) || last10(row.name);
-        if (d.length === 10) row.phone = '+91' + d; else delete row.phone;
+        const identity = fuIdentity(row);
+        if (identity) row.phone = identity; // fb:/ig: is an identity, never a dialable number
+        else {
+          const d = last10(row.phone) || last10(row.name);
+          if (d.length === 10) row.phone = '+91' + d; else delete row.phone;
+        }
       }
       if (table === 'crm_users') {
         const pass = String((req.body || {}).pass || (req.body || {}).password || '');
@@ -222,7 +275,7 @@ export default async function handler(req, res) {
         if (!isAdmin && !(await markDoneAllowed(existing))) {
           await audit(req, session, 'mark_done_denied', table, id);
           return res.status(409).json({
-            error: 'Reply to this customer on WhatsApp first. Mark Done unlocks after your reply is recorded.',
+            error: 'Reply to this customer first (WhatsApp, Facebook or Instagram). Mark Done unlocks after your reply is recorded.',
           });
         }
         if (isAdmin) await audit(req, session, 'mark_done_admin_override', table, id);

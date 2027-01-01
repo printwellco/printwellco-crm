@@ -1,5 +1,5 @@
 // Meta Lead Ads webhook.
-// GET: verification handshake (VERIFY_TOKEN env).
+// GET: verification handshake (VERIFY_TOKEN, WHATSAPP_VERIFY_TOKEN fallback).
 // POST: X-Hub-Signature-256 verified with META_APP_SECRET on the raw body,
 // then each leadgen_id is fetched from Graph and imported with dedupe.
 // Fail closed: without META_APP_SECRET nothing is imported.
@@ -18,16 +18,21 @@ function readRaw(req) {
 }
 
 function signatureOk(raw, header) {
-  const secret = process.env.META_APP_SECRET;
-  if (!secret || !header) return false;
-  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');
-  const a = Buffer.from(String(header)), b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!header) return false;
+  // Lead Ads and WhatsApp may live on the same Meta app; accept either
+  // configured app secret, fail closed when neither is set.
+  const secrets = [process.env.META_APP_SECRET, process.env.WHATSAPP_APP_SECRET].filter(Boolean);
+  return secrets.some(secret => {
+    const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');
+    const a = Buffer.from(String(header)), b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  });
 }
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
-    if (process.env.VERIFY_TOKEN && req.query['hub.verify_token'] === process.env.VERIFY_TOKEN) {
+    const verifyToken = process.env.VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN;
+    if (verifyToken && req.query['hub.verify_token'] === verifyToken) {
       return res.status(200).send(req.query['hub.challenge']);
     }
     return res.status(403).send('bad token');

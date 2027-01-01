@@ -24,7 +24,7 @@ ok(html.includes('logCall') && html.includes('Save Call Log') && html.includes('
   'call log with disposition outcomes present');
 ok(html.includes('Duplicate warning'), 'duplicate lead warning present');
 ok(html.includes('does not unlock Mark Done'), 'call log cannot bypass Mark Done gate (copy)');
-ok(html.includes('Reply to the customer on WhatsApp first'), 'Mark Done gate copy intact');
+ok(html.includes('Reply to the customer first (WhatsApp, Facebook or Instagram)'), 'Mark Done gate copy intact (all channels)');
 
 // Reminders client: repeats every 2 min, due-now + escalation, sound respects mute
 ok(html.includes('REPEAT=120000') && html.includes('Repeats every 2 minutes until Mark Done'),
@@ -51,7 +51,7 @@ ok(remindersSrc.includes('ESCALATE_AFTER_MS') && remindersSrc.includes('Admin Al
 ok(remindersSrc.includes('REPEAT_MS = 110000'), 'server repeat dedupe ~2 minutes');
 
 // reminders handler behaviour with stubbed fetch
-process.env.CRON_SECRET = 'test-secret';
+process.env.CRON_SECRET = 'test-cron-secret-123456';
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
 process.env.PHONE_NUMBER_ID = '123';
@@ -74,7 +74,7 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 const handler = (await import('../api/reminders.js')).default;
 const res = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { 'x-cron-secret': 'test-secret' } }, res);
+await handler({ headers: { 'x-cron-secret': 'test-cron-secret-123456' } }, res);
 ok(res.statusCode === 200 && res.body.sent === 2, 'agent reminded for due-soon + missed only (not future)');
 ok(res.body.escalated === 1, 'admin escalated once for the missed follow-up');
 ok(sentTo.some(m => m.to === '919000000002') && sentTo.some(m => m.to === '919000000001'),
@@ -89,8 +89,8 @@ const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url
 // an external scheduler calling /api/reminders with the CRON_SECRET header.
 ok(vercel.crons && vercel.crons.length === 1 && vercel.crons[0].path === '/api/reminders'
    && vercel.crons[0].schedule === '30 5 * * *', 'vercel.json cron Hobby-safe daily safety net for /api/reminders');
-ok(remindersSrc.includes("req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET"),
-   'reminders accept Vercel cron Authorization Bearer CRON_SECRET');
+ok(remindersSrc.includes("bearer.startsWith('Bearer ')") && remindersSrc.includes('timingSafeEqual'),
+   'reminders accept Vercel cron Authorization Bearer, timing-safe');
 
 // helpers extracted from index.html and exercised directly
 const helpersSrc = html.slice(html.indexOf('/*crm-helpers-start*/'), html.indexOf('/*crm-helpers-end*/'));
@@ -176,7 +176,7 @@ globalThis.fetch = async (url, opts = {}) => {
   return json([]);
 };
 const res2 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { authorization: 'Bearer test-secret' } }, res2);
+await handler({ headers: { authorization: 'Bearer test-cron-secret-123456' } }, res2);
 ok(res2.statusCode === 200 && res2.body.sent === 1, 'Bearer CRON_SECRET accepted; naive IST follow-up reminded on time (not 5.5h late)');
 ok(sent2.length === 1 && / IST/.test(sent2[0].text.body), 'reminder message shows follow-up time in IST');
 const res3 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
@@ -191,8 +191,55 @@ globalThis.fetch = async (url) => {
   return { ok: false, status: 400, json: async () => ({ code: '42703', message: 'column does not exist' }) };
 };
 const res4 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { authorization: 'Bearer test-secret' } }, res4);
+await handler({ headers: { authorization: 'Bearer test-cron-secret-123456' } }, res4);
 ok(res4.statusCode === 502 && res4.body.code === '42703',
    'database error object returns 502 with code, never crashes');
 
+
+// builder-20270102: tab sync, dashboard defaults, real inbox, admin sync tools
+for (const v of ['dashboard','inbox','calls','shopify','agents','metaleads','reports','settings'])
+  ok(html.includes('data-view="' + v + '"'), 'nav tab data-view: ' + v);
+ok(html.includes("a.dataset.view===v"), 'active tab synced desktop+mobile+programmatic');
+ok(!html.includes("querySelector('.side a')"), 'initial active-tab selector bug fixed');
+ok(html.includes("['crmLegend','kpiExtra']"), 'legend + extra KPIs dashboard-only (not on every tab)');
+ok(html.includes('refreshAll(true)'), 'login refreshes dashboard/inbox/reports immediately');
+ok(html.includes("v==='inbox'") && html.includes("v==='reports'") && html.includes("v==='dashboard'"),
+  'per-view refresh on tab click (no stale tabs)');
+ok(html.includes('var AN={days:0,'), 'analytics defaults to All time (30-day empty graphs fixed)');
+ok(html.includes('leads in All time'), 'empty-range analytics explains where the data is');
+ok(html.includes('campaign spend is cumulative'), 'campaign pivot not hidden by date range');
+ok(html.includes("l.lead_date||l.created_at"), 'analytics date fallback to created_at');
+ok(html.includes("table=crm_messages") && html.includes('byPhone'),
+  'inbox loads real messages grouped by chat');
+ok(html.includes('/api/send-message'), 'inbox reply sends through official API endpoint');
+ok(!html.includes('Coming soon — real customer chats'), 'inbox coming-soon copy removed');
+ok(html.includes('adminBackfill') && html.includes('4274969532802667'),
+  'admin one-click Meta form backfill in Settings');
+ok(html.includes('adminSubscribe') && html.includes('/api/subscribe-page'),
+  'admin webhook subscription button in Settings');
+ok(html.includes('paintMetaSub'), 'all six Meta sub-tabs show active state');
+ok(!html.includes('<option>Agent 1</option>'), 'no demo agent options in follow-up form');
+ok(!html.includes('31 campaigns | Total spent'), 'hardcoded campaign totals removed');
+ok(html.includes('setChatFilter') && html.includes('chatSearch'), 'inbox search + filters wired');
+
+// builder round 2: reviewer NO-GO regressions
+ok(html.includes("function isChannelId(p)") && html.includes("if(isChannelId(p))return '';"),
+  'fb:/ig: identity never normalised to a dialable +91 number');
+ok(html.includes('not a phone number') && html.includes('reply in this chat'),
+  'channel identity shown as non-dialable in chat panel');
+ok(!html.includes('Simulate Incoming Call') && !html.includes('testCall'),
+  'Calls tab has no demo simulation');
+ok(html.includes('WhatsApp calling is not connected in the CRM yet'),
+  'Calls tab honest not-connected copy');
+ok(!html.includes('>Confirm Order</button>'), 'dead Confirm Order button removed');
+ok(html.includes('Photo/video sending is not available in the CRM yet') &&
+  !html.includes("chats[cur].msgs.push(['a',chats[cur].agent,'Now','📎 '"),
+  'attach disabled honestly, no fake local bubble');
+ok(!html.includes('<b>Tarun (Admin)</b>'), 'no hardcoded admin row in Sales Team');
+ok(html.includes("u.role==='Admin'?'All leads and reports'"), 'Sales Team rendered from real users');
+ok(html.includes('New leads per month (all time)') && html.includes('byMonth'),
+  'All-time trend buckets by month, not flat last-30-days');
+ok(html.includes('recorded===false') && html.includes('Do not send it again'),
+  'sent-but-not-recorded warning surfaced');
+ok(html.includes("String(m.phone||'').trim()===idn"), 'UI fuReplied exact channel identity (matches server gate)');
 console.log('ALL UI TESTS PASSED (' + n + ' checks)');

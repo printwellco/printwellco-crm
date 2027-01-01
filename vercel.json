@@ -1,1 +1,19 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","crons":[{"path":"/api/reminders","schedule":"30 5 * * *"}]}
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/reminders",
+      "schedule": "30 5 * * *"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/shopify-sync",
+      "destination": "/api/reminders?sync=shopify"
+    },
+    {
+      "source": "/api/send-message",
+      "destination": "/api/db?send=message"
+    }
+  ]
+}

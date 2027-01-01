@@ -16,6 +16,25 @@ export function authMode() {
   return process.env.AUTH_MODE === 'supabase' ? 'supabase' : 'legacy';
 }
 
+// WhatsApp (official Meta Cloud API) env names. Vercel may carry either the
+// WHATSAPP_-prefixed names or the older short names; accept both so a naming
+// mismatch never silently disables Priya/reminders. Read at call time (env
+// can change between invocations/tests), never at module load. Values are
+// secrets/ids from Vercel only — never hard-code them here.
+// Precedence: WHATSAPP_* first for the WhatsApp number/verify token (the
+// names reportedly set in Vercel); the app secret falls back to
+// META_APP_SECRET only when WHATSAPP_APP_SECRET is unset, so a distinct
+// Lead Ads app secret (api/leadgen.js, opposite precedence) is not clobbered
+// when both are configured.
+export function whatsappEnv() {
+  return {
+    token: process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN || '',
+    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID || '',
+    verifyToken: process.env.WHATSAPP_VERIFY_TOKEN || process.env.VERIFY_TOKEN || '',
+    appSecret: process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '',
+  };
+}
+
 export async function sb(path, options = {}) {
   const cfg = dbConfig();
   if (!cfg) throw new Error('db not configured');

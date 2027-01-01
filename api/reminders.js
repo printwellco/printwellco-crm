@@ -1,13 +1,27 @@
+import crypto from 'node:crypto';
+import { whatsappEnv } from './_lib.js';
+function secretMatches(given, expected) {
+  if (!given || !expected) return false;
+  const a = crypto.createHash('sha256').update(String(given)).digest();
+  const b = crypto.createHash('sha256').update(String(expected)).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+import shopifySyncHandler from './_shopify-sync.js';
 export default async function handler(req, res) {
+  // /api/shopify-sync rewrites here (see vercel.json): Hobby function cap.
+  if (req.query && req.query.sync === 'shopify') return shopifySyncHandler(req, res);
   // Fail closed: without CRON_SECRET set in Vercel env, send nothing (503) rather than run unauthenticated.
   // Vercel Cron (vercel.json) sends Authorization: Bearer <CRON_SECRET> automatically,
   // but the Hobby plan allows cron only once/day (daily safety net in vercel.json).
   // The real 2-minute cadence must come from an external scheduler calling this
   // endpoint with Authorization: Bearer <CRON_SECRET> or x-cron-secret header.
-  if (!process.env.CRON_SECRET) return res.status(503).json({error:'CRON_SECRET not configured'});
-  if (req.headers['x-cron-secret'] !== process.env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET) return res.status(401).json({error:'unauthorized'});
+  if (!process.env.CRON_SECRET || process.env.CRON_SECRET.length < 16) return res.status(503).json({error:'CRON_SECRET not configured'});
+  const bearer = String(req.headers.authorization || '');
+  const token = bearer.startsWith('Bearer ') ? bearer.slice(7) : '';
+  if (!secretMatches(token, process.env.CRON_SECRET) && !secretMatches(req.headers['x-cron-secret'], process.env.CRON_SECRET)) return res.status(401).json({error:'unauthorized'});
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({error:'database not configured'});
-  if (!process.env.PHONE_NUMBER_ID || !process.env.WHATSAPP_TOKEN) return res.status(503).json({error:'WhatsApp sending not configured'});
+  const wa = whatsappEnv(); // WHATSAPP_PHONE_NUMBER_ID/PHONE_NUMBER_ID + WHATSAPP_TOKEN
+  if (!wa.phoneNumberId || !wa.token) return res.status(503).json({error:'WhatsApp sending not configured'});
   const base = process.env.SUPABASE_URL.replace(/\/$/, ''), key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const H = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
   // PostgREST returns an error OBJECT (not an array) on failure — e.g. a bad
@@ -51,8 +65,8 @@ export default async function handler(req, res) {
   const cleanNote = n => (n || '').replace(/ \[(reminded|escalated):[^\]]*\]/g, '');
   async function sendWhatsApp(phone, body) {
     try {
-      const r = await fetch('https://graph.facebook.com/v21.0/' + process.env.PHONE_NUMBER_ID + '/messages', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + process.env.WHATSAPP_TOKEN, 'Content-Type': 'application/json' },
+      const r = await fetch('https://graph.facebook.com/v21.0/' + wa.phoneNumberId + '/messages', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + wa.token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body } })
       });
       return r.ok;

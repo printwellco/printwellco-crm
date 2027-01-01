@@ -24,7 +24,7 @@ export default async function handler(req, res) {
         const lead = await fetchGraphLead(id);
         if (lead) leads.push(lead);
       }
-    } else if (form_id) {
+    } else if (form_id && /^\d{5,25}$/.test(String(form_id))) {
       const fields = 'id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,platform,is_organic,field_data';
       let url = 'https://graph.facebook.com/v21.0/' + encodeURIComponent(form_id) +
         '/leads?fields=' + fields + '&limit=100';
@@ -36,7 +36,7 @@ export default async function handler(req, res) {
         url = j.paging && j.paging.next ? j.paging.next : null;
       }
     } else {
-      return res.status(400).json({ error: 'Provide form_id or leadgen_ids.' });
+      return res.status(400).json({ error: 'Provide a numeric form_id or leadgen_ids.' });
     }
   } catch (e) {
     return res.status(502).json({ error: 'Meta lead fetch failed. Try again.' });

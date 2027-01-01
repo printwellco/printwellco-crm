@@ -11,9 +11,12 @@ export function normalizePhone(raw) {
 }
 
 // Round-robin assignment across agents (lowest id first, so Jasmeet gets the
-// first lead; the next Meta lead goes to the next agent, and so on). The
-// rotation point is the agent on the most recent Meta lead, so it survives
-// restarts and sequential backfill inserts rotate one by one. With a single
+// first lead; the next lead goes to the next agent, and so on). The rotation
+// point is the agent on the most recent AUTO-assigned lead of ANY source
+// (Meta form, WhatsApp, Facebook, Instagram — all created_by='meta'), so a
+// run of chat leads rotates too instead of all landing on one agent until a
+// Meta lead arrives. Manual/agent-entered leads do not move the rotation.
+// Survives restarts; sequential inserts rotate one by one. With a single
 // agent every lead still goes to that agent; with none, the admin takes it.
 export async function pickAgent() {
   const r = await sb('crm_users?select=name,role&order=id.asc');
@@ -24,8 +27,11 @@ export async function pickAgent() {
     return admin ? admin.name : '';
   }
   if (agents.length === 1) return agents[0].name;
-  const last = await sb('crm_leads?source=eq.Meta&select=agent&order=id.desc&limit=1');
-  const lastAgent = Array.isArray(last.body) && last.body[0] ? last.body[0].agent : null;
+  const last = await sb('crm_leads?select=agent,source,created_by&order=id.desc&limit=50');
+  const AUTO_SOURCES = ['Meta', 'WhatsApp', 'Facebook', 'Instagram'];
+  const lastRow = (Array.isArray(last.body) ? last.body : [])
+    .find(l => l.created_by === 'meta' || AUTO_SOURCES.includes(l.source));
+  const lastAgent = lastRow ? lastRow.agent : null;
   const idx = agents.findIndex(u => u.name === lastAgent);
   return agents[(idx + 1) % agents.length].name; // idx -1 (none/unknown) -> first agent
 }

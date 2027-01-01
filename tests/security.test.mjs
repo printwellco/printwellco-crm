@@ -2,7 +2,7 @@
 // Run: node tests/security.test.mjs
 import crypto from 'node:crypto';
 import assert from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
@@ -283,7 +283,9 @@ for (const table of ['crm_chats', 'crm_messages']) {
 }
 calls = [];
 await dbHandler({ method: 'GET', query: { table: 'crm_messages' }, headers: { cookie: agentCookie } }, mockRes());
-assert.ok(calls[0].url.includes('crm_messages?agent=eq.Jasmeet'), 'agent GET messages scoped');
+assert.ok(calls.some(c => c.url.includes('crm_chats?select=phone&agent=eq.Jasmeet')) &&
+  calls.some(c => c.url.includes('crm_messages?select=*&agent=eq.Jasmeet')),
+  'agent GET messages scoped to own chats + own rows (Priya visible, group 28)');
 r = mockRes();
 await dbHandler({ method: 'POST', query: { table: 'crm_messages' }, headers: { cookie: adminCookie },
   body: { phone: '+919999999999', sender: 'admin', agent: 'Jasmeet' } }, r);
@@ -346,7 +348,7 @@ async function assignedAfter(lastAgent) {
   route = (c) => {
     if (c.url.includes('crm_users')) return { ok: true, status: 200, body: team };
     if (c.url.includes('crm_leads')) return { ok: true, status: 200,
-      body: lastAgent ? [{ agent: lastAgent }] : [] };
+      body: lastAgent ? [{ agent: lastAgent, source: 'Meta', created_by: 'meta' }] : [] };
     return { ok: true, status: 200, body: [] };
   };
   return pickAgent();
@@ -809,18 +811,20 @@ assert.equal(r.statusCode, 401, 'far-future UNTIL rejected');
 // Webhook unsigned in preview: fail closed, nothing recorded
 process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 3600e3).toISOString();
 delete process.env.WHATSAPP_APP_SECRET;
+delete process.env.META_APP_SECRET;
 calls = [];
 r = mockRes();
 await webhookHandler(webhookReq({ entry: [{ changes: [{ value: { messages: [{ from: '919999999999', id: 'wamid.X', text: { body: 'hi' } }] } }] }] }, 'whatever'), r);
 assert.equal(r.statusCode, 503, 'preview webhook fail-closed without secret');
 assert.equal(calls.length, 0, 'nothing recorded from preview webhook');
+process.env.META_APP_SECRET = 'test-meta-secret';
 delete process.env.VERCEL_ENV;
 delete process.env.PREVIEW_TEMP_PASSWORD;
 delete process.env.PREVIEW_TEMP_LOGIN_UNTIL;
 console.log('PASS 25b preview session env-bound + agent/far-future/webhook fail-closed');
 
 // 26) Shopify sync token endpoint: CRON_SECRET only, orders-only, dedupe
-const shopifySyncHandler = (await import('../api/shopify-sync.js')).default;
+const shopifySyncHandler = (await import('../api/_shopify-sync.js')).default;
 process.env.CRON_SECRET = 'test-cron-secret-0123456789';
 let orderRows = [{ order_no: '#SE1030' }];
 route = (call) => {
@@ -851,7 +855,8 @@ await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
   ] } }, r);
 assert.equal(r.statusCode, 200);
 assert.equal(r.body.inserted, 1, 'only the new order inserted');
-assert.equal(r.body.skipped, 2, 'existing + in-batch duplicates skipped');
+assert.equal(r.body.updated, 1, 'existing order updated in place (upsert)');
+assert.equal(r.body.skipped, 1, 'in-batch duplicate skipped');
 const insertedCall = calls.find(c => c.url.includes('crm_orders') && c.method === 'POST');
 assert.ok(insertedCall && !('evil' in insertedCall.body) && !('pass_hash' in insertedCall.body),
   'field allowlist enforced');
@@ -861,6 +866,7 @@ r = mockRes();
 await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
   body: { orders: [{ order_no: '#SE1031', total: 499 }] } }, r);
 assert.equal(r.body.inserted, 0, 're-run inserts nothing');
+assert.equal(r.body.updated, 1, 're-run updates status instead of duplicating');
 // Invalid order / oversized batch rejected, nothing written
 r = mockRes(); calls = [];
 await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
@@ -882,4 +888,233 @@ assert.equal(r.statusCode, 405, 'sync endpoint has no delete');
 delete process.env.CRON_SECRET;
 console.log('PASS 26 shopify sync token endpoint: auth, dedupe, allowlist, fail-closed');
 
-console.log('ALL ACCEPTANCE TESTS PASSED (26 groups)');
+
+// 27) Facebook/Instagram + WhatsApp lead ingestion, CRM send, subscriptions
+process.env.WHATSAPP_APP_SECRET = 'test-wa-secret';
+process.env.PAGE_ACCESS_TOKEN = 'test-page-token';
+process.env.PHONE_NUMBER_ID = 'test-phone-id';
+process.env.WHATSAPP_TOKEN = 'test-wa-token';
+route = (c) => {
+  if (c.url.includes('printwellco.in')) return { ok: true, status: 200, body: { products: [] } };
+  if (c.url.includes('graph.facebook.com') && c.url.includes('/messages'))
+    return { ok: true, status: 200, body: { messages: [{ id: 'wamid.OUT2' }], message_id: 'mid.OUT2' } };
+  if (c.url.includes('graph.facebook.com')) return { ok: true, status: 200, body: { name: 'FB Cust' } };
+  if (c.url.includes('crm_users')) return { ok: true, status: 200, body: [
+    { id: 1, name: 'Tarun', role: 'Admin' }, { id: 2, name: 'Jasmeet', role: 'Agent' }] };
+  if (c.url.includes('crm_chats') && c.method === 'GET') return { ok: true, status: 200, body: [] };
+  if (c.url.includes('crm_leads') && c.method === 'GET') return { ok: true, status: 200, body: [] };
+  return { ok: true, status: 201, body: [{ id: 88 }] };
+};
+// Facebook Messenger inbound -> chat + lead (fb: identity, dedupe key)
+calls = []; r = mockRes();
+await webhookHandler(webhookReq({ object: 'page', entry: [{ messaging: [{
+  sender: { id: '111222333' }, recipient: { id: 'page1' }, timestamp: 1798761600000,
+  message: { mid: 'mid.IN1', text: 'hoodie rate?' } }] }] }, 'test-wa-secret'), r);
+assert.equal(r.statusCode, 200);
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_chats') &&
+  c.body.phone === 'fb:111222333' && c.body.agent === 'Jasmeet'), 'FB chat created + assigned');
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_leads') &&
+  c.body.source === 'Facebook' && c.body.source_lead_id === 'fb:111222333'),
+  'FB lead created deduped by PSID');
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') &&
+  c.body.sender === 'customer' && c.body.wa_message_id === 'mid.IN1'), 'FB message recorded');
+// Instagram postback -> lead; agent echo recorded as agent
+calls = []; r = mockRes();
+await webhookHandler(webhookReq({ object: 'instagram', entry: [{ messaging: [
+  { sender: { id: '999888' }, recipient: { id: 'ig1' }, timestamp: 1798761600000,
+    postback: { title: 'Get price', payload: 'PRICE', mid: 'mid.PB1' } },
+  { sender: { id: 'ig1' }, recipient: { id: '999888' }, timestamp: 1798761700000,
+    message: { mid: 'mid.ECHOIG', text: 'Rate bhej diya', is_echo: true } }] }] }, 'test-wa-secret'), r);
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_leads') &&
+  c.body.source === 'Instagram' && c.body.source_lead_id === 'ig:999888'), 'IG lead created');
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') &&
+  c.body.sender === 'agent' && c.body.phone === 'ig:999888'), 'IG echo recorded as agent');
+// WhatsApp first message from new customer -> lead created once (dedupe key wa:)
+calls = []; r = mockRes();
+await webhookHandler(webhookReq({ entry: [{ changes: [{ field: 'messages', value: {
+  contacts: [{ profile: { name: 'New Cust' }, wa_id: '918888888888' }],
+  messages: [{ from: '918888888888', id: 'wamid.NEW1', timestamp: '1798761600',
+    type: 'text', text: { body: 'badge price?' } }] } }] }] }, 'test-wa-secret'), r);
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_leads') &&
+  c.body.source === 'WhatsApp' && c.body.source_lead_id === 'wa:+918888888888' &&
+  c.body.agent === 'Jasmeet'), 'WhatsApp lead created + assigned');
+// CRM send: agent only own chat; recorded sender=agent after Meta accepts
+const sendHandler = (await import('../api/_send-message.js')).default; // merged: Hobby 12-function cap
+route = (c) => {
+  if (c.url.includes('crm_chats') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ id: 5, phone: '+919999999999', agent: 'Other Agent' }] };
+  if (c.url.includes('graph.facebook.com'))
+    return { ok: true, status: 200, body: { messages: [{ id: 'wamid.SEND1' }] } };
+  return { ok: true, status: 201, body: [{ id: 91 }] };
+};
+r = mockRes(); calls = [];
+await sendHandler({ method: 'POST', headers: { cookie: agentCookie },
+  body: { phone: '+919999999999', text: 'hi' } }, r);
+assert.equal(r.statusCode, 403, 'agent cannot reply to another agent chat');
+assert.ok(!calls.some(c => c.url.includes('graph.facebook.com')), 'nothing sent on scope denial');
+route = (c) => {
+  if (c.url.includes('crm_chats') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ id: 5, phone: '+919999999999', agent: 'Jasmeet' }] };
+  if (c.url.includes('graph.facebook.com'))
+    return { ok: true, status: 200, body: { messages: [{ id: 'wamid.SEND1' }] } };
+  return { ok: true, status: 201, body: [{ id: 91 }] };
+};
+r = mockRes(); calls = [];
+await sendHandler({ method: 'POST', headers: { cookie: agentCookie },
+  body: { phone: '+919999999999', text: 'Ji, rate bhej diya' } }, r);
+assert.equal(r.statusCode, 200, 'assigned agent can reply from CRM');
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') &&
+  c.body.sender === 'agent' && c.body.agent === 'Jasmeet' && c.body.wa_message_id === 'wamid.SEND1'),
+  'CRM reply recorded as agent (Mark Done can unlock)');
+r = mockRes();
+await sendHandler({ method: 'POST', headers: {}, body: { phone: '+919999999999', text: 'hi' } }, r);
+assert.equal(r.statusCode, 401, 'send requires login');
+// subscribe-page covers leadgen + messages + postbacks (static: no live Meta)
+const subSrc = readFileSync(new URL('../api/subscribe-page.js', import.meta.url), 'utf8');
+assert.ok(subSrc.includes('leadgen,messages,messaging_postbacks'), 'page subscription fields complete');
+assert.ok(subSrc.includes('META_IG_ID'), 'instagram subscription supported via env');
+delete process.env.WHATSAPP_APP_SECRET;
+console.log('PASS 27 FB/IG/WhatsApp lead ingestion, CRM send scope, subscription fields');
+
+
+// 28) Reviewer round-2 regressions: function cap, FB/IG Mark Done, admin-send
+// no-credit, agent sees Priya, cross-channel round-robin, honest P2 fixes
+const fnFiles = readdirSync(new URL('../api/', import.meta.url))
+  .filter(f => f.endsWith('.js') && !f.startsWith('_'));
+assert.ok(fnFiles.length <= 12, 'Vercel Hobby cap: non-underscore api/*.js <= 12, got ' + fnFiles.length);
+assert.ok(!existsSync(new URL('../api/send-message.js', import.meta.url)), 'send-message is not its own function');
+const vercelJson = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+assert.ok(vercelJson.rewrites.some(x => x.source === '/api/send-message' &&
+  x.destination === '/api/db?send=message'), 'public /api/send-message route preserved via rewrite');
+r = mockRes();
+await dbHandler({ method: 'POST', query: { send: 'message' }, headers: {},
+  body: { phone: '+919999999999', text: 'hi' } }, r);
+assert.equal(r.statusCode, 401, 'db dispatch reaches send handler (auth first)');
+// FB follow-up: exact channel identity unlocks, wrong id / Priya do not
+const fbFu = { id: 7, name: 'FB Cust (fb:111222333)', phone: 'fb:111222333',
+  agent: 'Jasmeet', note: 'reply', done: false, created_at: '2027-01-01T10:00:00.000Z' };
+async function markDoneFb(fu, messages) {
+  route = (c) => {
+    if (c.url.includes('crm_followups') && c.method === 'GET') return { ok: true, status: 200, body: [fu] };
+    if (c.url.includes('crm_messages') && c.method === 'GET') return { ok: true, status: 200, body: messages };
+    return { ok: true, status: 200, body: [{ id: fu.id, done: true }] };
+  };
+  calls = []; const rr = mockRes();
+  await dbHandler({ method: 'PATCH', query: { table: 'crm_followups', id: String(fu.id) },
+    headers: { cookie: agentCookie }, body: { done: true } }, rr);
+  return rr;
+}
+const fbMsg = (over) => ({ id: 2, phone: 'fb:111222333', sender: 'agent', agent: 'Jasmeet',
+  created_at: '2027-01-01T11:00:00.000Z', ...over });
+assert.equal((await markDoneFb(fbFu, [])).statusCode, 409, 'FB: no reply -> 409');
+assert.equal((await markDoneFb(fbFu, [fbMsg({ phone: 'fb:999000' })])).statusCode, 409, 'FB: reply to other PSID -> 409');
+assert.equal((await markDoneFb(fbFu, [fbMsg({ sender: 'priya', agent: '' })])).statusCode, 409, 'FB: Priya -> 409');
+assert.equal((await markDoneFb(fbFu, [fbMsg({ agent: 'Tarun' })])).statusCode, 409, 'FB: admin reply does not credit agent');
+assert.equal((await markDoneFb(fbFu, [fbMsg({ created_at: '2027-01-01T09:00:00.000Z' })])).statusCode, 409, 'FB: reply before creation -> 409');
+assert.equal((await markDoneFb(fbFu, [fbMsg({})])).statusCode, 200, 'FB: own exact-identity reply unlocks');
+assert.equal((await markDoneFb({ ...fbFu, phone: undefined }, [fbMsg({})])).statusCode, 200,
+  'FB legacy follow-up (identity only in name) unlocks');
+// POST follow-up preserves fb: identity (never converted to +91)
+route = () => ({ ok: true, status: 201, body: [{ id: 8 }] }); calls = [];
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_followups' }, headers: { cookie: agentCookie },
+  body: { name: 'FB Cust (fb:111222333)', phone: 'fb:111222333', time: '2027-01-02T10:00:00Z' } }, r);
+assert.equal(calls.find(c => c.method === 'POST' && c.url.includes('crm_followups')).body.phone,
+  'fb:111222333', 'follow-up POST keeps channel identity, no fake +91');
+// Admin CRM send recorded under admin, agent FB send under agent
+process.env.PAGE_ACCESS_TOKEN = 'test-page-token';
+route = (c) => {
+  if (c.url.includes('crm_chats') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ id: 5, phone: 'fb:111222333', agent: 'Jasmeet' }] };
+  if (c.url.includes('graph.facebook.com')) return { ok: true, status: 200, body: { message_id: 'mid.ADMIN1' } };
+  return { ok: true, status: 201, body: [{ id: 92 }] };
+};
+calls = []; r = mockRes();
+await sendHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { phone: 'fb:111222333', text: 'admin reply' } }, r);
+assert.equal(r.statusCode, 200, 'admin can reply to agent chat');
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') &&
+  c.body.agent === 'Tarun' && c.body.sender === 'agent'),
+  'admin send recorded as admin, never credits assigned agent');
+calls = []; r = mockRes();
+await sendHandler({ method: 'POST', headers: { cookie: agentCookie },
+  body: { phone: 'fb:111222333', text: 'agent reply' } }, r);
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') &&
+  c.body.agent === 'Jasmeet' && c.body.phone === 'fb:111222333'), 'agent FB reply recorded for gate');
+// Agent sees Priya + customer + echo in own chats, nothing from other chats
+route = (c) => {
+  if (c.url.includes('crm_chats')) return { ok: true, status: 200,
+    body: [{ phone: '+919999999999' }, { phone: 'fb:111222333' }] };
+  if (c.url.includes('phone=in.')) return { ok: true, status: 200, body: [
+    { id: 1, phone: '+919999999999', sender: 'customer', agent: 'Jasmeet', body: 'rate?' },
+    { id: 2, phone: '+919999999999', sender: 'priya', agent: '', body: 'Priya reply' },
+    { id: 3, phone: 'fb:111222333', sender: 'agent', agent: '', body: 'echo' }] };
+  return { ok: true, status: 200, body: [] };
+};
+calls = []; r = mockRes();
+await dbHandler({ method: 'GET', query: { table: 'crm_messages' }, headers: { cookie: agentCookie } }, r);
+assert.equal(r.statusCode, 200);
+assert.ok(r.body.some(m => m.sender === 'priya'), 'agent sees Priya replies in own chats');
+assert.ok(r.body.some(m => m.body === 'echo'), 'agent sees echo rows with empty agent');
+assert.ok(!calls.some(c => c.url.includes('8888888888')), 'no other customer queried');
+// Round-robin rotates across WhatsApp -> Facebook -> Instagram
+const rrLeads = [];
+route = (c) => {
+  if (c.url.includes('crm_users')) return { ok: true, status: 200, body: team };
+  if (c.url.includes('crm_leads')) return { ok: true, status: 200, body: rrLeads.slice().reverse() };
+  return { ok: true, status: 200, body: [] };
+};
+const rrSeq = [];
+for (const source of ['WhatsApp', 'Facebook', 'Instagram', 'Meta']) {
+  const a = await pickAgent(); rrSeq.push(a);
+  rrLeads.push({ agent: a, source, created_by: 'meta' });
+}
+assert.deepEqual(rrSeq, ['Jasmeet', 'SecondAgent', 'Jasmeet', 'SecondAgent'],
+  'round-robin rotates for WA/FB/IG/Meta leads');
+// Webhook FB lead follow-up carries channel identity
+process.env.WHATSAPP_APP_SECRET = 'test-wa-secret';
+route = (c) => {
+  if (c.url.includes('graph.facebook.com')) return { ok: true, status: 200, body: { name: 'FB Cust' } };
+  if (c.url.includes('crm_users')) return { ok: true, status: 200, body: [
+    { id: 1, name: 'Tarun', role: 'Admin' }, { id: 2, name: 'Jasmeet', role: 'Agent' }] };
+  if (c.method === 'GET') return { ok: true, status: 200, body: [] };
+  return { ok: true, status: 201, body: [{ id: 88 }] };
+};
+calls = []; r = mockRes();
+await webhookHandler(webhookReq({ object: 'page', entry: [{ messaging: [{
+  sender: { id: '555666777' }, recipient: { id: 'page1' }, timestamp: 1798761600000,
+  message: { mid: 'mid.IN2', text: 'price?' } }] }] }, 'test-wa-secret'), r);
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_followups') &&
+  c.body.phone === 'fb:555666777'), 'FB follow-up phone = channel identity');
+delete process.env.WHATSAPP_APP_SECRET;
+// P2: subscribe POST-only + env ids, reminders timing-safe, items valid JSON
+const subscribeHandler = (await import('../api/subscribe.js')).default;
+r = mockRes();
+await subscribeHandler({ method: 'GET', headers: { cookie: adminCookie } }, r);
+assert.equal(r.statusCode, 405, 'subscribe rejects non-POST');
+const subWaSrc = readFileSync(new URL('../api/subscribe.js', import.meta.url), 'utf8');
+assert.ok(!/WHATSAPP_ACCOUNT_IDS \|\| '\d/.test(subWaSrc), 'no hardcoded WABA id fallback');
+const remSrc = readFileSync(new URL('../api/reminders.js', import.meta.url), 'utf8');
+assert.ok(remSrc.includes('timingSafeEqual') && remSrc.includes('length < 16'),
+  'reminders CRON_SECRET timing-safe + min length');
+process.env.CRON_SECRET = syncAuth.authorization.slice(7);
+orderRows = [];
+route = (call) => {
+  if (call.url.includes('crm_orders') && call.method === 'GET') return { ok: true, status: 200, body: orderRows };
+  if (call.url.includes('crm_orders') && call.method === 'POST') {
+    orderRows.push({ order_no: call.body.order_no });
+    return { ok: true, status: 201, body: [{ id: 200, ...call.body }] };
+  }
+  return { ok: true, status: 201, body: [] };
+};
+const bigItems = Array.from({ length: 60 }, (_, i) => ({ title: 'Item ' + i + ' ' + 'x'.repeat(300), qty: 1 }));
+r = mockRes(); calls = [];
+await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
+  body: { orders: [{ order_no: '#SE9999', items: bigItems, total: 100 }] } }, r);
+const itemsIns = calls.find(c => c.method === 'POST' && c.url.includes('crm_orders'));
+assert.ok(itemsIns && Array.isArray(JSON.parse(itemsIns.body.items)) &&
+  itemsIns.body.items.length <= 8000, 'shopify items stored as valid fitted JSON');
+delete process.env.CRON_SECRET;
+console.log('PASS 28 function cap, FB/IG gate, admin no-credit, Priya scope, cross-channel round-robin');
+
+console.log('ALL ACCEPTANCE TESTS PASSED (28 groups)');

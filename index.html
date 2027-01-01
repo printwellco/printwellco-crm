@@ -94,7 +94,7 @@ if(!r.ok||!j.user){document.getElementById('err').textContent=j.error||'Incorrec
 const u=j.user;localStorage.setItem('pwc_user',u.name);localStorage.setItem('pwc_role',u.role);localStorage.setItem('pwc_email',u.email);
 document.getElementById('login').style.display='none';
 const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+u.name;
-if(typeof dbLoad==='function')dbLoad();if(typeof loadDBAll==='function')loadDBAll();}
+if(typeof refreshAll==='function')refreshAll(true);}
 async function doLogout(){try{await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})});}catch(e){}
 Object.keys(localStorage).filter(function(k){return k.indexOf('pwc_')===0}).forEach(function(k){localStorage.removeItem(k)});location.reload();}
 function forgotPass(){document.getElementById('forgotbox').style.display='block';}
@@ -108,48 +108,48 @@ document.getElementById('fpmsg').textContent=r.ok?'Password reset successful. Si
 fetch('/api/auth').then(function(r){return r.ok?r.json():null;}).then(function(j){
 if(j&&j.user){localStorage.setItem('pwc_user',j.user.name);localStorage.setItem('pwc_role',j.user.role);localStorage.setItem('pwc_email',j.user.email);
 document.getElementById('login').style.display='none';
-const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+j.user.name;}
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+j.user.name;if(typeof refreshAll==='function')setTimeout(function(){refreshAll(true);},50);}
 else{document.getElementById('login').style.display='';}}).catch(function(){});
 </script>
 <div class="app">
 <aside>
 <div class="logo"><img src="https://printwellco.in/cdn/shop/files/IMG_6280.png?v=1756731088" alt="Print Well Co." style="width:44px;height:44px;object-fit:contain;background:#fff;border-radius:12px;padding:4px"><div><b>Print Well Co.</b><span>CRM • Leads • Orders</span></div></div>
 <nav>
-<a class="active" href="#" onclick="showView('dashboard',this);return false">▦ Dashboard</a>
-<a href="#inbox" onclick="showView('inbox',this);return false">💬 WhatsApp Inbox</a>
-<a href="#calls" onclick="showView('calls',this);return false">📞 Calls</a>
-<a href="#shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
-<a href="#" onclick="showView('agents',this);return false">👥 Agents</a>
-<a href="#" onclick="showView('metaleads',this);return false">📣 Meta and Leads</a>
-<a href="#" onclick="showView('reports',this);return false">📊 Reports</a>
-<a href="#" onclick="showView('settings',this);return false">⚙ Settings</a>
+<a class="active" href="#" data-view="dashboard" onclick="showView('dashboard',this);return false">▦ Dashboard</a>
+<a href="#inbox" data-view="inbox" onclick="showView('inbox',this);return false">💬 WhatsApp Inbox</a>
+<a href="#calls" data-view="calls" onclick="showView('calls',this);return false">📞 Calls</a>
+<a href="#shopify" data-view="shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
+<a href="#" data-view="agents" onclick="showView('agents',this);return false">👥 Agents</a>
+<a href="#" data-view="metaleads" onclick="showView('metaleads',this);return false">📣 Meta and Leads</a>
+<a href="#" data-view="reports" onclick="showView('reports',this);return false">📊 Reports</a>
+<a href="#" data-view="settings" onclick="showView('settings',this);return false">⚙ Settings</a>
 </nav>
 <div class="side-foot"><b><a href="#" onclick="doLogout();return false" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
 </aside>
 <main>
 <div id="mobilenav" style="display:none;gap:8px;overflow-x:auto;padding:4px 0 14px;-webkit-overflow-scrolling:touch;align-items:center">
 <img src="https://printwellco.in/cdn/shop/files/IMG_6280.png?v=1756731088" alt="Print Well Co." style="width:34px;height:34px;flex:0 0 auto;object-fit:contain;background:#fff;border-radius:9px;padding:3px">
-<button class="btn mnav" onclick="showView('dashboard',this)">Dashboard</button>
-<button class="btn mnav" onclick="showView('inbox',this)">WhatsApp Inbox</button>
-<button class="btn mnav" onclick="showView('calls',this)">Calls</button>
-<button class="btn mnav" onclick="showView('shopify',this)">Shopify Orders</button>
-<button class="btn mnav" onclick="showView('agents',this)">Agents</button>
-<button class="btn mnav" onclick="showView('metaleads',this)">Meta and Leads</button>
-<button class="btn mnav" onclick="showView('reports',this)">Reports</button>
-<button class="btn mnav" onclick="showView('settings',this)">Settings</button>
+<button class="btn mnav" data-view="dashboard" onclick="showView('dashboard',this)">Dashboard</button>
+<button class="btn mnav" data-view="inbox" onclick="showView('inbox',this)">WhatsApp Inbox</button>
+<button class="btn mnav" data-view="calls" onclick="showView('calls',this)">Calls</button>
+<button class="btn mnav" data-view="shopify" onclick="showView('shopify',this)">Shopify Orders</button>
+<button class="btn mnav" data-view="agents" onclick="showView('agents',this)">Agents</button>
+<button class="btn mnav" data-view="metaleads" onclick="showView('metaleads',this)">Meta and Leads</button>
+<button class="btn mnav" data-view="reports" onclick="showView('reports',this)">Reports</button>
+<button class="btn mnav" data-view="settings" onclick="showView('settings',this)">Settings</button>
 </div>
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input id="topSearch" placeholder="Search leads, names or numbers…" onkeydown="if(event.key==='Enter'){showView('metaleads');metaSub('all');var a=document.getElementById('allSearch');if(a){a.value=this.value;renderAllLeads();}}}"><button class="btn" onclick="showView('metaleads');metaSub('new')">+ New Lead</button></div></div>
-<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">987 987 6460 — every customer conversation, assistant and agent</div>
+<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
 <div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
 <div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
-<input placeholder="🔍 Search by name or number" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
+<input id="chatSearch" oninput="renderList()" placeholder="🔍 Search by name, number or channel" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
 <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
-<span style="font-size:12px;font-weight:700;background:#5b21b6;color:#fff;padding:5px 11px;border-radius:99px">All Chats</span>
-<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">With Assistant</span>
-<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">With Agent</span>
-<span style="font-size:12px;font-weight:700;background:#fef3c7;color:#92400e;padding:5px 11px;border-radius:99px">Pending Replies</span>
+<span style="font-size:12px;font-weight:700;background:#5b21b6;color:#fff;padding:5px 11px;border-radius:99px" data-chatfilter="all" onclick="setChatFilter('all',this)" style="cursor:pointer">All Chats</span>
+<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px" data-chatfilter="priya" onclick="setChatFilter('priya',this)" style="cursor:pointer">With Assistant</span>
+<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px" data-chatfilter="agent" onclick="setChatFilter('agent',this)" style="cursor:pointer">With Agent</span>
+<span style="font-size:12px;font-weight:700;background:#fef3c7;color:#92400e;padding:5px 11px;border-radius:99px" data-chatfilter="pending" onclick="setChatFilter('pending',this)" style="cursor:pointer">Pending Replies</span>
 </div></div>
 <div id="chatlist" style="overflow:auto"></div>
 </div>
@@ -162,11 +162,11 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Shall I send the payment link?</button>
 <button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Delivery update</button>
 </div>
-<div style="display:flex;gap:8px"><input id="reply" placeholder="Type a reply… sent from 987 987 6460" style="flex:1;padding:12px 15px;border:1px solid #e2ddf5;border-radius:12px;font:inherit" onkeydown="if(event.key==='Enter')sendReply()"><button class="btn" onclick="sendReply()">Send ➤</button></div>
+<div style="display:flex;gap:8px"><input id="reply" placeholder="Type a reply… sent from the shared Print Well inbox" style="flex:1;padding:12px 15px;border:1px solid #e2ddf5;border-radius:12px;font:inherit" onkeydown="if(event.key==='Enter')sendReply()"><button class="btn" onclick="sendReply()">Send ➤</button></div>
 </div></div>
 <div id="custinfo" style="background:#fbfaff;border-left:1px solid #eee9fb;padding:18px"></div>
 </div>
-<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Coming soon — real customer chats will appear here once the official number is live.</p>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Replies send through the official Meta messaging APIs from the shared inbox. A reply recorded here unlocks Mark Done for that customer.</p>
 </div>
 <script>
 /*crm-helpers-start*/
@@ -191,39 +191,24 @@ function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c
 <div style="width:46px;height:46px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800;flex-shrink:0">${esc(initials(c.name))}</div>
 <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:14.5px">${esc(c.name)}</b><span style="font-size:11.5px;color:#059669;font-weight:700">${esc(c.time||'')}</span></div>
 <div style="font-size:12.5px;color:#6b6486;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last?last[3]:'No messages yet')}</div>
-<div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${esc(c.agent||'Unassigned')}</span><span style="font-size:11px;font-weight:700;background:#ecfdf5;color:#059669;padding:3px 8px;border-radius:99px">${esc(c.status||'Open')}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${esc(c.unread)}</span>`:''}</div></div></div>`;}).join('')||'<div style="padding:16px;color:#6b7280;font-size:13px">No chats yet.</div>';}
+<div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${esc(c.agent||'Unassigned')}</span><span style="font-size:11px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:3px 8px;border-radius:99px">${c.status==='Needs Human'?'⚠ ':''}${esc(c.status||'Open')}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${esc(c.unread)}</span>`:''}</div></div></div>`;}).join('')||'<div style="padding:16px;color:#6b7280;font-size:13px">No chats yet.</div>';}
 function openChat(i){cur=i;const c=chats[i];if(!c)return;c.unread=0;if(!Array.isArray(c.msgs))c.msgs=[];
-document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(c.phone||'')} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#059669;padding:6px 12px;border-radius:99px">● Online</span>`;
+document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>`;
 document.getElementById('chatbody').innerHTML=c.msgs.length?c.msgs.map(m=>{
 const me=m[0]!=='c';const who=m[0]==='b'?'🤖 Bot':m[0]==='a'?'👤 '+(m[1]||''):'';
 return `<div style="max-width:72%;padding:10px 14px 7px;border-radius:${me?'16px 16px 4px 16px':'16px 16px 16px 4px'};font-size:14px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.06);${me?'align-self:flex-end;background:#dcf8c6':'align-self:flex-start;background:#fff'}">${who?`<div style="font-size:11px;font-weight:800;color:#5b21b6;margin-bottom:3px">${esc(who)}</div>`:''}${esc(m[3])}<div style="text-align:right;font-size:11px;color:#7a7a7a;margin-top:4px">${esc(m[2]||'')} ${me?'✓✓':''}</div></div>`}).join(''):'<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">No messages yet in this chat.</div>';
-document.getElementById('custinfo').innerHTML=`<div style="text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto 10px">${esc(initials(c.name))}</div><b>${esc(c.name)}</b><div style="color:#6b6486;font-size:13px">${esc(c.phone||'')}</div></div>
+document.getElementById('custinfo').innerHTML=`<div style="text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto 10px">${esc(initials(c.name))}</div><b>${esc(c.name)}</b><div style="color:#6b6486;font-size:13px">${esc(/^fb:/.test(c.phone||'')?'Facebook customer — reply in this chat (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer — reply in this chat (not a phone number)':(c.phone||''))}</div></div>
 <div style="margin-top:20px;font-size:13.5px;line-height:2.1">
 <div>🎯 <b>Requirement:</b> ${esc(c.need||'-')}</div><div>💰 <b>Value:</b> ${esc(c.value||'-')}</div><div>👤 <b>Agent:</b> ${esc(c.agent||'Unassigned')}</div><div>📌 <b>Status:</b> ${esc(c.status||'Open')}</div><div>📣 <b>Source:</b> WhatsApp</div></div>
-<button class="btn" style="width:100%;margin-top:16px">📞 Call</button>
-<button style="width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid #ddd2f7;background:#fff;font:inherit;font-weight:700;cursor:pointer">Confirm Order</button>`;
+`;
 renderList();}
 function sendReply(){const i=document.getElementById('reply');if(!i.value.trim()||!chats[cur])return;if(!Array.isArray(chats[cur].msgs))chats[cur].msgs=[];chats[cur].msgs.push(['a',chats[cur].agent,'Now',i.value.trim()]);i.value='';openChat(cur);}
 function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();if(chats.length)openChat(0);
 </script>
-<div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">Coming soon — live after the official number is connected. Preview only.</div>
-<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0"><button class="btn" onclick="testCall()">Simulate Incoming Call</button><span style="align-self:center;color:#6b7280;font-size:13px">Status: <b id="callstatus">Ready</b></span></div>
+<div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">WhatsApp calling is not connected in the CRM yet, so no calls are received or recorded here. To call a customer, use the Call button on their lead or chat. This tab will show real call history only after official calling is connected.</div>
 <table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent</th><th>Type</th><th>Duration</th><th>Status</th></tr>
-<tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>Incoming</td><td>—</td><td>No calls yet</td></tr></table></div>
-<div id="callwin" style="position:fixed;inset:0;background:rgba(23,10,54,.6);z-index:70;display:none;place-items:center;padding:14px">
-<div style="background:#fff;border-radius:20px;padding:28px;text-align:center;max-width:340px;width:100%">
-<div style="font-size:13px;color:#6b7280">Incoming WhatsApp Call</div>
-<div style="font-size:22px;font-weight:700;margin:8px 0">Customer</div>
-<div style="color:#6b7280;margin-bottom:20px">987 987 6460</div>
-<div style="display:flex;gap:12px;justify-content:center"><button class="btn" style="background:#16a34a" onclick="answerCall()">Answer</button><button class="btn" style="background:#dc2626" onclick="endCall('Declined')">Decline</button></div>
-<div id="calltimer" style="margin-top:14px;color:#6b7280;font-size:13px"></div></div></div>
-<script>
-let callT=null,callS=0;
-function testCall(){document.getElementById('callwin').style.display='grid';document.getElementById('callstatus').textContent='Ringing';}
-function answerCall(){document.getElementById('callstatus').textContent='On call';callS=0;clearInterval(callT);callT=setInterval(()=>{callS++;document.getElementById('calltimer').textContent='Connected • '+Math.floor(callS/60)+':'+String(callS%60).padStart(2,'0');},1000);}
-function endCall(x){clearInterval(callT);document.getElementById('callwin').style.display='none';document.getElementById('callstatus').textContent=x;document.getElementById('calltimer').textContent='';}
-</script>
+<tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>—</td><td>—</td><td>No calls recorded</td></tr></table></div>
 <div class="card" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center">
 <select id="shopRange" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="custom">Custom dates</option></select>
@@ -241,7 +226,7 @@ function endCall(x){clearInterval(callT);document.getElementById('callwin').styl
 function shopFilter(){const r=document.getElementById('shopRange').value,st=document.getElementById('shopStatus').value,q=document.getElementById('shopSearch').value.toLowerCase();
 const from=document.getElementById('shopFrom').value,to=document.getElementById('shopTo').value;const now=new Date();
 shopList=SHOP.filter(o=>{const d=new Date(o.date);
- if(r==='today'&&o.date!==now.toISOString().slice(0,10))return false;
+ if(r==='today'&&o.date!==new Date(Date.now()+19800000).toISOString().slice(0,10))return false;
  if(r==='week'&&(now-d)>7*864e5)return false;
  if(r==='month'&&(now-d)>30*864e5)return false;
  if(r==='custom'){if(from&&o.date<from)return false;if(to&&o.date>to)return false;}
@@ -282,9 +267,9 @@ shopRender();</script>
 </div></div>
 <div class="card" id="rightsCard"><h3>Agent Rights</h3><div class="sub">Admin decides what each agent can edit, field by field</div><div id="rightsBox"></div></div>
 <div class="card" id="followups" style="margin-top:16px"><h3>Follow-up Reminders</h3><div class="sub">Reminder triggers 5 minutes before. Missed follow-ups escalate to Admin.</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><option>Agent 1</option><option>Agent 2</option><option>Agent 3</option></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="fuName" placeholder="Customer name" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><input id="fuNote" placeholder="Follow-up note" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;flex:1;min-width:160px"><input id="fuTime" type="datetime-local" style="padding:10px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"><select id="fuAgent" style="padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit"></select><button class="btn" onclick="addFollowup()">Add Follow-up</button></div>
 <div id="fuList" style="margin-top:14px"></div></div>
-<div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta Business Manager connected • Print Well Co • Leads and campaigns • Updated 25 Dec 2026</div>
+<div class="card" id="metaleads"><h3>Meta Dashboard</h3><div class="sub">Meta leads and campaigns synced into CRM</div>
 <div id="metaSubTabs" style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <button class="btn" id="subLeads" onclick="metaSub('leads')">Leads</button>
 <button class="btn" id="subCampaigns" onclick="metaSub('campaigns')">Campaigns</button>
@@ -312,7 +297,7 @@ shopRender();</script>
 </div>
 <div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
-<p style="color:#6b7280;font-size:13px;margin-top:12px">Print Well Ads account | 31 campaigns | Total spent ₹33,345.32 | 4,63,080 views | 8,463 clicks | Click any campaign for full detail and performance verdict.</p></div></div>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Totals above are computed live from synced campaigns. Click any campaign for full detail and performance verdict.</p></div></div>
 <div class="card" id="newleads" style="display:none"><h3>New Leads</h3><div class="sub">Leads from outside Meta — added by agents or auto-added by the assistant, assigned to an agent</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0">
 <input id="nlName" placeholder="Customer name" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -379,14 +364,14 @@ document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();docu
 let selAgent=null;let agentCardNames=[];
 function pickAgent(i){selAgent=agentCardNames[i];renderAgentHistory();}
 function renderAgentsView(){const us=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Agent');
-const names=us.length?us.map(u=>u.name):['Agent 1','Agent 2','Agent 3'];
+const names=us.map(u=>u.name);if(!names.length){document.getElementById('agentCards').innerHTML='<p style="color:#6b7280">No agents yet. Add agent logins in Settings.</p>';document.getElementById('agentHistory').innerHTML='';return;}
 agentCardNames=names;
 document.getElementById('agentCards').innerHTML=names.map((n,i)=>{const cs=(chats||[]).filter(c=>c.agent===n);return '<div onclick="pickAgent('+i+')" style="border:1px solid #e2ddf5;border-radius:16px;padding:18px;cursor:pointer;background:#fbfaff"><b style="font-size:16px">'+esc(n)+'</b><div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>c.status==='Order confirm').length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View history</div></div>';}).join('');
 if(!selAgent)selAgent=names[0];renderAgentHistory();}
 function renderAgentHistory(){if(!selAgent)return;const cs=(chats||[]).filter(c=>c.agent===selAgent);
 document.getElementById('agentHistory').innerHTML='<h3 style="margin:0 0 10px">'+esc(selAgent)+' — Customer History</h3>'+(cs.length?cs.map(c=>{const i=chats.indexOf(c);return '<div onclick="openTranscript('+i+')" style="display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;cursor:pointer"><div style="flex:1"><b>'+esc(c.name)+'</b><div style="color:#6b7280;font-size:13px">'+esc(c.need||'-')+' | '+esc(c.value||'-')+'</div></div><span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">'+esc(c.status||'Open')+'</span><span style="color:#6b7280;font-size:13px">'+esc(c.time||'')+'</span></div>';}).join(''):'<p style="color:#6b7280">No customer chats for this agent in selected range.</p>');}
 function openTranscript(i){const c=chats[i];if(!c)return;document.getElementById('transTitle').textContent=(c.name||'')+' — Full Transcript';
-document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Agent:</b> '+esc(c.agent||'Unassigned')+'<br><b>Phone:</b> '+esc(c.phone||'-')+'<br><b>Requirement:</b> '+esc(c.need||'-')+'<br><b>Value:</b> '+esc(c.value||'-')+'<br><b>Status:</b> '+esc(c.status||'Open')+'<br><b>Result:</b> '+(c.status==='Order confirm'?'Successful — order confirmed':'In progress')+'</div>'+((Array.isArray(c.msgs)&&c.msgs.length)?c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left"><b style="font-size:12px">'+esc(m[1]||'')+'</b><br>'+esc(m[3])+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+esc(m[2]||'')+'</div></div></div>').join(''):'<p style="color:#6b7280;font-size:13px">No messages yet in this chat.</p>');
+document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Agent:</b> '+esc(c.agent||'Unassigned')+'<br><b>Contact:</b> '+esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||'-'))+'<br><b>Requirement:</b> '+esc(c.need||'-')+'<br><b>Value:</b> '+esc(c.value||'-')+'<br><b>Status:</b> '+esc(c.status||'Open')+'<br><b>Result:</b> '+(c.status==='Order confirm'?'Successful — order confirmed':'In progress')+'</div>'+((Array.isArray(c.msgs)&&c.msgs.length)?c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left"><b style="font-size:12px">'+esc(m[1]||'')+'</b><br>'+esc(m[3])+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+esc(m[2]||'')+'</div></div></div>').join(''):'<p style="color:#6b7280;font-size:13px">No messages yet in this chat.</p>');
 document.getElementById('transwin').style.display='grid';}
 document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
 </script>
@@ -407,8 +392,7 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 </div>
 </div>
 <div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
-<div id="salesTeam"></div>
-<div class="agent"><div class="av" style="background:#111827">T</div><div><b>Tarun (Admin)</b><span>All leads and reports</span></div><span class="pill">Admin</span></div>
+<div id="salesTeam"><p style="color:#6b7280">Loading team…</p></div>
 </div>
 </div>
 <!-- Analytics dashboard: pivot tables + graphs, colour-coded. Real DB data only, no demo rows. -->
@@ -460,8 +444,8 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 <div class="an-range" id="anRange">
 <button data-days="1" onclick="anSetRange(1,this)">Today</button>
 <button data-days="7" onclick="anSetRange(7,this)">Last 7 days</button>
-<button data-days="30" class="on" onclick="anSetRange(30,this)">Last 30 days</button>
-<button data-days="0" onclick="anSetRange(0,this)">All time</button>
+<button data-days="30" onclick="anSetRange(30,this)">Last 30 days</button>
+<button data-days="0" class="on" onclick="anSetRange(0,this)">All time</button>
 <span id="anUpdated" style="align-self:center;color:#6b6486;font-size:12.5px"></span></div>
 <div class="an-kpis" id="anKpis"></div>
 <div class="an-grid">
@@ -469,7 +453,7 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 <div class="an-box"><h4>Lead Pipeline</h4><div class="sub">Every lead by stage — blue is new, green is confirmed, red needs attention</div><div id="anFunnel"></div></div>
 <div class="an-box"><h4>Leads by Source</h4><div class="sub">Where leads are coming from</div><div id="anSource"></div></div>
 <div class="an-box"><h4>Follow-up Health</h4><div class="sub">Done, pending, due today and overdue</div><div id="anFu"></div></div>
-<div class="an-box" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
+<div class="an-box" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day, per month in All time (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
 <div class="an-box"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
 </div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered.</div><div class="an-scroll" id="anPivotAgent"></div></div>
@@ -488,8 +472,7 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 <div id="winhead" style="background:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #eee9fb"></div>
 <div id="winbody" style="flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:9px;background-image:radial-gradient(#d9cff5 1px,transparent 1px);background-size:18px 18px"></div>
 <div style="background:#fff;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #eee9fb;display:flex;gap:7px;align-items:center;flex-shrink:0">
-<button title="Attach photo or video" onclick="document.getElementById('winfile').click()" style="border:none;background:#f1ebff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:pointer;flex-shrink:0">📎</button>
-<input type="file" id="winfile" accept="image/*,video/*" style="display:none" onchange="winAttach(this)">
+<button title="Photo/video sending is not available in the CRM yet" disabled aria-disabled="true" style="border:none;background:#f1ebff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:not-allowed;opacity:.45;flex-shrink:0">📎</button>
 <button title="Emoji" onclick="winEmoji()" style="border:none;background:#f1ebff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:pointer;flex-shrink:0">😊</button>
 <input id="winreply" placeholder="Type a message…" style="flex:1;min-width:0;padding:12px 14px;border:1px solid #e2ddf5;border-radius:24px;font:inherit" onkeydown="if(event.key==='Enter')winSend()">
 <button onclick="winSend()" style="border:none;background:#25d366;color:#fff;width:48px;height:48px;border-radius:50%;font-size:20px;cursor:pointer;flex-shrink:0;box-shadow:0 4px 14px rgba(37,211,102,.45)">➤</button></div>
@@ -498,8 +481,8 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 function openWindow(i){openChat(i);const c=chats[i];if(!c)return;
 document.getElementById('winhead').innerHTML=`<button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:17px;cursor:pointer">←</button>
 <div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div>
-<div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(c.phone||'')} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div>
-<span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#059669;padding:6px 12px;border-radius:99px">● Online</span>
+<div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div>
+<span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>
 <button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:16px;cursor:pointer">✕</button>`;
 document.getElementById('winbody').innerHTML=document.getElementById('chatbody').innerHTML;
 const w=document.getElementById('chatwin');w.style.display='grid';
@@ -515,23 +498,19 @@ renderList();
 
 <script>
 function winEmoji(){const i=document.getElementById('winreply');i.value+=' 😊';i.focus();}
-function winAttach(inp){const f=inp.files[0];if(!f||!chats[cur])return;
-if(!Array.isArray(chats[cur].msgs))chats[cur].msgs=[];
-/* Plain text only: message bodies are escaped on render, so never store raw HTML. */
-chats[cur].msgs.push(['a',chats[cur].agent,'Now','📎 '+(f.type.startsWith('video')?'Video':'Photo')+': '+f.name]);
-openWindow(cur);inp.value='';}
+function winAttach(){alert('Photo/video sending is not available in the CRM yet. Nothing was sent. Please send text here, or share the file from the shared inbox.');}
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.remove('active'));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
-  if(el)el.classList.add('active');
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','reports','agents','newleads','rightsCard'].includes(c.id))dash.push(c);});
-  dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});
+  dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});['crmLegend','kpiExtra'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v==='dashboard'?'':'none');});window._crmView=v;
   ['inbox','calls','shopify','settings','metaleads','reports','agents','newleads'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
   window.scrollTo(0,0);
 }
-document.addEventListener('DOMContentLoaded',()=>showView('dashboard',document.querySelector('.side a')));
+document.addEventListener('DOMContentLoaded',()=>showView('dashboard'));
 </script>
 <script>
 async function dbLoad(){try{
@@ -607,13 +586,13 @@ function leadFiltered(){var q=(document.getElementById('leadSearch').value||'').
 function renderLeads(){var rows=leadFiltered();var pages=Math.max(1,Math.ceil(rows.length/20));if(leadPage>=pages)leadPage=pages-1;if(leadPage<0)leadPage=0;
  document.getElementById('leadCount').textContent=rows.length+' leads';
  document.getElementById('leadRows').innerHTML=rows.slice(leadPage*20,leadPage*20+20).map(function(l){var i=META_LEADS.indexOf(l);
- return '<tr onclick="leadDetail('+i+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.date)+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.platform)+'</td><td>'+esc(l.campaign)+'</td></tr>';}).join('')||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No leads match these filters.</td></tr>';
+ return '<tr onclick="leadDetail('+i+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.date)+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.platform)+'</td><td>'+esc(l.campaign)+'</td></tr>';}).join('')||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No leads match these filters.</td></tr>';
  document.getElementById('leadPageInfo').textContent='Page '+(leadPage+1)+' of '+pages+' (20 per page)';}
 function leadPageMove(d){leadPage+=d;renderLeads();}
 function leadDetail(i){var l=META_LEADS[i];if(!l)return;var m=document.getElementById('metaModal');m.style.display='flex';
  document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(l.date)+' | '+esc(l.platform)+'</div>'
- +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Phone',l.phone],['Email',l.email||'-'],['Platform',l.platform],['Campaign',l.campaign],['Form',l.form],['Address',l.address||'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px;word-break:break-word"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
- +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+String(l.phone||'').replace(/[^0-9]/g,'')+'">WhatsApp</a><a class="btn" href="tel:'+String(l.phone||'').replace(/[^0-9+]/g,'')+'">Call</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
+ +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[[/^(fb|ig):/.test(String(l.phone||''))?'Channel':'Phone',/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer (not a phone number)':'Instagram customer (not a phone number)'):l.phone],['Email',l.email||'-'],['Platform',l.platform],['Campaign',l.campaign],['Form',l.form],['Address',l.address||'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px;word-break:break-word"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
+ +'<div style="display:flex;gap:8px;flex-wrap:wrap">'+(/^(fb|ig):/.test(String(l.phone||''))?'<span style="color:#6b7280;font-size:13px;align-self:center">'+(String(l.phone).indexOf('fb:')===0?'Facebook':'Instagram')+' customer — reply from the Inbox (not a phone number).</span>':'<a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+String(l.phone||'').replace(/[^0-9]/g,'')+'">WhatsApp</a><a class="btn" href="tel:'+String(l.phone||'').replace(/[^0-9+]/g,'')+'">Call</a>')+'<button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 document.addEventListener('DOMContentLoaded',function(){metaSub('leads');renderLeads();});
 </script>
 <script>
@@ -627,7 +606,7 @@ async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_
 function renderNewLeads(){var rows=ALL_LEADS.filter(function(l){return l.source!=='Meta';});
  var el=document.getElementById('nlRows');if(!el)return;
  document.getElementById('nlCount').textContent=rows.length+' new leads';
- el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No new leads yet. Add one above.</td></tr>';}
+ el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No new leads yet. Add one above.</td></tr>';}
 async function addNewLead(){if(!can('add_lead')){alert('You do not have permission to add leads. Ask admin.');return;}
  var body={name:document.getElementById('nlName').value.trim(),phone:document.getElementById('nlPhone').value.trim(),
  requirement:document.getElementById('nlReq').value.trim(),source:document.getElementById('nlSource').value.trim()||'Manual',
@@ -638,14 +617,14 @@ async function addNewLead(){if(!can('add_lead')){alert('You do not have permissi
 function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l)return;
  var m=document.getElementById('metaModal');m.style.display='flex';
  function fld(label,key,right,val){return '<label style="font-size:13px;font-weight:600">'+label+'</label><input id="le_'+key+'" value="'+esc(val||'')+'" '+(can(right)?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px">';}
- document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(l.phone)+' | '+esc(l.source||'')+'</div><div style="margin-top:14px">'
+ document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer (not a phone number)':'Instagram customer (not a phone number)'):(l.phone||''))+' | '+esc(l.source||'')+'</div><div style="margin-top:14px">'
  +fld('Requirement','requirement','edit_requirement',l.requirement)
  +fld('Status (New / In Conversation / Order Confirmed / Delivered / Lost)','status','edit_status',l.status)
  +fld('Assigned Agent','agent','assign_agent',l.agent)
  +fld('Order Value (₹)','value','edit_value',l.value)
  +fld('Notes','notes','edit_notes',l.notes)
  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveLeadEdit('+id+')">Save</button>'
- +'<a class="btn" target="_blank" href="https://wa.me/'+String(l.phone).replace(/[^0-9]/g,'')+'">WhatsApp</a>'
+ +(/^(fb|ig):/.test(String(l.phone||''))?'<span style="color:#6b7280;font-size:13px;align-self:center">'+(String(l.phone).indexOf('fb:')===0?'Facebook':'Instagram')+' customer — reply from the Inbox (not a phone number).</span>':'<a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+String(l.phone).replace(/[^0-9]/g,'')+'">WhatsApp</a>')
  +'</div><label style="font-size:13px;font-weight:600">Follow-up Reminder</label><div style="display:flex;gap:8px;margin:4px 0 12px"><input id="le_followup" type="datetime-local" style="flex:1;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><button class="btn" onclick="addLeadFollowup('+id+')">Set Follow-up</button></div>'
  +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
  +(localStorage.getItem('pwc_role')==='Admin'?'<button class="btn" style="background:#dc2626;color:#fff" onclick="deleteLead('+id+')">Delete Lead (Admin)</button>':'')
@@ -670,9 +649,9 @@ document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRigh
 <script>
 async function loadDBAll(){try{
  var c=await (await fetch('/api/db?table=crm_campaigns')).json();
- if(Array.isArray(c)&&c.length){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent),result:x.result,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();}
+ if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent),result:x.result,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
- if(Array.isArray(o)&&o.length){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
+ if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
  return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer,email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
  if(typeof shopFilter==='function')shopFilter();}
 }catch(e){}}
@@ -701,7 +680,7 @@ function renderAllLeads(){var el=document.getElementById('allRows');if(!el)retur
  document.getElementById('allCount').textContent=rows.length+' leads (Meta + New)';
  el.innerHTML=rows.map(function(l){
   var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
-  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No leads.</td></tr>';}
 async function assignLead(id,agent){await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:agent})});loadLeadsDB();}
 document.addEventListener('DOMContentLoaded',function(){
@@ -733,15 +712,21 @@ var AGENT_MSGS=[];
 async function loadAgentMsgs(){try{var rows=await (await fetch('/api/db?table=crm_messages')).json();
  if(Array.isArray(rows))AGENT_MSGS=rows.filter(function(m){return m.sender==='agent';});}catch(e){}
  if(typeof renderFu==='function')renderFu();}
-function fuReplied(x){var phone=String(x.phone||x.name).replace(/\D/g,'').slice(-10);var created=Date.parse(x.created_at||'');
- return AGENT_MSGS.some(function(m){return m.agent===x.agent&&String(m.phone).replace(/\D/g,'').slice(-10)===phone&&(!isFinite(created)||Date.parse(m.created_at||'')>=created);});}
+function fuReplied(x){var created=Date.parse(x.created_at||'');
+ var idn=/^(fb|ig):[A-Za-z0-9._-]+$/.test(String(x.phone||'').trim())?String(x.phone).trim()
+   :((String(x.name||'').match(/\((fb:[A-Za-z0-9._-]+|ig:[A-Za-z0-9._-]+)\)/)||[])[1]||'');
+ var phone=idn?'':String(x.phone||x.name).replace(/\D/g,'').slice(-10);
+ return AGENT_MSGS.some(function(m){return m.agent===x.agent
+  &&(idn?String(m.phone||'').trim()===idn
+        :(!/^(fb|ig):/.test(String(m.phone||''))&&phone.length===10&&String(m.phone).replace(/\D/g,'').slice(-10)===phone))
+  &&isFinite(created)&&Date.parse(m.created_at||'')>=created;});}
 var _renderFu=renderFu;
 renderFu=function(){var f=fuData();var el=document.getElementById('fuList');if(!el)return;
  el.innerHTML=f.length?f.map(function(x,i){var ok=fuReplied(x);
- return '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+fuDisplay(x.time)+' IST'+(ok?'':' | Reply to the customer on WhatsApp first to enable Mark Done')+'</div></div>'
+ return '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+fuDisplay(x.time)+' IST'+(ok?'':' | Reply to the customer first (WhatsApp, Facebook or Instagram) to enable Mark Done')+'</div></div>'
  +(x.done?'<span>Done</span>':'<button class="btn" '+(ok?'':'disabled style="opacity:.45;cursor:not-allowed"')+' onclick="doneFu('+i+')">Mark Done</button>')+'</div>';}).join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';};
 var _doneFu=doneFu;
-doneFu=function(i){var f=fuData();if(!fuReplied(f[i])){alert('Reply to the customer on WhatsApp first. Mark Done will enable after your message.');return;}_doneFu(i);};
+doneFu=function(i){var f=fuData();if(!fuReplied(f[i])){alert('Reply to the customer first (WhatsApp, Facebook or Instagram). Mark Done will enable after your reply is recorded.');return;}_doneFu(i);};
 document.addEventListener('DOMContentLoaded',function(){loadAgentMsgs();setInterval(loadAgentMsgs,30000);});
 </script>
 <script>
@@ -829,10 +814,10 @@ function renderDashboardExtras(leads,users){
  if(pipe)pipe.innerHTML=stages.map(function(st){var n=leads.filter(function(l){return (l.status||'New')===st;}).length;
   return '<div class="stage" style="cursor:pointer" title="View '+st+' leads" onclick="showView(\'metaleads\');metaSub(\'all\');var a=document.getElementById(\'allSearch\');if(a){a.value=\''+st+'\';renderAllLeads();}"><b>'+n+'</b><span>'+st.toUpperCase()+'</span></div>';}).join('');
  var team=document.getElementById('salesTeam');
- if(team)team.innerHTML=users.filter(function(u){return u.role==='Agent';}).map(function(u,i){
+ if(team)team.innerHTML=users.map(function(u){
   var n=leads.filter(function(l){return l.agent===u.name;}).length;
-  return '<div class="agent"><div class="av" style="background:#7c3aed">'+esc(u.name.slice(0,1))+'</div><div><b>'+esc(u.name)+'</b><span>'+n+' leads assigned</span></div><span class="pill">Agent</span></div>';}).join('')
-  ||'<p style="color:#6b7280">No agents yet.</p>';
+  return '<div class="agent"><div class="av" style="background:'+(u.role==='Admin'?'#111827':'#7c3aed')+'">'+esc(String(u.name||'?').slice(0,1))+'</div><div><b>'+esc(u.name)+'</b><span>'+(u.role==='Admin'?'All leads and reports':n+' leads assigned')+'</span></div><span class="pill">'+esc(u.role||'Agent')+'</span></div>';}).join('')
+  ||'<p style="color:#6b7280">No team members yet.</p>';
  var rec=document.getElementById('recentLeads');
  if(rec)rec.innerHTML=leads.slice().sort(function(a,b){return b.id-a.id;}).slice(0,8).map(function(l){
   return '<tr><td>'+esc(l.name)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.requirement||'-')+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td><td>'+(l.value?'₹'+Number(l.value).toLocaleString('en-IN'):'-')+'</td></tr>';}).join('')
@@ -878,7 +863,7 @@ async function renderReport(){var el=document.getElementById('reportBox');if(!el
  var leads=await (await fetch('/api/db?table=crm_leads')).json();
  var orders=await (await fetch('/api/db?table=crm_orders')).json();
  var fus=await (await fetch('/api/db?table=crm_followups')).json();
- var paid=orders.filter(function(o){return o.payment==='PAID';});
+ leads=Array.isArray(leads)?leads:[];orders=Array.isArray(orders)?orders:[];fus=Array.isArray(fus)?fus:[];var paid=orders.filter(function(o){return o.payment==='PAID';});
  el.innerHTML='Total leads: <b>'+leads.length+'</b> (Meta '+leads.filter(function(l){return l.source==='Meta';}).length+')<br>'
  +'Orders: <b>'+orders.length+'</b> | Paid value: <b>₹'+paid.reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN')+'</b><br>'
  +'Follow-ups pending: <b>'+fus.filter(function(f){return !f.done;}).length+'</b> | Done: <b>'+fus.filter(function(f){return f.done;}).length+'</b>';
@@ -970,7 +955,9 @@ document.addEventListener('DOMContentLoaded',renderReport);
 "use strict";
 /* ---------- helpers ---------- */
 function last10(p){return String(p||'').replace(/\D/g,'').slice(-10);}
-function normPhone(p){var d=last10(p);return d.length===10?'+91'+d:'';}
+function isChannelId(p){return /^(fb|ig):/.test(String(p||'').trim());}
+function channelLabel(p){return String(p||'').indexOf('fb:')===0?'Facebook customer (not a phone number)':'Instagram customer (not a phone number)';}
+function normPhone(p){if(isChannelId(p))return '';var d=last10(p);return d.length===10?'+91'+d:'';}
 function waLink(p){var n=normPhone(p);return n?'https://wa.me/'+n.slice(1):'';}
 function callBtn(p,label){var n=normPhone(p);return n?'<a class="actbtn act-call" href="tel:'+n+'" aria-label="Call customer">📞 '+(label||'Call')+'</a>':'';}
 function waBtn(p,label){var w=waLink(p);return w?'<a class="actbtn act-wa" target="_blank" rel="noopener" href="'+w+'" aria-label="WhatsApp customer">💬 '+(label||'WhatsApp')+'</a>':'';}
@@ -999,7 +986,7 @@ function fuState(x){if(x.done)return['b-done','✓ Done','#dcfce7'];
  if(mins<0)return['b-over','⚠ Overdue '+Math.abs(Math.round(mins))+' min','#fee2e2'];
  if(mins<=30)return['b-soon','⏰ Due in '+Math.max(1,Math.round(mins))+' min','#fef3c7'];
  return['b-pend','◷ Scheduled',''];}
-window.__crmUI={normPhone:normPhone,waLink:waLink,statusBadge:statusBadge,priority:priority,fuState:fuState};
+window.__crmUI={normPhone:normPhone,waLink:waLink,isChannelId:isChannelId,channelLabel:channelLabel,statusBadge:statusBadge,priority:priority,fuState:fuState};
 
 /* ---------- legend (dashboard + leads) ---------- */
 function legendHTML(){return '<b>Colour guide:</b>'+statusBadge('New')+statusBadge('In Conversation')+statusBadge('Preview Sent')
@@ -1063,7 +1050,7 @@ renderAllLeads=function(){
  el.innerHTML=rows.map(function(l){
   var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
   return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td>'
-  +'<td>'+esc(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+sourceBadge(l)+'</td><td>'+statusBadge(l.status)+'</td>'
+  +'<td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+sourceBadge(l)+'</td><td>'+statusBadge(l.status)+'</td>'
   +'<td>'+priBadge(l)+' '+slaBadge(l)+'</td>'
   +'<td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td>'
   +'<td style="white-space:nowrap">'+callBtn(l.phone)+' '+waBtn(l.phone,'WA')+'</td></tr>';}).join('')
@@ -1151,7 +1138,7 @@ showAlert=function(m){if(typeof alertsOn==='function'&&!alertsOn())return;_showA
 /* ---------- duplicate warning on manual lead add ---------- */
 var _addNewLead=addNewLead;
 addNewLead=async function(){
- var phone=document.getElementById('nlPhone').value,d=last10(phone);
+ var phone=document.getElementById('nlPhone').value,d=/^(fb|ig):/.test(phone.trim())?'':last10(phone);
  if(d.length===10){var dup=(ALL_LEADS||[]).find(function(l){return last10(l.phone)===d;});
   if(dup&&!confirm('⚠ Duplicate warning: '+dup.name+' ('+dup.phone+') already exists — status '+(dup.status||'New')+', agent '+(dup.agent||'Unassigned')+'.\nAdd another lead for the same number anyway?'))return;}
  return _addNewLead();
@@ -1167,12 +1154,14 @@ leadEdit=function(id){_leadEdit(id);
  var box=document.createElement('div');box.id='le_calllog';
  box.style.cssText='border:1px solid #e7e1f8;border-radius:12px;padding:12px;margin:12px 0;background:#fbfaff';
  var acts=String(l.notes||'').split('\n').filter(function(s){return /^\[/.test(s.trim());});
- box.innerHTML='<b style="font-size:13.5px">📞 Call customer &amp; log outcome</b>'
+ box.innerHTML=isChannelId(l.phone)
+  ?'<b style="font-size:13.5px">'+esc(channelLabel(l.phone))+'</b><div style="color:#6b7280;font-size:12.5px;margin-top:6px">No phone number for this customer. Reply from the Inbox; your reply unlocks Mark Done.</div>'
+  :'<b style="font-size:13.5px">📞 Call customer &amp; log outcome</b>'
  +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">'+callBtn(l.phone,'Call '+esc(normPhone(l.phone)||l.phone))+waBtn(l.phone,'WhatsApp')+'</div>'
  +'<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="le_disp" style="flex:1;min-width:170px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">'
  +['Connected — interested','Connected — price quoted','Connected — order confirmed','Not answered','Busy / call later','Callback requested','Wrong number','Not interested'].map(function(o){return '<option>'+o+'</option>';}).join('')
  +'</select><button class="btn" onclick="logCall('+id+')">Save Call Log</button></div>'
- +'<div style="color:#6b7280;font-size:12.5px;margin-top:8px">Saving adds a timestamped entry to Notes / activity timeline below. It does not unlock Mark Done — only a real WhatsApp reply does.</div>'
+ +'<div style="color:#6b7280;font-size:12.5px;margin-top:8px">Saving adds a timestamped entry to Notes / activity timeline below. It does not unlock Mark Done — only a real recorded reply (WhatsApp, Facebook or Instagram) does.</div>'
  +(acts.length?'<div style="margin-top:10px"><b style="font-size:13px">Activity timeline</b>'+acts.slice().reverse().map(function(a){return '<div style="font-size:13px;padding:6px 0;border-bottom:1px solid #f0ecfb">• '+esc(a)+'</div>';}).join('')+'</div>':'');
  var saveBtn=body.querySelector('button.btn');
  if(saveBtn&&saveBtn.parentNode)saveBtn.parentNode.parentNode.insertBefore(box,saveBtn.parentNode);
@@ -1201,7 +1190,8 @@ var _leadDetail=leadDetail;
 leadDetail=function(i){_leadDetail(i);var l=META_LEADS[i];if(!l)return;
  var body=document.getElementById('metaModalBody');
  var links=body.querySelectorAll('a.btn');
- links.forEach(function(a){if(/wa\.me/.test(a.href))a.href=waLink(l.phone)||a.href;
+ links.forEach(function(a){if(isChannelId(l.phone)){if(/wa\.me/.test(a.href)||/^tel:/.test(a.getAttribute('href')||''))a.remove();return;}
+  if(/wa\.me/.test(a.href))a.href=waLink(l.phone)||a.href;
   if(/^tel:/.test(a.getAttribute('href')||''))a.href='tel:'+(normPhone(l.phone)||l.phone);});
  var head=body.querySelector('div');
  if(head)head.innerHTML+='<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+statusBadge(l.status)+sourceBadge({source:'Meta',platform:l.platform})+agentBadge(l.agent)+'</div>';
@@ -1214,9 +1204,11 @@ shopDetail=function(i){_shopDetail(i);var o=SHOP[i];if(!o||!o.phone)return;
 var _openChat=openChat;
 openChat=function(i){_openChat(i);var c=chats[i];if(!c)return;
  var info=document.getElementById('custinfo');
- if(info&&c.phone&&!info.querySelector('.actbtn')){
-  var d=document.createElement('div');d.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';
-  d.innerHTML=callBtn(c.phone)+waBtn(c.phone,'WhatsApp');info.appendChild(d);}
+  if(info&&c.phone&&!info.querySelector('.actbtn')){
+   var d=document.createElement('div');d.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';
+   d.innerHTML=isChannelId(c.phone)
+     ?'<span style="color:#6b7280;font-size:13px">'+esc(channelLabel(c.phone))+' — reply in this chat.</span>'
+     :callBtn(c.phone)+waBtn(c.phone,'WhatsApp');info.appendChild(d);}
 };
 
 /* ---------- Reports: pivots + bars (leads/orders/follow-ups/agents) ---------- */
@@ -1306,7 +1298,22 @@ function anCountBy(rows,keyFn){
   return order.map(function(k){return{label:k,count:m[k]};}).sort(function(a,b){return b.count-a.count;});
 }
 function anTrend(rows,dateFn,days,today,valueFn){
-  var n=days||30,out=[],byDay={};
+  if(!days){ /* All time: monthly buckets from earliest row to this month,
+                so older leads/orders are visible instead of flat zero bars */
+    var months=rows.map(function(r){return anDay(dateFn(r)).slice(0,7);})
+      .filter(function(k){return /^\d{4}-\d{2}$/.test(k);}).sort();
+    var start=months.length?months[0]:today.slice(0,7),end=today.slice(0,7);
+    var outM=[],byMonth={},cur=start;
+    for(var guard=0;guard<60&&cur<=end;guard++){
+      var e={day:cur+'-01',value:0};outM.push(e);byMonth[cur]=e;
+      var y=Number(cur.slice(0,4)),mo=Number(cur.slice(5,7))+1;
+      if(mo>12){mo=1;y++;} cur=y+'-'+String(mo).padStart(2,'0');
+    }
+    rows.forEach(function(r){var k=anDay(dateFn(r)).slice(0,7);
+      if(byMonth[k])byMonth[k].value+=valueFn?valueFn(r):1;});
+    return outM;
+  }
+  var n=days,out=[],byDay={};
   for(var i=n-1;i>=0;i--){var d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-i);
     var k=d.toISOString().slice(0,10);out.push({day:k,value:0});byDay[k]=out[out.length-1];}
   rows.forEach(function(r){var k=anDay(dateFn(r));if(byDay[k])byDay[k].value+=valueFn?valueFn(r):1;});
@@ -1346,7 +1353,7 @@ function anPct(n,d){return d?Math.round(n*1000/d)/10:0;}
 function anMoney(n){return '₹'+Math.round(Number(n)||0).toLocaleString('en-IN');}
 /*AN-CORE-END*/
 
-var AN={days:30,leads:[],orders:null,followups:[],campaigns:null,loaded:false};
+var AN={days:0,leads:[],orders:null,followups:[],campaigns:null,loaded:false};
 function anSetRange(days,btn){
   AN.days=days;
   document.querySelectorAll('#anRange button').forEach(function(b){b.classList.toggle('on',Number(b.dataset.days)===days);});
@@ -1382,9 +1389,9 @@ function anHeat(n,max){
 function anRender(){
   var host=document.getElementById('analytics');if(!host||!AN.loaded)return;
   var today=anTodayIST(),days=AN.days;
-  var leads=AN.leads.filter(function(l){return anInRange(l.lead_date,days,today);});
-  var orders=AN.orders?AN.orders.filter(function(o){return anInRange(o.order_date,days,today)&&o.payment!=='VOIDED'&&o.payment!=='REFUNDED';}):null;
-  var campaigns=AN.campaigns?AN.campaigns.filter(function(c){return anInRange(c.start_date,days,today);}):null;
+  var leads=AN.leads.filter(function(l){return anInRange(l.lead_date||l.created_at,days,today);});
+  var orders=AN.orders?AN.orders.filter(function(o){return anInRange(o.order_date||o.created_at,days,today)&&o.payment!=='VOIDED'&&o.payment!=='REFUNDED';}):null;
+  var campaigns=AN.campaigns; /* campaign spend is cumulative: always show all synced campaigns */
   var fus=AN.followups,now=Date.now();
   var fuDone=fus.filter(function(f){return f.done;}).length;
   var fuPending=fus.filter(function(f){return !f.done;});
@@ -1416,9 +1423,9 @@ function anRender(){
   }).join('');
 
   /* Trend + funnel */
-  document.getElementById('anTrendSub').textContent='New leads per day ('+(days?('last '+days+' day'+(days>1?'s':'')):'last 30 days')+')';
+  document.getElementById('anTrendSub').textContent=days?('New leads per day (last '+days+' day'+(days>1?'s':'')+')'):'New leads per month (all time)';
   document.getElementById('anTrend').innerHTML=leads.length||days
-    ?anBars(anTrend(leads,function(l){return l.lead_date;},days===1?7:days,today),'#5b21b6',function(v){return v;})
+    ?anBars(anTrend(leads,function(l){return l.lead_date||l.created_at;},days===1?7:days,today),'#5b21b6',function(v){return v;})
     :'<div class="an-empty">No leads in this range.</div>';
   var byStatus=anCountBy(leads,anStatus);
   var statusOrder=AN_STATUSES.concat(byStatus.map(function(x){return x.label;}).filter(function(s){return AN_STATUSES.indexOf(s)<0;}));
@@ -1457,7 +1464,7 @@ function anRender(){
   if(orders){
     revBox.style.display='';
     document.getElementById('anRevenue').innerHTML=anBars(
-      anTrend(orders,function(o){return o.order_date;},days===1?7:days,today,function(o){return Number(o.total)||0;}),
+      anTrend(orders,function(o){return o.order_date||o.created_at;},days===1?7:days,today,function(o){return Number(o.total)||0;}),
       '#059669',function(v){return v>=1000?'₹'+Math.round(v/1000)+'k':'₹'+v;});
   }else{revBox.style.display='none';}
 
@@ -1517,11 +1524,11 @@ function anRender(){
         +'<tr class="tot"><td>All Campaigns</td><td></td><td>'+rows.reduce(function(a,c){return a+(Number(c.views)||0);},0).toLocaleString('en-IN')
         +'</td><td>'+tClicks.toLocaleString('en-IN')+'</td><td>'+(tRes||'—')+'</td><td>'+anMoney(tSpent)+'</td><td>'+(tRes?anMoney(tSpent/tRes):'—')+'</td></tr>'
         +'</tbody></table>'
-      :'<div class="an-empty">No campaigns started in this range. Try All time.</div>';
+      :'<div class="an-empty">No campaigns synced yet.</div>';
   }else{campBox.style.display='none';}
 
   var upd=document.getElementById('anUpdated');
-  if(upd)upd.textContent='Updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  if(upd)upd.textContent='Updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+(days&&!leads.length&&AN.leads.length?' · No leads in this range — '+AN.leads.length+' leads in All time':'')+(days&&orders&&!orders.length&&AN.orders&&AN.orders.length?' · orders exist in All time':'');
 }
 async function anLoad(){
   try{
@@ -1549,5 +1556,176 @@ if(typeof renderDashboardExtras==='function'){
 }
 document.addEventListener('DOMContentLoaded',function(){anLoad();setInterval(anLoad,60000);});
 
+</script>
+
+<script>
+/* builder-20270102 full-fix: tab sync, per-view refresh, real inbox, admin sync tools */
+var _lastRefresh=0;
+function refreshAll(force){
+  var now=Date.now(); if(!force&&now-_lastRefresh<5000)return; _lastRefresh=now;
+  if(typeof dbLoad==='function')dbLoad();
+  if(typeof syncDashboard==='function')syncDashboard();
+  if(typeof anLoad==='function')anLoad();
+  if(typeof loadLeadsDB==='function')loadLeadsDB();
+  if(typeof loadDBAll==='function')loadDBAll();
+  if(typeof loadChatsDB==='function')loadChatsDB();
+  if(typeof renderReport==='function')renderReport();
+  if(typeof applyRole==='function')applyRole();
+  populateFuAgents();
+}
+function populateFuAgents(){
+  var sel=document.getElementById('fuAgent'); if(!sel)return;
+  var agents=usersDB().filter(function(u){return u.role==='Agent';}).map(function(u){return u.name;});
+  var me=localStorage.getItem('pwc_user')||'';
+  if(!agents.length&&me)agents=[me];
+  var cur=sel.value;
+  sel.innerHTML=agents.map(function(a){return '<option>'+esc(a)+'</option>';}).join('');
+  if(cur&&agents.indexOf(cur)>=0)sel.value=cur;
+}
+/* per-view data refresh on every tab click (no stale tabs) */
+var _svFix=showView;
+showView=function(v,el){
+  _svFix(v,el);
+  if(v==='inbox'&&typeof loadChatsDB==='function')loadChatsDB();
+  if(v==='reports'&&typeof renderReport==='function')renderReport();
+  if(v==='dashboard'){if(typeof syncDashboard==='function')syncDashboard();if(typeof anLoad==='function')anLoad();}
+  if(v==='agents'||v==='settings'){if(typeof dbLoad==='function')dbLoad();populateFuAgents();}
+  if(v==='shopify'||v==='metaleads'){if(typeof loadDBAll==='function')loadDBAll();if(typeof loadLeadsDB==='function')loadLeadsDB();}
+};
+/* meta sub-tab active state for ALL six buttons + agent scoping */
+function paintMetaSub(which){
+  [['subLeads','leads'],['subCampaigns','campaigns'],['subNew','new'],['subAll','all'],['subOld','old'],['subFu','followups']]
+  .forEach(function(x){var b=document.getElementById(x[0]);if(!b)return;
+    if(x[1]==='old'){b.style.background=x[1]===which?'#854d0e':'#fef9c3';b.style.color=x[1]===which?'#fff':'#854d0e';}
+    else{b.style.background=x[1]===which?'#5b21b6':'#ede9fe';b.style.color=x[1]===which?'#fff':'#4c1d95';}});
+}
+var _msFix=metaSub;
+metaSub=function(which){
+  if(localStorage.getItem('pwc_role')==='Agent'&&['leads','campaigns','all','old'].indexOf(which)>=0)which='new';
+  _msFix(which); paintMetaSub(which);
+};
+/* real inbox: chats + messages from DB, grouped, channel-aware */
+var chatFilter='all';
+function setChatFilter(f,el){chatFilter=f;
+  document.querySelectorAll('[data-chatfilter]').forEach(function(s){
+    var on=s.dataset.chatfilter===f;
+    s.style.background=on?'#5b21b6':(s.dataset.chatfilter==='pending'?'#fef3c7':'#ede9fe');
+    s.style.color=on?'#fff':(s.dataset.chatfilter==='pending'?'#92400e':'#5b21b6');});
+  renderList();}
+function chatChannel(c){var p=String(c.phone||'');
+  return p.indexOf('fb:')===0?'Facebook':p.indexOf('ig:')===0?'Instagram':'WhatsApp';}
+var _renderListFix=renderList;
+renderList=function(){
+  var q=((document.getElementById('chatSearch')||{}).value||'').toLowerCase();
+  var keep=chats.slice();
+  var filtered=keep.filter(function(c){
+    if(q&&(c.name+' '+c.phone+' '+chatChannel(c)).toLowerCase().indexOf(q)<0)return false;
+    var last=c.msgs&&c.msgs.length?c.msgs[c.msgs.length-1]:null;
+    if(chatFilter==='priya')return c.msgs&&c.msgs.some(function(m){return m[0]==='b';});
+    if(chatFilter==='agent')return !!c.agent;
+    if(chatFilter==='pending')return last&&last[0]==='c';
+    return true;});
+  chats.length=0;filtered.forEach(function(c){chats.push(c);});
+  _renderListFix();
+  chats.length=0;keep.forEach(function(c){chats.push(c);});
+  /* rebind clicks to real indexes after filtering */
+  document.querySelectorAll('#chatlist>div').forEach(function(el,i){
+    var c=filtered[i]; if(c)el.onclick=function(){openWindow(keep.indexOf(c));};});
+  if(!filtered.length)document.getElementById('chatlist').innerHTML=
+    '<div style="padding:16px;color:#6b7280;font-size:13px">No chats match. New WhatsApp, Facebook and Instagram messages appear here automatically.</div>';
+};
+loadChatsDB=async function(){
+  try{
+    var rows=await (await fetch('/api/db?table=crm_chats')).json();
+    var msgs=await (await fetch('/api/db?table=crm_messages')).json();
+    if(!Array.isArray(rows))return;
+    msgs=Array.isArray(msgs)?msgs:[];
+    var byPhone={};
+    msgs.slice().sort(function(a,b){return String(a.created_at||'').localeCompare(String(b.created_at||''))||a.id-b.id;})
+    .forEach(function(m){
+      var who=m.sender==='customer'?'c':m.sender==='priya'?'b':'a';
+      var t=m.created_at?new Date(m.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+      (byPhone[m.phone]=byPhone[m.phone]||[]).push([who,m.agent||'',t,m.body||m.text||'']);
+    });
+    var openPhone=chats[cur]?chats[cur].phone:null;
+    chats.length=0;
+    rows.slice().sort(function(a,b){return String(b.updated_at||'').localeCompare(String(a.updated_at||''));})
+    .forEach(function(r){
+      var ms=byPhone[r.phone]||[];
+      var last=ms.length?ms[ms.length-1]:null;
+      chats.push({name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',
+        msgs:ms,unread:(r.status==='Needs Human'||(last&&last[0]==='c'))?1:0,
+        time:last?last[2]:'',need:r.last_message||'',value:'-'});
+    });
+    if(openPhone){var i=chats.findIndex(function(c){return c.phone===openPhone;});if(i>=0)cur=i;}
+    renderList();
+    if(chats.length&&window._crmView==='inbox')openChat(Math.min(cur,chats.length-1));
+    if(!chats.length){
+      document.getElementById('chathead').innerHTML='<b>No chats yet</b>';
+      document.getElementById('chatbody').innerHTML='<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">Customer messages from WhatsApp, Facebook and Instagram will appear here.</div>';
+      document.getElementById('custinfo').innerHTML='';
+    }
+  }catch(e){}
+};
+/* real send through official Meta APIs (server records sender=agent) */
+async function crmSend(text){
+  var c=chats[cur]; if(!c||!text.trim())return false;
+  var r=await fetch('/api/send-message',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({phone:c.phone,text:text.trim()})});
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok){alert(j.error||'Message could not send. Check connection and the 24-hour messaging window.');return false;}
+  if(j.recorded===false)alert('Message was sent to the customer, but it could not be recorded in the CRM, so Mark Done may stay locked. Do not send it again. Please tell the admin.');
+  await loadChatsDB(); openChat(cur); return true;
+}
+sendReply=async function(){var i=document.getElementById('reply');
+  if(await crmSend(i.value))i.value='';};
+winSend=async function(){var i=document.getElementById('winreply');
+  if(await crmSend(i.value)){i.value='';openWindow(cur);}};
+quick=function(b){document.getElementById('reply').value=b.textContent.trim();document.getElementById('reply').focus();};
+/* channel label in customer panel */
+var _ocFix=openChat;
+openChat=function(i){_ocFix(i);var c=chats[i];if(!c)return;
+  var info=document.getElementById('custinfo');
+  if(info)info.innerHTML=info.innerHTML.replace('Source:</b> WhatsApp','Source:</b> '+chatChannel(c));};
+/* admin sync tools in Settings: Meta backfill + webhook subscription */
+async function adminBackfill(){
+  var fid=prompt('Meta Instant Form ID to import leads from:','4274969532802667');
+  if(!fid)return;
+  var out=document.getElementById('syncOut');out.textContent='Importing leads from Meta…';
+  var r=await fetch('/api/meta-backfill',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({form_id:fid.trim()})});
+  var j=await r.json().catch(function(){return{};});
+  out.textContent=r.ok?('Done: found '+j.found+', imported '+j.inserted+', duplicates '+j.duplicates+', failed '+j.failed+'.')
+    :(j.error||'Import failed. Check Page token and Leads Access.');
+  if(r.ok)refreshAll(true);
+}
+async function adminSubscribe(){
+  var out=document.getElementById('syncOut');out.textContent='Subscribing Page to lead + message webhooks…';
+  var r=await fetch('/api/subscribe-page',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  var j=await r.json().catch(function(){return{};});
+  out.textContent=r.ok?'Page subscribed to leadgen, messages and messaging_postbacks. New leads and chats will arrive automatically.'
+    :(j.error||'Subscription failed. Check Page ID, token and app review.');
+}
+document.addEventListener('DOMContentLoaded',function(){
+  /* follow-up card belongs below the dashboard, not above the KPIs */
+  var fu=document.getElementById('followups'),main=document.querySelector('main');
+  if(fu&&main)main.appendChild(fu);
+  var settings=document.getElementById('settings');
+  if(settings&&!document.getElementById('syncTools')){
+    var d=document.createElement('div');d.id='syncTools';
+    d.style.cssText='margin-top:18px;border-top:1px solid #eee9fb;padding-top:16px';
+    d.innerHTML='<b>Lead and Order Sync (Admin)</b>'
+      +'<p style="color:#6b7280;font-size:13px;margin:8px 0">Import Meta Instant Form leads, connect Page webhooks for new leads and Facebook/Instagram chats. Shopify orders sync hourly through the secured sync endpoint.</p>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="adminBackfill()">Import Meta Form Leads</button>'
+      +'<button class="btn" onclick="adminSubscribe()">Connect Lead + Chat Webhooks</button></div>'
+      +'<div id="syncOut" style="color:#374151;font-size:13px;margin-top:10px"></div>';
+    settings.appendChild(d);
+  }
+  populateFuAgents();
+  setInterval(function(){
+    if(window._crmView==='inbox')loadChatsDB();
+    if(window._crmView==='reports')renderReport();
+  },60000);
+});
 </script>
 </body></html>

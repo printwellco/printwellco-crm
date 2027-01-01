@@ -6,12 +6,14 @@
 import { readSession, rateLimited, tooMany, audit } from './_lib.js';
 
 export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
   const session = readSession(req);
   if (!session || session.role !== 'Admin' || session.preview) return res.status(403).json({ error: 'Admin access required.' });
   const token = process.env.PAGE_ACCESS_TOKEN;
   if (!token) return res.status(503).json({ error: 'PAGE_ACCESS_TOKEN is not configured on the server.' });
   if (rateLimited(req, 'subscribe:' + session.uid, 5, 60 * 60 * 1000)) return tooMany(res);
-  const ids = String(process.env.WHATSAPP_ACCOUNT_IDS || '1815943886129889,1592386202620637').split(',').map(x => x.trim()).filter(Boolean);
+  const ids = String(process.env.WHATSAPP_ACCOUNT_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (!ids.length) return res.status(503).json({ error: 'WHATSAPP_ACCOUNT_IDS is not configured on the server.' });
   const out = {};
   for (const id of ids) {
     try {
