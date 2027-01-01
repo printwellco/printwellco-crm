@@ -37,15 +37,26 @@ const header = rows[0].map(h => h.trim().toLowerCase());
 const idx = name => header.indexOf(name);
 const pick = (r, names) => { for (const n of names) { const i = idx(n); if (i >= 0 && r[i]) return r[i].trim(); } return ''; };
 
-// Priority agent: first Agent by id, else Admin.
+// Round-robin across Agents (same rotation as live Meta import), starting
+// after the agent on the most recent auto-assigned lead. The old version
+// dumped every CSV lead on the first agent.
 const ur = await fetch(base + '/rest/v1/crm_users?select=name,role&order=id.asc', { headers: H });
 const users = ur.ok ? await ur.json() : [];
-const agent = (users.find(u => u.role === 'Agent') || users.find(u => u.role === 'Admin') || {}).name || '';
+const agents = users.filter(u => u.role === 'Agent').map(u => u.name);
+const fallbackAgent = (users.find(u => u.role === 'Admin') || {}).name || '';
+let agentIdx = 0;
+if (agents.length > 1) {
+  const lr = await fetch(base + '/rest/v1/crm_leads?select=agent&created_by=eq.meta&order=id.desc&limit=1', { headers: H });
+  const last = lr.ok ? await lr.json() : [];
+  const i = last.length ? agents.indexOf(last[0].agent) : -1;
+  if (i >= 0) agentIdx = (i + 1) % agents.length;
+}
+const nextAgent = () => agents.length ? agents[agentIdx++ % agents.length] : fallbackAgent;
 
 let inserted = 0, duplicates = 0, failed = 0;
 for (const r of rows.slice(1)) {
   const leadId = pick(r, ['id', 'lead_id', 'leadgen_id']).replace(/^l:/, '');
-  const known = ['id', 'lead_id', 'leadgen_id', 'created_time', 'full_name', 'name', 'phone_number', 'whatsapp_number', 'email', 'platform', 'campaign_name', 'form_name', 'ad_name'];
+  const known = ['id', 'lead_id', 'leadgen_id', 'created_time', 'full_name', 'name', 'phone_number', 'whatsapp_number', 'email', 'platform', 'campaign_name', 'form_name', 'form_id', 'ad_name'];
   const extras = header.map((h, i) => [h, (r[i] || '').trim()])
     .filter(([h, v]) => v && !known.includes(h))
     .map(([h, v]) => h.replace(/_/g, ' ') + ': ' + v);
@@ -57,10 +68,13 @@ for (const r of rows.slice(1)) {
     email: pick(r, ['email']),
     platform: pick(r, ['platform']),
     campaign: pick(r, ['campaign_name']),
-    form: pick(r, ['form_name']),
+    // Store the form ID (live Graph import does the same) so form counts
+    // match; the hoodie export carries only the form name.
+    form: pick(r, ['form_id']) ||
+      (pick(r, ['form_name']).includes('Staff Hoodies') ? '4274969532802667' : pick(r, ['form_name'])),
     requirement: extras.join(' | '),
     notes: 'Meta Instant Form lead ' + leadId + ' (CSV import)',
-    source: 'Meta', created_by: 'meta', status: 'New', agent,
+    source: 'Meta', created_by: 'meta', status: 'New', agent: nextAgent(),
     lead_date: (pick(r, ['created_time']) || new Date().toISOString()).slice(0, 10),
     source_lead_id: leadId || null,
   };
@@ -69,7 +83,15 @@ for (const r of rows.slice(1)) {
   });
   if (!res.ok) { failed++; console.error('Lead ' + leadId + ' failed: HTTP ' + res.status); continue; }
   const body = await res.json().catch(() => []);
-  if (Array.isArray(body) && body.length) inserted++; else duplicates++;
+  if (Array.isArray(body) && body.length) {
+    inserted++;
+    // First-response follow-up, same as live import (15 minutes).
+    await fetch(base + '/rest/v1/crm_followups', { method: 'POST', headers: H, body: JSON.stringify({
+      name: row.name + ' (' + row.phone + ')', phone: row.phone, agent: row.agent,
+      time: new Date(Date.now() + 15 * 60 * 1000).toISOString(), done: false,
+      note: 'New Meta lead: ' + (row.requirement || row.campaign || 'Instant Form enquiry'),
+    }) });
+  } else duplicates++;
 }
-console.log(JSON.stringify({ rows: rows.length - 1, inserted, duplicates, failed, agent }));
+console.log(JSON.stringify({ rows: rows.length - 1, inserted, duplicates, failed, agents }));
 if (failed) process.exit(1);

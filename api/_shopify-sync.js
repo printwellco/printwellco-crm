@@ -41,6 +41,16 @@ function authorized(req) {
     secretMatches(req.headers && req.headers['x-cron-secret'], expected);
 }
 
+// Canonical Shopify order number. The old hourly caller stored rows as
+// '#SE1029-0', '#SE1028-1', ... (order name + batch index). Exact-match
+// dedupe against plain '#SE1029' would then INSERT a duplicate of every
+// order. Strip a trailing -<index> from a Shopify-style order name so the
+// caller, the stored row and Shopify itself all agree on one order_no.
+export function canonicalOrderNo(v) {
+  const str = String(v || '').trim();
+  const m = str.match(/^(#[A-Za-z]+\d+)-\d+$/);
+  return m ? m[1] : str;
+}
 function nameFrom(v) {
   if (!v) return '';
   if (typeof v === 'string') return v.trim();
@@ -97,18 +107,18 @@ function cleanOrder(raw) {
     }
   }
   if (!out.order_no || !String(out.order_no).trim()) return null;
-  out.order_no = String(out.order_no).trim().slice(0, 64);
+  out.order_no = canonicalOrderNo(out.order_no).slice(0, 64);
   return out;
 }
 
 // PostgREST caps a response at ~1000 rows; page through so the dedupe set
 // never silently truncates to the oldest orders as the table grows.
-async function allOrderNos() {
+async function allOrders() {
   const out = [];
   for (let offset = 0; ; offset += 1000) {
-    const r = await sb('crm_orders?select=order_no&order=id.asc&limit=1000&offset=' + offset);
+    const r = await sb('crm_orders?select=order_no,customer&order=id.asc&limit=1000&offset=' + offset);
     if (!r.ok || !Array.isArray(r.body)) return null;
-    out.push(...r.body.map(o => String(o.order_no)));
+    out.push(...r.body);
     if (r.body.length < 1000) return out;
   }
 }
@@ -120,11 +130,18 @@ export default async function handler(req, res) {
 
   try {
     if (req.method === 'GET') {
-      const nos = await allOrderNos();
-      if (!nos) return res.status(502).json({ error: 'database query failed' });
+      const rows = await allOrders();
+      if (!rows) return res.status(502).json({ error: 'database query failed' });
+      // Additive summary (no customer data): lets the sync caller verify
+      // Shopify-vs-CRM counts and that customer names actually landed.
+      const blank = rows.filter(o => !String(o.customer || '').trim()).length;
+      const suffixed = rows.filter(o => String(o.order_no) !== canonicalOrderNo(o.order_no)).length;
       return res.status(200).json({
-        orders: nos.map(order_no => ({ order_no })),
-        count: nos.length,
+        orders: rows.map(o => ({ order_no: String(o.order_no) })),
+        count: rows.length,
+        with_customer: rows.length - blank,
+        blank_customer: blank,
+        suffixed_order_no: suffixed,
       });
     }
 
@@ -140,18 +157,30 @@ export default async function handler(req, res) {
         if (!o) return res.status(400).json({ error: 'Invalid order in request.' });
         cleaned.push(o);
       }
-      const nos = await allOrderNos();
-      if (!nos) return res.status(502).json({ error: 'database query failed' });
-      const existing = new Set(nos);
+      const rows = await allOrders();
+      if (!rows) return res.status(502).json({ error: 'database query failed' });
+      // Match by canonical number, but PATCH the row as stored (it may
+      // still carry the old -index suffix); the patch renames it to the
+      // canonical number so the CRM shows '#SE1029', never '#SE1029-0'.
+      // If both plain and suffixed rows somehow exist, prefer the plain
+      // one and leave the suffixed duplicate untouched (no delete here).
+      const existing = new Map();
+      for (const row of rows) {
+        const stored = String(row.order_no);
+        const canon = canonicalOrderNo(stored);
+        if (!existing.has(canon) || stored === canon) existing.set(canon, stored);
+      }
       const seen = new Set();
       let inserted = 0, updated = 0, skipped = 0;
       for (const o of cleaned) {
         if (seen.has(o.order_no)) { skipped++; continue; } // in-batch duplicate
         seen.add(o.order_no);
         if (existing.has(o.order_no)) {
-          const patch = { ...o }; delete patch.order_no;
+          const stored = existing.get(o.order_no);
+          const patch = { ...o };
+          if (stored === o.order_no) delete patch.order_no; // else rename suffix -> canonical
           if (!Object.keys(patch).length) { skipped++; continue; }
-          const r = await sb('crm_orders?order_no=eq.' + encodeURIComponent(o.order_no),
+          const r = await sb('crm_orders?order_no=eq.' + encodeURIComponent(stored),
             { method: 'PATCH', body: JSON.stringify(patch) });
           if (!r.ok) return res.status(502).json({ error: 'database update failed', inserted, updated, skipped });
           updated++;
@@ -161,13 +190,13 @@ export default async function handler(req, res) {
         } else {
           const r = await sb('crm_orders', { method: 'POST', body: JSON.stringify(o) });
           if (!r.ok) return res.status(502).json({ error: 'database insert failed', inserted, updated, skipped });
-          inserted++; existing.add(o.order_no);
+          inserted++; existing.set(o.order_no, o.order_no);
           await audit(req, { email: 'shopify-sync', role: 'System' }, 'create', 'crm_orders',
             Array.isArray(r.body) && r.body[0] && r.body[0].id,
             { fields: Object.keys(o), source: 'shopify-sync' });
         }
       }
-      return res.status(200).json({ inserted, updated, skipped, total: existing.size });
+      return res.status(200).json({ inserted, updated, skipped, total: rows.length + inserted });
     }
 
     return res.status(405).json({ error: 'Method not allowed.' });

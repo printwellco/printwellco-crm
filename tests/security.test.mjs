@@ -1690,135 +1690,70 @@ assert.equal(r.body.requests.find(x => x.id === 'noexpiry-req-1').status, 'expir
   'approval without expiry fails closed as expired');
 console.log('PASS 34 reports/excel approval flow, fallback, xlsx, ranges, audit');
 
-// 35) CSV fallback import: machine auth (CRON_SECRET) works ONLY for
-// csv_leads, never Graph/diagnose; rows allowlisted+validated before any
-// write; import reuses dedupe/round-robin/15-min follow-up; phones masked.
-{
-  const csvSecret = 'test-cron-secret-0123456789';
-  process.env.CRON_SECRET = csvSecret;
-  delete process.env.PAGE_ACCESS_TOKEN; // CSV mode must not need Graph token
-  const csvRow = (id, extra = {}) => ({
-    id, created_time: '2026-12-31T10:00:00+05:30', full_name: 'Csv Cust ' + id,
-    phone_number: '9000000011', platform: 'IG', campaign_name: 'Hoodies',
-    form_name: 'Hoodie Form', business_type: 'Bakery', staff: '2-5 staff',
-    need: 'Staff hoodies', area: 'Tilak Nagar', ...extra,
-  });
-  const insertedRows = []; const followups = []; const seenIds = new Set();
-  let lastAgent = null;
-  route = (c) => {
-    if (c.url.includes('crm_users')) return { ok: true, status: 200, body: [
-      { name: 'Jasmeet', role: 'Agent' }, { name: 'OtherAgent', role: 'Agent' }] };
-    if (c.url.includes('crm_leads') && c.method === 'GET') return { ok: true, status: 200,
-      body: lastAgent ? [{ agent: lastAgent, source: 'Meta', created_by: 'meta' }] : [] };
-    if (c.url.includes('crm_leads') && c.method === 'POST') {
-      if (seenIds.has(c.body.source_lead_id)) return { ok: true, status: 201, body: [] };
-      seenIds.add(c.body.source_lead_id); insertedRows.push(c.body);
-      lastAgent = c.body.agent;
-      return { ok: true, status: 201, body: [{ id: 900 + insertedRows.length }] };
-    }
-    if (c.url.includes('crm_followups')) { followups.push(c.body);
-      return { ok: true, status: 201, body: [] }; }
-    return { ok: true, status: 201, body: [] };
-  };
-  const csvCall = async (headers, body, method = 'POST') => {
-    const rr = mockRes();
-    await backfillHandler({ method, headers, body }, rr);
-    return rr;
-  };
-  calls = [];
-  r = await csvCall({}, { csv_leads: [csvRow('700000000000001')] });
-  assert.equal(r.statusCode, 401, 'csv import unauthenticated -> 401');
-  r = await csvCall({ authorization: 'Bearer wrong-secret-value-123' },
-    { csv_leads: [csvRow('700000000000001')] });
-  assert.equal(r.statusCode, 401, 'csv import wrong secret -> 401');
-  r = await csvCall({ authorization: 'Bearer ' + csvSecret },
-    { form_id: '4274969532802667' });
-  assert.equal(r.statusCode, 401, 'machine secret cannot run Graph backfill');
-  r = await csvCall({ authorization: 'Bearer ' + csvSecret },
-    { diagnose: true, form_id: '4274969532802667' });
-  assert.equal(r.statusCode, 401, 'machine secret cannot run diagnose');
-  r = await csvCall({ authorization: 'Bearer ' + csvSecret },
-    { csv_leads: [csvRow('700000000000001')], form_id: '4274969532802667' });
-  assert.equal(r.statusCode, 400, 'csv_leads mixed with form_id rejected');
-  r = await csvCall({ cookie: agentCookie }, { csv_leads: [csvRow('700000000000001')] });
-  assert.equal(r.statusCode, 403, 'agent session cannot csv-import');
-  r = await csvCall({ authorization: 'Bearer ' + csvSecret },
-    { csv_leads: [csvRow('700000000000001')] }, 'GET');
-  assert.equal(r.statusCode, 405, 'csv import is POST only');
-  assert.equal(insertedRows.length, 0, 'no writes from rejected csv calls');
-  assert.ok(!calls.some(c => c.url.includes('graph.facebook.com')),
-    'csv mode never calls Graph');
-  // Validation: whole batch rejected, nothing written
-  for (const [label, rows] of [
-    ['over 100 rows', Array.from({ length: 101 }, (_, i) => csvRow(String(700000000000100 + i)))],
-    ['empty array', []],
-    ['non-numeric id', [csvRow('abc')]],
-    ['short id', [csvRow('123')]],
-    ['missing name', [csvRow('700000000000002', { full_name: '  ' })]],
-    ['bad phone', [csvRow('700000000000002', { phone_number: '12345' })]],
-    ['overlong field', [csvRow('700000000000002', { area: 'x'.repeat(121) })]],
-    ['object field', [csvRow('700000000000002', { need: { evil: 1 } })]],
-    ['bad created_time', [csvRow('700000000000002', { created_time: 'not-a-date' })]],
-    ['one bad row in batch', [csvRow('700000000000003'), csvRow('bad')]],
-  ]) {
-    r = await csvCall({ authorization: 'Bearer ' + csvSecret }, { csv_leads: rows });
-    assert.equal(r.statusCode, 400, 'csv validation: ' + label);
+// 35) Sync repair: canonical order_no (old -index suffix), name summary,
+//     Meta auto/status machine caller (CRON_SECRET, hoodie form only)
+process.env.CRON_SECRET = 'test-cron-secret-0123456789';
+const cronAuth = { authorization: 'Bearer test-cron-secret-0123456789' };
+let syncRows = [{ order_no: '#SE1029-0', customer: '' }, { order_no: '#SE1030', customer: 'Sahil Ahmed' }];
+route = (call) => {
+  if (call.url.includes('crm_orders') && call.method === 'GET') return { ok: true, status: 200, body: syncRows };
+  if (call.url.includes('crm_orders') && call.method === 'PATCH') {
+    const stored = decodeURIComponent(call.url.split('order_no=eq.')[1]);
+    const row = syncRows.find(o => o.order_no === stored);
+    if (row) Object.assign(row, call.body);
+    return { ok: true, status: 200, body: row ? [row] : [] };
   }
-  assert.equal(insertedRows.length, 0, 'invalid batches write nothing');
-  // Machine import: 2 rows, Jasmeet first then round-robin, requirement
-  // carries business/staff/need/area, phone normalized, arbitrary fields and
-  // status/agent overrides dropped, masked response, audit without PII.
-  calls = [];
-  r = await csvCall({ authorization: 'Bearer ' + csvSecret }, { csv_leads: [
-    csvRow('700000000000001', { status: 'Delivered', agent: 'Hacker', evil_field: 'x' }),
-    csvRow('700000000000002', { phone_number: '+91 90000 00012' }),
-  ] });
-  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
-  assert.deepEqual([r.body.found, r.body.inserted, r.body.duplicates, r.body.failed],
-    [2, 2, 0, 0]);
-  assert.equal(r.body.detail[0].agent, 'Jasmeet', 'first csv lead to Jasmeet');
-  assert.equal(r.body.detail[1].agent, 'OtherAgent', 'second csv lead round-robin');
-  assert.equal(r.body.detail[0].phone, '******0011', 'response phone masked');
-  assert.ok(!JSON.stringify(r.body).includes('9000000011'), 'no full phone in response');
-  const row0 = insertedRows[0];
-  assert.equal(row0.phone, '+919000000011', '10-digit phone normalized to +91');
-  assert.equal(row0.form, '4274969532802667');
-  assert.equal(row0.source, 'Meta'); assert.equal(row0.status, 'New',
-    'caller status override dropped');
-  assert.equal(row0.agent, 'Jasmeet', 'caller agent override dropped');
-  assert.ok(!('evil_field' in row0), 'arbitrary field never reaches DB');
-  for (const part of ['business type: Bakery', 'staff: 2-5 staff',
-      'need: Staff hoodies', 'area: Tilak Nagar'])
-    assert.ok(row0.requirement.includes(part), 'requirement has ' + part);
-  assert.equal(followups.length, 2, '15-min follow-up per inserted csv lead');
-  const dueInMin = (Date.parse(followups[0].time) - Date.now()) / 60000;
-  assert.ok(dueInMin > 13 && dueInMin < 16, 'follow-up due in ~15 minutes');
-  const csvAudit = auditCalls().map(c => c.body).find(a => a.action === 'meta_csv_import');
-  assert.ok(csvAudit && csvAudit.actor_role === 'System' &&
-    csvAudit.detail.inserted === 2 && csvAudit.detail.auth === 'machine',
-    'machine csv import audit-logged');
-  assert.ok(!JSON.stringify(csvAudit).includes('9000000011'), 'audit has no phone');
-  // Re-run: all duplicates, nothing new
-  r = await csvCall({ 'x-cron-secret': csvSecret }, { csv_leads: [
-    csvRow('700000000000001'), csvRow('700000000000002')] });
-  assert.equal(r.statusCode, 200, 'x-cron-secret header accepted');
-  assert.deepEqual([r.body.inserted, r.body.duplicates], [0, 2], 're-run dedupes');
-  assert.equal(insertedRows.length, 2);
-  // Admin session also works; rotation continues back to Jasmeet
-  r = await csvCall({ cookie: adminCookie }, { csv_leads: [csvRow('700000000000004')] });
-  assert.equal(r.statusCode, 200); assert.equal(r.body.inserted, 1);
-  assert.equal(r.body.detail[0].agent, 'Jasmeet', 'rotation continues after OtherAgent');
-  // Fail closed: unset or short CRON_SECRET rejects machine auth
-  delete process.env.CRON_SECRET;
-  r = await csvCall({ authorization: 'Bearer ' + csvSecret },
-    { csv_leads: [csvRow('700000000000005')] });
-  assert.equal(r.statusCode, 401, 'csv machine auth fails closed without CRON_SECRET');
-  process.env.CRON_SECRET = 'short';
-  r = await csvCall({ authorization: 'Bearer short' },
-    { csv_leads: [csvRow('700000000000005')] });
-  assert.equal(r.statusCode, 401, 'csv machine auth fails closed with short secret');
-  delete process.env.CRON_SECRET;
-  console.log('PASS 35 CSV fallback import (machine auth csv-only, validation, dedupe, round-robin)');
-}
+  if (call.url.includes('crm_orders') && call.method === 'POST') {
+    syncRows.push({ ...call.body }); return { ok: true, status: 201, body: [{ id: 9, ...call.body }] };
+  }
+  if (call.url.includes('crm_leads') && call.method === 'GET') return { ok: true, status: 200, body: [
+    { source_lead_id: '111', form: '4274969532802667', source: 'Meta' },
+    { source_lead_id: '222', form: 'Print Well — Staff Hoodies — Higher Intent — Dec 2026', source: 'Meta' },
+    { source_lead_id: 'wa:+919999999999', form: '', source: 'WhatsApp' }] };
+  return { ok: true, status: 201, body: [] };
+};
+r = mockRes();
+await shopifySyncHandler({ method: 'GET', headers: cronAuth, query: {} }, r);
+assert.equal(r.body.count, 2); assert.equal(r.body.blank_customer, 1);
+assert.equal(r.body.with_customer, 1); assert.equal(r.body.suffixed_order_no, 1);
+// Plain Shopify number must UPDATE the suffixed row, never duplicate it,
+// and rename it to the canonical number with the customer name filled.
+r = mockRes();
+await shopifySyncHandler({ method: 'POST', headers: cronAuth, query: {},
+  body: { orders: [{ order_no: '#SE1029', customer: 'Smruti Sikha', total: 949 }] } }, r);
+assert.equal(r.body.inserted, 0, 'suffixed row matched, no duplicate insert');
+assert.equal(r.body.updated, 1);
+assert.equal(syncRows.length, 2, 'order count unchanged');
+assert.equal(syncRows[0].order_no, '#SE1029', 'suffix renamed to canonical');
+assert.equal(syncRows[0].customer, 'Smruti Sikha', 'blank customer name repaired');
+// Suffixed input from a buggy caller is canonicalised on insert too.
+r = mockRes();
+await shopifySyncHandler({ method: 'POST', headers: cronAuth, query: {},
+  body: { orders: [{ order_no: '#SE1031-0', customer: 'New Buyer', total: 100 }] } }, r);
+assert.equal(r.body.inserted, 1);
+assert.ok(syncRows.some(o => o.order_no === '#SE1031'), 'insert stored canonical');
+// Meta status: cron secret works, counts form-id + CSV form-name rows.
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: cronAuth, query: {},
+  body: { status: true, form_id: '4274969532802667' } }, r);
+assert.equal(r.statusCode, 200, 'cron status ok');
+assert.equal(r.body.crm_form_leads, 2, 'form-id and CSV form-name rows both counted');
+assert.deepEqual(r.body.crm_form_lead_ids, ['111', '222']);
+assert.equal(r.body.crm_meta_leads, 2);
+// Cron secret must NOT unlock manual import / diagnose / other forms.
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: cronAuth, query: {},
+  body: { form_id: '4274969532802667' } }, r);
+assert.equal(r.statusCode, 401, 'cron cannot manual-import');
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: cronAuth, query: {},
+  body: { auto: true, form_id: '9999999999999999' } }, r);
+assert.equal(r.statusCode, 401, 'cron auto limited to hoodie form');
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { authorization: 'Bearer wrong-secret-0123456789' }, query: {},
+  body: { status: true, form_id: '4274969532802667' } }, r);
+assert.equal(r.statusCode, 401, 'wrong cron secret rejected');
+delete process.env.CRON_SECRET;
+console.log('PASS 35 sync repair: canonical order_no, name summary, Meta cron auto/status scope');
 
 console.log('ALL ACCEPTANCE TESTS PASSED (35 groups)');

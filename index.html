@@ -2091,6 +2091,9 @@ async function autoSync30(){
     var j=await r.json().catch(function(){return{};});
     if(j&&j.inserted>0&&typeof alertSound==='function')alertSound();
     window._lastAutoSync={at:new Date().toISOString(),ok:!!(j&&j.ok!==false),inserted:(j&&j.inserted)||0,error:(j&&j.error)||null};
+    var so=document.getElementById('syncOut');
+    if(so&&j&&j.ok===false)so.textContent='Auto-sync: Meta lead fetch is blocked'+(j.graph_error&&j.graph_error.code?' (Graph error '+j.graph_error.code+')':'')+'. '+(j.hint||'Check Leads Access for the Page, then Import Meta Form Leads.');
+    else if(so&&j&&j.inserted>0)so.textContent='Auto-sync: '+j.inserted+' new Meta lead(s) imported.';
   }catch(e){window._lastAutoSync={at:new Date().toISOString(),ok:false,error:String(e)};}
   _autoSyncBusy=false;
   if(typeof refreshAll==='function')refreshAll(true);

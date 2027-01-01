@@ -10,177 +10,81 @@
 // returned sanitized (code/subcode/type/message + hint, never token/PII).
 // Dedupe on source_lead_id makes re-running safe. Phone numbers are masked
 // in the response; full details live only in the CRM behind login.
-//
-// CSV fallback (Graph blocked: Page not in the token portfolio / no Leads
-// Access grant, and no password may be re-asked): POST {csv_leads:[{id,
-// created_time, full_name, phone_number, platform, campaign_name, form_name,
-// business_type, staff, need, area}]} imports rows exported from Leads
-// Center for the hoodie form. Auth is an Admin session OR machine auth
-// (Bearer CRON_SECRET / x-cron-secret, same fail-closed timing-safe pattern
-// as api/_shopify-sync.js). Machine auth works ONLY for csv_leads mode —
-// Graph fetch/diagnose/auto-sync still need a signed-in session, and a
-// csv_leads request mixed with form_id/leadgen_ids/diagnose/auto is rejected
-// so the machine secret can never reach Graph. Rows are field-allowlisted
-// and validated before any write, then imported through the same
-// importMetaLead path as Graph leads (source_lead_id dedupe, round-robin
-// agent assignment, 15-minute follow-up), so re-running inserts nothing.
 import crypto from 'node:crypto';
-import { readSession, rateLimited, tooMany, audit } from './_lib.js';
-import {
-  resolvePageAccessToken, fetchGraphLeadDetailed, fetchFormLeads,
-  diagnoseMetaLeadAccess, importMetaLead, normalizePhone,
-} from './_lead.js';
+import { readSession, rateLimited, tooMany, audit, sb } from './_lib.js';
 
-const HOODIE_FORM_ID = '4274969532802667';
-const CSV_MAX_ROWS = 100;
-// Allowlisted CSV columns with length caps; anything else in a row is
-// dropped and never reaches the database.
-const CSV_CAPS = {
-  created_time: 40, full_name: 120, phone_number: 20, platform: 30,
-  campaign_name: 200, form_name: 200, business_type: 120, staff: 60,
-  need: 200, area: 120,
-};
-
-function secretMatches(given, expected) {
-  if (!given || !expected) return false;
-  const a = crypto.createHash('sha256').update(String(given)).digest();
-  const b = crypto.createHash('sha256').update(String(expected)).digest();
-  return crypto.timingSafeEqual(a, b);
-}
-
-function machineAuthorized(req) {
+// Machine caller (external scheduler): the 30s in-CRM auto-sync only runs
+// while a signed-in CRM tab is open and visible, so leads stalled whenever
+// nobody had the CRM open. The scheduler may POST {auto:true, form_id} or
+// {status:true, form_id} with the CRON_SECRET (same secret as
+// /api/shopify-sync) for the allowlisted hoodie form ONLY. Manual import,
+// diagnose and arbitrary forms stay Admin-session-only. Fail closed when
+// the secret is unset/short.
+function cronAuthorized(req) {
   const expected = process.env.CRON_SECRET || '';
-  if (expected.length < 16) return false; // fail closed: unset/short secret
+  if (expected.length < 16) return false;
   const bearer = String((req.headers && req.headers.authorization) || '');
   const token = bearer.startsWith('Bearer ') ? bearer.slice(7) : '';
-  return secretMatches(token, expected) ||
-    secretMatches(req.headers && req.headers['x-cron-secret'], expected);
+  const given = token || String((req.headers && req.headers['x-cron-secret']) || '');
+  if (!given) return false;
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
 }
-
-// One CSV row -> Graph-like lead for importMetaLead, or null when invalid.
-// business_type/staff/need/area ride in field_data so importMetaLead folds
-// them into the lead requirement exactly like a Graph form answer.
-function cleanCsvLead(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const id = String(raw.id == null ? '' : raw.id).trim();
-  if (!/^\d{5,25}$/.test(id)) return null;
-  const out = {};
-  for (const [field, cap] of Object.entries(CSV_CAPS)) {
-    const v = raw[field];
-    if (v === null || v === undefined) { out[field] = ''; continue; }
-    if (typeof v !== 'string' && typeof v !== 'number') return null;
-    const s = String(v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-    if (s.length > cap) return null;
-    out[field] = s;
-  }
-  if (!out.full_name) return null;
-  // Phone must normalize to a full +91 number (10 digits, or 12 with 91);
-  // anything else is rejected rather than stored half-formed.
-  const digits = out.phone_number.replace(/\D/g, '');
-  const phone = (digits.length === 10 || (digits.length === 12 && digits.startsWith('91')))
-    ? normalizePhone(out.phone_number) : '';
-  if (!/^\+91\d{10}$/.test(phone)) return null;
-  let createdTime = out.created_time;
-  if (createdTime) {
-    const t = Date.parse(createdTime);
-    if (!Number.isFinite(t) || t < Date.parse('2020-01-01') ||
-        t > Date.now() + 24 * 60 * 60 * 1000) return null;
-    createdTime = new Date(t).toISOString();
-  }
-  const field = (name, value) => ({ name, values: [value] });
-  return {
-    id,
-    created_time: createdTime || new Date().toISOString(),
-    platform: out.platform,
-    campaign_name: out.campaign_name,
-    form_id: HOODIE_FORM_ID,
-    field_data: [
-      field('full_name', out.full_name),
-      field('phone_number', phone),
-      field('business_type', out.business_type),
-      field('staff', out.staff),
-      field('need', out.need),
-      field('area', out.area),
-    ],
-  };
-}
-
-async function handleCsvImport(req, res, session, body) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed.' });
-  }
-  // Rate-limit before auth so secret guessing is throttled too.
-  if (rateLimited(req, 'meta-csv-import', 30, 60 * 60 * 1000)) return tooMany(res);
-  const admin = !!session && session.role === 'Admin' && !session.preview;
-  const machine = !admin && machineAuthorized(req);
-  if (!admin && !machine) {
-    return session
-      ? res.status(403).json({ error: 'Admin access required.' })
-      : res.status(401).json({ error: 'Not signed in.' });
-  }
-  const query = req.query || {};
-  if (body.diagnose === true || query.diagnose === '1' || query.diagnose === 'true' ||
-      body.auto === true || body.form_id || body.leadgen_ids) {
-    return res.status(400).json({ error: 'csv_leads cannot be combined with Graph import or diagnose.' });
-  }
-  const rows = body.csv_leads;
-  if (!Array.isArray(rows) || !rows.length || rows.length > CSV_MAX_ROWS) {
-    return res.status(400).json({ error: 'csv_leads must be an array of 1 to ' + CSV_MAX_ROWS + ' leads.' });
-  }
-  // Validate every row before any write: one bad row rejects the batch.
-  const leads = [];
-  for (let i = 0; i < rows.length; i++) {
-    const lead = cleanCsvLead(rows[i]);
-    if (!lead) return res.status(400).json({ error: 'Invalid csv_leads row at index ' + i + '.' });
-    leads.push(lead);
-  }
-  let inserted = 0, duplicates = 0, failed = 0;
-  const detail = [];
-  for (const lead of leads) {
-    let r;
-    try { r = await importMetaLead(lead); }
-    catch { r = { ok: false, phone: '******' }; } // DB throw: count, keep going, dedupe-safe re-run
-    if (!r.ok) failed++;
-    else if (r.inserted) inserted++;
-    else duplicates++;
-    detail.push({
-      leadgen_id: String(lead.id), inserted: !!r.inserted,
-      duplicate: !!r.duplicate, phone: r.phone,
-      ...(r.inserted && r.agent ? { agent: r.agent } : {}),
-    });
-  }
-  await audit(req, admin ? session : { email: 'csv-import', role: 'System' },
-    'meta_csv_import', 'crm_leads', HOODIE_FORM_ID, {
-      found: leads.length, inserted, duplicates, failed,
-      source: 'csv', auth: admin ? 'admin' : 'machine',
-    });
-  return res.status(200).json({
-    ok: true, csv: true, found: leads.length, inserted, duplicates, failed, detail,
-  });
-}
+import {
+  resolvePageAccessToken, fetchGraphLeadDetailed, fetchFormLeads,
+  diagnoseMetaLeadAccess, importMetaLead,
+} from './_lead.js';
 
 export default async function handler(req, res) {
   const body = req.body || {};
-  const session = readSession(req);
-  if (Object.prototype.hasOwnProperty.call(body, 'csv_leads')) {
-    return handleCsvImport(req, res, session, body);
-  }
-  if (!session) return res.status(401).json({ error: 'Not signed in.' });
+  let session = readSession(req);
   // Auto-sync (Tarun 2 Jan: Meta leads every 30s): signed-in CRM polls this
   // for the hoodie lead form only; server throttles Graph pulls to 25s and
   // dedupe makes repeats safe. Manual import/diagnose stay Admin-only.
-  const auto = body.auto === true && String(body.form_id || '') === HOODIE_FORM_ID &&
+  const AUTO_FORM_ID = '4274969532802667';
+  const auto = body.auto === true && String(body.form_id || '') === AUTO_FORM_ID &&
     body.diagnose !== true && !(req.query && (req.query.diagnose === '1' || req.query.diagnose === 'true')) &&
     !(Array.isArray(body.leadgen_ids) && body.leadgen_ids.length);
-  if (auto && session.preview) return res.status(403).json({ error: 'Not available in preview.' });
-  if (!auto && (session.role !== 'Admin' || session.preview)) return res.status(403).json({ error: 'Admin access required.' });
+  const status = body.status === true &&
+    (!body.form_id || String(body.form_id) === AUTO_FORM_ID) &&
+    body.diagnose !== true && !(Array.isArray(body.leadgen_ids) && body.leadgen_ids.length);
+  const cron = !session && (auto || status) && cronAuthorized(req);
+  if (cron) session = { uid: 'cron', email: 'meta-auto-cron', role: 'System' };
+  if (!session) return res.status(401).json({ error: 'Not signed in.' });
+  if ((auto || status) && session.preview) return res.status(403).json({ error: 'Not available in preview.' });
+  if (!auto && !status && (session.role !== 'Admin' || session.preview)) return res.status(403).json({ error: 'Admin access required.' });
+  if (status && !cron && session.role !== 'Admin') return res.status(403).json({ error: 'Admin access required.' });
   const query = req.query || {};
   const diagnose = body.diagnose === true || query.diagnose === '1' || query.diagnose === 'true';
   if (req.method !== 'POST' && !(diagnose && req.method === 'GET')) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
+  if (status) {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+    if (rateLimited(req, 'meta-status:' + session.uid, 30, 60 * 1000)) return tooMany(res);
+    // Count only (leadgen ids, no names/phones): verify Meta-vs-CRM.
+    // CSV-imported rows may carry the form NAME instead of the form id.
+    const rows = [];
+    for (let offset = 0; ; offset += 1000) {
+      const r = await sb('crm_leads?select=source_lead_id,form,source&order=id.asc&limit=1000&offset=' + offset);
+      if (!r.ok || !Array.isArray(r.body)) return res.status(502).json({ error: 'database query failed' });
+      rows.push(...r.body);
+      if (r.body.length < 1000) break;
+    }
+    const formRows = rows.filter(x => String(x.form || '') === AUTO_FORM_ID ||
+      String(x.form || '').includes('Staff Hoodies'));
+    return res.status(200).json({
+      ok: true, status: true, form_id: AUTO_FORM_ID,
+      crm_form_leads: formRows.length,
+      crm_form_lead_ids: formRows.map(x => String(x.source_lead_id || '')).filter(Boolean),
+      crm_meta_leads: rows.filter(x => x.source === 'Meta').length,
+      crm_leads_total: rows.length,
+      graph_configured: !!process.env.PAGE_ACCESS_TOKEN,
+    });
+  }
   if (auto) {
-    if (rateLimited(req, 'meta-auto:' + session.uid, 4, 60 * 1000)) return tooMany(res);
+    if (rateLimited(req, 'meta-auto:' + session.uid, cron ? 6 : 4, 60 * 1000)) return tooMany(res);
     if (globalThis.__metaAutoLast && Date.now() - globalThis.__metaAutoLast < 25000) {
       return res.status(200).json({ ok: true, auto: true, throttled: true, inserted: 0 });
     }
