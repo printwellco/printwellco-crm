@@ -525,6 +525,17 @@ export default async function handler(req, res) {
           const k = identityKey(c.phone);
           if (k && !tainted.has(k)) allowed.add(k);
         }
+        // Chat row missing (webhook recording hiccup) must not hide a
+        // thread whose messages are assigned to this agent; the inbox
+        // synthesises the row. Tainted identities stay excluded.
+        try {
+          const ownMsgs = await fetchPaged('crm_messages?select=phone&agent=eq.' +
+            encodeURIComponent(session.name) + '&order=id.desc');
+          for (const m of ownMsgs) {
+            const k = identityKey(m.phone);
+            if (k && !tainted.has(k)) allowed.add(k);
+          }
+        } catch { /* chat-scope above still applies */ }
         const byId = new Map();
         for (let offset = 0; offset < 50000 && byId.size < 1000; offset += 1000) {
           const r = await sb('crm_messages?select=*&order=id.desc&limit=1000&offset=' + offset);

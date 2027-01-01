@@ -689,7 +689,7 @@ async function agRefreshData(){const now=Date.now();
  _agFetching=true;_agFetchAt=now;
  try{const res=await Promise.all(['crm_leads','crm_followups','crm_chats'].map(t=>
    fetch('/api/db?table='+t).then(r=>r.json()).catch(()=>null)));
-  if(Array.isArray(res[0]))AG_LEADS=res[0];
+  if(Array.isArray(res[0]))AG_LEADS=typeof adDedupeLeads==='function'?adDedupeLeads(res[0]):res[0];
   if(Array.isArray(res[1]))AG_FUS=res[1];
   if(Array.isArray(res[2])){AG_CHATDAY={};res[2].forEach(r=>{
    const d=typeof adDayOf==='function'?adDayOf(r.updated_at||r.created_at):'';
@@ -1177,7 +1177,7 @@ function myRights(){try{var us=JSON.parse(localStorage.getItem('pwc_users')||'[]
  return me?parseRights(me.rights):{};}catch(e){return{};}}
 function can(r){var R=myRights();return R.all||R[r];}
 async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_leads')).json();
- if(Array.isArray(rows)){ALL_LEADS=rows.sort(function(a,b){return String(b.lead_date||'').localeCompare(String(a.lead_date||''));});META_LEADS=rows.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
+ if(Array.isArray(rows)){rows=typeof adDedupeLeads==='function'?adDedupeLeads(rows):rows;ALL_LEADS=rows.sort(function(a,b){return String(b.lead_date||'').localeCompare(String(a.lead_date||''));});META_LEADS=rows.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
  renderLeads();renderNewLeads();if(typeof renderMeta==='function'&&document.getElementById('metaGraphs'))renderMeta();}}catch(e){}}
 function renderNewLeads(){var fr=(document.getElementById('nlFrom')||{}).value||'',to=(document.getElementById('nlTo')||{}).value||'';var rows=ALL_LEADS.filter(function(l){var d=String(l.lead_date||'').slice(0,10);return l.source!=='Meta'&&(!fr||d>=fr)&&(!to||d<=to);});
  var el=document.getElementById('nlRows');if(!el)return;
@@ -1254,7 +1254,12 @@ document.addEventListener('DOMContentLoaded',function(){loadChatsDB();});
 </script>
 <script>
 function metaSub2(which){
- if(localStorage.getItem('pwc_role')==='Agent'){['subLeads','subCampaigns','subAll'].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display='none';});which='new';}
+ /* Agents see their OWN leads in every lead panel (api/db.js scopes
+    crm_leads to agent = session name): Leads / New / All / Old /
+    Follow-ups all work. Only Campaigns is admin-only. Forcing agents
+    to 'new' hid every Meta lead, because renderNewLeads excludes
+    source='Meta' — agent clicked own leads and saw none (2 Jan). */
+ if(localStorage.getItem('pwc_role')==='Agent'){var _cb=document.getElementById('subCampaigns');if(_cb)_cb.style.display='none';['subLeads','subAll'].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display='';});if(which==='campaigns')which='all';}
  ['metaLeadsPanel','metaCampaignsPanel','metaNewPanel','metaAllPanel'].forEach(function(id){var e=document.getElementById(id);if(e)e.style.display='none';});
  var map={leads:'metaLeadsPanel',campaigns:'metaCampaignsPanel',new:'metaNewPanel',all:'metaAllPanel'};
  var el=document.getElementById(map[which]);if(el)el.style.display='';
@@ -1325,7 +1330,7 @@ async function syncDashboard(){try{
  var orders=await (await fetch('/api/db?table=crm_orders')).json();
  var chatsDb=await (await fetch('/api/db?table=crm_chats')).json();
  var users=await (await fetch('/api/db?table=crm_users')).json();
- if(Array.isArray(leads)){ALL_LEADS=leads;META_LEADS=leads.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
+ if(Array.isArray(leads)){leads=typeof adDedupeLeads==='function'?adDedupeLeads(leads):leads;ALL_LEADS=leads;META_LEADS=leads.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
   document.getElementById('kpiLeads').textContent=leads.filter(function(l){return l.status==='New'||!l.status;}).length;
   var dLeads=document.getElementById('deltaLeads');if(dLeads)dLeads.textContent=leads.length+' total leads in CRM';
   var ae=document.activeElement;if(!ae||(ae.tagName!=='INPUT'&&ae.tagName!=='SELECT')){if(typeof renderLeads==='function')renderLeads();if(typeof renderAllLeads==='function')renderAllLeads();if(typeof renderNewLeads==='function')renderNewLeads();}}
@@ -1399,6 +1404,7 @@ async function deleteFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin')ret
 </script>
 <script>
 function renderDashboardExtras(leads,users){
+ leads=typeof adDedupeLeads==='function'?adDedupeLeads(leads):leads;
  var stages=['New','In Conversation','Preview Sent','Order Confirmed','Delivered'];
  var pipe=document.getElementById('pipeBox');
  if(pipe)pipe.innerHTML=stages.map(function(st){var n=leads.filter(function(l){return (l.status||'New')===st;}).length;
@@ -1677,7 +1683,7 @@ renderAllLeads=function(){
 
 /* ---------- dashboard extras: badges + stage colours + extra KPIs ---------- */
 var _rde2=renderDashboardExtras;
-renderDashboardExtras=function(leads,users){_rde2(leads,users);
+renderDashboardExtras=function(leads,users){leads=typeof adDedupeLeads==='function'?adDedupeLeads(leads):leads;_rde2(leads,users);
  var cols={'New':'#2563eb','In Conversation':'#f59e0b','Preview Sent':'#7c3aed','Order Confirmed':'#16a34a','Delivered':'#065f46'};
  document.querySelectorAll('#pipeBox .stage').forEach(function(s){
   var t=(s.querySelector('span')||{}).textContent||'';
@@ -2202,7 +2208,7 @@ async function anLoad(){
     var res=await Promise.all(['crm_leads','crm_orders','crm_followups','crm_campaigns'].map(function(t){
       return fetch('/api/db?table='+t).then(function(r){return r.json();}).catch(function(){return null;});
     }));
-    if(Array.isArray(res[0]))AN.leads=res[0];
+    if(Array.isArray(res[0]))AN.leads=typeof adDedupeLeads==='function'?adDedupeLeads(res[0]):res[0];
     AN.orders=Array.isArray(res[1])?res[1]:null;
     if(Array.isArray(res[2]))AN.followups=res[2];
     AN.campaigns=Array.isArray(res[3])?res[3]:null;
@@ -2271,7 +2277,7 @@ function paintMetaSub(which){
 }
 var _msFix=metaSub;
 metaSub=function(which){
-  if(localStorage.getItem('pwc_role')==='Agent'&&['leads','campaigns','all','old'].indexOf(which)>=0)which='new';
+  if(localStorage.getItem('pwc_role')==='Agent'&&which==='campaigns')which='all'; /* own Meta/All/Old leads stay visible; server scopes rows */
   _msFix(which); paintMetaSub(which);
 };
 /* real inbox: chats + messages from DB, grouped, channel-aware */
@@ -2341,6 +2347,20 @@ loadChatsDB=async function(){
         msgs:ms,unread:(r.status==='Needs Human'||(last&&last[0]==='c'))?1:0,
         time:last?last[2]:'',timeRaw:last?(last[5]||''):'' ,need:r.last_message||'',value:'-'});
     });
+    /* Message recorded but chat row missing (DB hiccup during webhook
+       recording): still show the customer — an inbound message must
+       never be invisible in the inbox. Server already scoped the
+       messages to this login, so synthesising the row is safe. */
+    Object.keys(byPhone).forEach(function(k){
+      if(_seenChat[k])return;_seenChat[k]=1;
+      var ms2=byPhone[k],last2=ms2.length?ms2[ms2.length-1]:null;
+      var ph2=last2&&last2[4]?last2[4]:(/^(fb|ig):/.test(k)?k:'+91'+k.slice(3));
+      var _ag2='';for(var _i2=ms2.length-1;_i2>=0;_i2--){if(ms2[_i2][1]){_ag2=ms2[_i2][1];break;}}
+      chats.push({id:null,name:/^(fb|ig):/.test(ph2)?(ph2.indexOf('fb:')===0?'Facebook customer':'Instagram customer'):ph2,
+        phone:ph2,agent:_ag2,status:last2&&last2[0]==='c'?'Needs Human':'Open',
+        msgs:ms2,unread:last2&&last2[0]==='c'?1:0,
+        time:last2?last2[2]:'',timeRaw:last2?(last2[5]||''):'',
+        need:last2?last2[3]:'',value:'-'});});
     var _sel=document.getElementById('chatAgentFilter');
     if(_sel){var _cur=_sel.value;var _names=[...new Set(chats.map(function(c){return c.agent;}).filter(Boolean))];
      _sel.innerHTML='<option value="">All agents</option>'+_names.map(function(n){return '<option'+(n===_cur?' selected':'')+'>'+esc(n)+'</option>';}).join('');
@@ -2445,6 +2465,19 @@ async function adminSubscribe(){
   out.textContent=r.ok?'Page subscribed to leadgen, messages and messaging_postbacks. New leads and chats will arrive automatically.'
     :(j.error||'Subscription failed. Check Page ID, token and app review.');
 }
+async function adminSubscribeWhatsApp(){
+  var out=document.getElementById('syncOut');out.textContent='Subscribing WhatsApp account to Kiara webhooks (messages + agent echoes)…';
+  var r=await fetch('/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok){out.textContent=(j.error||'WhatsApp subscription failed. Check WHATSAPP_ACCOUNT_IDS and the system-user token in Vercel.');return;}
+  var parts=Object.keys(j).map(function(id){var a=j[id]||{};
+    return 'Account …'+id.slice(-4)+': '+(a.ok?'subscribed':'failed')+
+      ', fields: '+((a.subscribed_fields||[]).join(', ')||'none')+
+      ((a.missing_fields||[]).length?(' — STILL MISSING: '+a.missing_fields.join(', ')):'')+
+      (a.error?(' ('+a.error+')'):'');});
+  out.textContent=parts.join(' | ')||'WhatsApp subscription checked.';
+  if(typeof whatsappIntegrateStatus==='function')whatsappIntegrateStatus();
+}
 document.addEventListener('DOMContentLoaded',function(){
   /* follow-up card belongs below the dashboard, not above the KPIs */
   var fu=document.getElementById('followups'),main=document.querySelector('main');
@@ -2456,7 +2489,8 @@ document.addEventListener('DOMContentLoaded',function(){
     d.innerHTML='<b>Lead and Order Sync (Admin)</b>'
       +'<p style="color:#6b7280;font-size:13px;margin:8px 0">Import Meta Instant Form leads, connect Page webhooks for new leads and Facebook/Instagram chats. Shopify orders sync hourly through the secured sync endpoint.</p>'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="adminBackfill()">Import Meta Form Leads</button>'
-      +'<button class="btn" onclick="adminSubscribe()">Connect Lead + Chat Webhooks</button></div>'
+      +'<button class="btn" onclick="adminSubscribe()">Connect Lead + Chat Webhooks</button>'
+      +'<button class="btn" onclick="adminSubscribeWhatsApp()">Connect WhatsApp Webhooks (Kiara)</button></div>'
       +'<div id="syncOut" style="color:#374151;font-size:13px;margin-top:10px"></div>';
     settings.appendChild(d);
   }
@@ -2889,7 +2923,10 @@ async function whatsappIntegrateStatus(){
    +', verify token '+(c.verify_token?'set':'missing')+', app secret '+(c.app_secret?'set':'missing')
    +(w.needs_human_chats!=null?'. Chats waiting for human: '+w.needs_human_chats:'')
    +(w.last_customer_message_at?'. Last customer message: '+w.last_customer_message_at:'')
-   +'. Official number untouched; no number is displayed.');
+   +(w.display_last4?'. WhatsApp number on server ends with '+w.display_last4:'')
+   +(w.subscription&&w.subscription.fields?'. Webhook fields subscribed: '+(w.subscription.fields.join(', ')||'none'):'')
+   +(Array.isArray(w.diagnosis)&&w.diagnosis.length?' Diagnosis: '+w.diagnosis.join(' '):'')
+   +'. Official number untouched; no full number is displayed.');
  }catch(e){whatsappStatusText('WhatsApp status could not be checked. Check connection and try again.');}
 }
 async function kiaraPreviewTest(){
@@ -2917,6 +2954,64 @@ async function kiaraPreviewTest(){
    every 30 seconds with no manual step. English-only, labelled colours. */
 /*agent-dash-pure-start*/
 function adStatus(l){return String((l&&l.status)||'New').trim()||'New';}
+/* Duplicate-lead guard (2 Jan: same lead repeating on the agent
+   dashboard). The same customer can land as several rows: Meta form
+   lead + CSV import of the same lead (different source_lead_id),
+   WhatsApp/manual/cart copies, or the same row merged twice by the
+   refresh chain. Collapse exact duplicates only — same id, same
+   source_lead_id, or same phone + lead date + name with the same (or
+   empty) requirement — keeping the most-progressed row. A genuine
+   repeat enquiry on another date, or with a different requirement,
+   stays visible. */
+function adLeadIdentity(l){var raw=String((l&&l.phone)||'').trim();
+ if(/^(fb|ig):/.test(raw))return raw;var d=raw.replace(/\D/g,'').slice(-10);
+ return d.length===10?'ph:'+d:'';}
+function adLeadScore(l){var s=adStatus(l).toLowerCase();
+ var rank={'new':0,'in conversation':1,'preview sent':2,'order confirmed':3,'order confirm':3,'delivered':4,'lost':1};
+ return (rank[s]||0)*1000000+(Number(l&&l.value)||0)+String((l&&l.notes)||'').length;}
+function adDedupeLeads(leads){var out=[],byKey={},softIdx={},mergedReq={};
+ /* Reviewer hardening: a soft key can hold several kept rows (same
+    customer/day, different requirements). An empty-requirement copy
+    collapses into the first, but its merged requirement set then
+    blocks a later different-requirement lead from being swallowed
+    by that empty copy. */
+ (Array.isArray(leads)?leads:[]).forEach(function(l){
+  if(!l||typeof l!=='object'){out.push(l);return;}
+  var sid=String(l.source_lead_id||'').trim();
+  var keys=[];if(l.id!=null)keys.push('id:'+l.id);if(sid)keys.push('sid:'+sid);
+  var ident=adLeadIdentity(l),day=String(l.lead_date||l.created_at||'').slice(0,10);
+  var nm=String(l.name||'').trim().toLowerCase();
+  var req=String(l.requirement||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  var softKey=(ident&&day&&nm)?('soft:'+ident+'|'+day+'|'+nm):'';
+  var found=-1;
+  for(var i=0;i<keys.length&&found<0;i++)if(byKey[keys[i]]!=null)found=byKey[keys[i]];
+  if(found<0&&softKey&&softIdx[softKey]){
+   for(var j=0;j<softIdx[softKey].length&&found<0;j++){var ci=softIdx[softKey][j];
+    var reqs=mergedReq[ci]||{};
+    if(!req||reqs[req]||!Object.keys(reqs).length)found=ci;}}
+  if(found>=0){if(adLeadScore(l)>adLeadScore(out[found]))out[found]=l;
+   if(req){mergedReq[found]=mergedReq[found]||{};mergedReq[found][req]=1;}
+   keys.forEach(function(k){byKey[k]=found;});
+   if(softKey){softIdx[softKey]=softIdx[softKey]||[];
+    if(softIdx[softKey].indexOf(found)<0)softIdx[softKey].push(found);}
+   return;}
+  var idx=out.length;out.push(l);mergedReq[idx]={};if(req)mergedReq[idx][req]=1;
+  keys.forEach(function(k){byKey[k]=idx;});
+  if(softKey){softIdx[softKey]=softIdx[softKey]||[];softIdx[softKey].push(idx);}});
+ return out;}
+/* One pending follow-up row per customer per agent on the dashboard
+   work list (import + manual + cart reminders for one lead repeated
+   the same customer). Earliest due wins; dupCount records the merge.
+   History views keep every follow-up — this is display-only here. */
+function adDedupeFollowups(fus){var out=[],byKey={};
+ (Array.isArray(fus)?fus:[]).slice()
+  .sort(function(a,b){return (adFuTime(a)||Infinity)-(adFuTime(b)||Infinity);})
+  .forEach(function(f){if(!f||typeof f!=='object')return;
+   var ident=adLeadIdentity(f)||('nm:'+adCustomer(f).toLowerCase());
+   var key=ident+'|'+String(f.agent||'').trim();
+   if(byKey[key]!=null){var kept=out[byKey[key]];kept.dupCount=(kept.dupCount||1)+1;return;}
+   var copy=Object.assign({},f);byKey[key]=out.length;out.push(copy);});
+ return out;}
 function adBucket(l){var s=adStatus(l).toLowerCase();
  if(s==='order confirmed'||s==='order confirm'||s==='delivered')return 'matured';
  if(s==='in conversation'||s==='preview sent')return 'inProgress';
@@ -2971,10 +3066,12 @@ function adCompute(leads,followups,users,role,me,now){
  leads=Array.isArray(leads)?leads:[];followups=Array.isArray(followups)?followups:[];
  users=Array.isArray(users)?users:[];now=now||Date.now();
  var isAdmin=role==='Admin';
- if(!isAdmin){ /* defence in depth; server already scoped the rows */
+ if(!isAdmin){ /* scope BEFORE dedupe: a duplicate held by another
+    agent must never swallow this agent's own copy */
   leads=leads.filter(function(l){return String(l.agent||'').trim()===me;});
   followups=followups.filter(function(f){return String(f.agent||'').trim()===me;});
   users=users.filter(function(u){return String(u.name||'').trim()===me;});}
+ leads=adDedupeLeads(leads);
  var names=[],adminNames={};
  users.forEach(function(u){var n=String(u.name||'').trim();
   if(n&&u.role==='Admin')adminNames[n]=1;
@@ -2986,7 +3083,7 @@ function adCompute(leads,followups,users,role,me,now){
  else if(me&&names.indexOf(me)<0)names.push(me);
  function rowFor(name){
   var mine=leads.filter(function(l){return String(l.agent||'').trim()===name;});
-  var fus=followups.filter(function(f){return String(f.agent||'').trim()===name&&!f.done;});
+  var fus=adDedupeFollowups(followups.filter(function(f){return String(f.agent||'').trim()===name&&!f.done;}));
   var r={agent:name,total:mine.length,unattended:0,inProgress:0,matured:0,lost:0,
    followups:fus.length,overdue:0,dueToday:0,conversion:0};
   mine.forEach(function(l){r[adBucket(l)]++;});
@@ -2999,7 +3096,7 @@ function adCompute(leads,followups,users,role,me,now){
  var unassigned=null;
  if(isAdmin){
   var ul=leads.filter(function(l){return !String(l.agent||'').trim();});
-  var uf=followups.filter(function(f){return !String(f.agent||'').trim()&&!f.done;});
+  var uf=adDedupeFollowups(followups.filter(function(f){return !String(f.agent||'').trim()&&!f.done;}));
   unassigned={agent:'Unassigned',total:ul.length,unattended:0,inProgress:0,
    matured:0,lost:0,followups:uf.length,overdue:0,dueToday:0,conversion:0};
   ul.forEach(function(l){unassigned[adBucket(l)]++;});
@@ -3010,7 +3107,7 @@ function adCompute(leads,followups,users,role,me,now){
  var adminHeld=null;
  if(isAdmin){
   var hl=leads.filter(function(l){return adminNames[String(l.agent||'').trim()];});
-  var hf=followups.filter(function(f){return adminNames[String(f.agent||'').trim()]&&!f.done;});
+  var hf=adDedupeFollowups(followups.filter(function(f){return adminNames[String(f.agent||'').trim()]&&!f.done;}));
   adminHeld={agent:'Admin-held — reassign',total:hl.length,unattended:0,inProgress:0,
    matured:0,lost:0,followups:hf.length,overdue:0,dueToday:0,conversion:0};
   hl.forEach(function(l){adminHeld[adBucket(l)]++;});
@@ -3018,7 +3115,7 @@ function adCompute(leads,followups,users,role,me,now){
   hf.forEach(function(f){var t=adFuTime(f);
    if(t&&t<now)adminHeld.overdue++;else if(adISTDay(t)===today3)adminHeld.dueToday++;});
   adminHeld.conversion=adminHeld.total?Math.round(adminHeld.matured/adminHeld.total*100):0;}
- var pending=followups.filter(function(f){return !f.done;}).slice()
+ var pending=adDedupeFollowups(followups.filter(function(f){return !f.done;})).slice()
   .sort(function(a,b){return (adFuTime(a)||Infinity)-(adFuTime(b)||Infinity);})
   .map(function(f){var lead=adMatchLead(f,leads);var t=adFuTime(f);
    var _fa=String((lead&&lead.agent)||f.agent||'').trim();
@@ -3103,8 +3200,8 @@ function adHistory(leads,followups,chats,sel,from,to,now,adminNames){
  chats=Array.isArray(chats)?chats:[];now=now||Date.now();sel=sel||'';
  adminNames=adminNames||{};
  var items=[],undatedChats=0;
- var myLeads=leads.filter(function(l){return adAgentMatch(l.agent,sel,adminNames)
-   &&adInRange(adDayOf(l.lead_date||l.created_at),from,to);});
+ var myLeads=adDedupeLeads(leads.filter(function(l){return adAgentMatch(l.agent,sel,adminNames)
+   &&adInRange(adDayOf(l.lead_date||l.created_at),from,to);}));
  var myFus=followups.filter(function(f){return adAgentMatch(f.agent,sel,adminNames)
    &&adInRange(adISTDay(adFuTime(f)),from,to);});
  var myChats=chats.filter(function(c){
@@ -3112,6 +3209,9 @@ function adHistory(leads,followups,chats,sel,from,to,now,adminNames){
    var day=c.day||adDayOf(c.updated_at||c.created_at);
    if((from||to)&&!day){undatedChats++;return false;}
    return adInRange(day,from,to);});
+ var _seenChatIdent={};
+ myChats=myChats.filter(function(c){var _ci=adLeadIdentity(c);
+   if(!_ci)return true;if(_seenChatIdent[_ci])return false;_seenChatIdent[_ci]=1;return true;});
  myLeads.forEach(function(l){items.push({type:'lead',lead:l,status:adStatus(l),
   bucket:adBucket(l),day:adDayOf(l.lead_date||l.created_at),
   sort:adFuTime({time:String(l.lead_date||l.created_at||'')})||0});});

@@ -526,7 +526,8 @@ export default async function handler(req,res){
    const expected='sha256='+crypto.createHmac('sha256',secret).update(raw).digest('hex');
    const a=Buffer.from(given),b=Buffer.from(expected);
    return a.length===b.length&&crypto.timingSafeEqual(a,b);});
-  if(!sigOk)return res.status(401).json({error:'bad signature'});
+  if(!sigOk){console.error('kiara: webhook signature rejected — app secret in Vercel does not match the Meta app sending events; check WHATSAPP_APP_SECRET/META_APP_SECRET against app 1191997236955467');
+   return res.status(401).json({error:'bad signature'});}
   let parsed={};try{parsed=JSON.parse(raw.toString('utf8'));}catch{}
   const entries=parsed?.entry||[];
   const changes=entries.flatMap(e=>e.changes||[]);
@@ -553,6 +554,19 @@ export default async function handler(req,res){
     const digits=last10(echo.to);const agent=await assignedAgent(digits);
     await recordMessage({digits,name:'',sender:'agent',agent,body:msgText(echo),waId:echo.id,tsSec:echo.timestamp});
    }
+   // Number mismatch guard: the website WhatsApp button routes to the
+   // shared inbox number, while Kiara sends from the number whose
+   // Phone Number ID is in Vercel env. If Meta delivers an event for a
+   // DIFFERENT phone_number_id than env, recording still happens (the
+   // customer must appear in the inbox) but Kiara must not reply from
+   // the wrong number — flag Needs Human and log both id tails so the
+   // admin can align env/subscription in one sitting.
+   const metaPhoneId=String((value.metadata&&value.metadata.phone_number_id)||'');
+   const envPhoneId=String(whatsappEnv().phoneNumberId||'');
+   const phoneMismatch=!!(metaPhoneId&&envPhoneId&&metaPhoneId!==envPhoneId);
+   if(phoneMismatch)console.error('kiara: webhook phone_number_id mismatch, event id ends',
+    metaPhoneId.slice(-4),'env id ends',envPhoneId.slice(-4),
+    '— inbound recorded, auto-reply held, chat flagged Needs Human');
    const contactName=(from)=>{const c=(value.contacts||[]).find(x=>x.wa_id===from)||(value.contacts||[])[0];
     return (c&&c.profile&&c.profile.name)||'';};
    const allMsgs=value.messages||[];
@@ -565,9 +579,11 @@ export default async function handler(req,res){
     const ctx=await chatContext(digits);
     let agent=ctx.agent;
     if(!agent){try{agent=await pickAgent();}catch{agent='';}}
-    await recordMessage({digits,name,sender:'customer',agent,body:msgText(msg),waId:msg.id,tsSec:msg.timestamp});
+    await recordMessage({digits,name,sender:'customer',agent,body:msgText(msg),waId:msg.id,tsSec:msg.timestamp,
+     chatStatus:phoneMismatch?HANDOFF_STATUS:undefined});
     await ensureLead({identity:'+91'+digits,name,source:'WhatsApp',platform:'WhatsApp',
      requirement:msgText(msg),agent});
+    if(phoneMismatch)continue; // recorded + flagged; never reply from the wrong number
     if(msg.type==='reaction')continue; // a reaction needs no reply/handoff, never blocks the real message
     if(repliedTo.has(msg.from))continue;
     if(lastIdx[msg.from]!==mix)continue; // batched same-sender: reply to the last message, not the first

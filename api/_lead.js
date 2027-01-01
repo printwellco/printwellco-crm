@@ -448,9 +448,35 @@ export async function importMetaLead(lead) {
   const extras = Object.entries(f)
     .filter(([k, v]) => !KNOWN.includes(k) && v)
     .map(([k, v]) => k.replace(/_/g, ' ') + ': ' + v);
+  const phone = normalizePhone(f.phone_number || f.whatsapp_number || '');
+  const leadDate = (lead.created_time || new Date().toISOString()).slice(0, 10);
+  // Same lead imported twice through different routes (Leads Center CSV
+  // id vs Graph leadgen id) has different source_lead_id values, so the
+  // unique index cannot catch it and the customer repeated on the agent
+  // dashboard with two follow-ups. Same phone + same form + same lead
+  // date = the same submission: report duplicate, create nothing. A
+  // genuine repeat enquiry on another date still imports.
+  try {
+    const digits = phone.replace(/\D/g, '').slice(-10);
+    if (digits.length === 10 && lead.form_id) {
+      const ex = await sb('crm_leads?select=id,phone,form,lead_date,source,requirement' +
+        '&phone=ilike.*' + digits + '*&limit=20');
+      // Reviewer guard: same phone/form/day with a DIFFERENT set of
+      // form answers is a genuine second submission, not a duplicate.
+      const normReq = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const newReq = normReq(extras.join(' | '));
+      const dup = Array.isArray(ex.body) && ex.body.some(x =>
+        String(x.phone || '').replace(/\D/g, '').slice(-10) === digits &&
+        String(x.form || '') === String(lead.form_id) &&
+        String(x.lead_date || '').slice(0, 10) === leadDate &&
+        (!newReq || !normReq(x.requirement) || normReq(x.requirement) === newReq));
+      if (dup) return { ok: true, inserted: false, duplicate: true,
+        phone: maskPhone(phone), agent: '' };
+    }
+  } catch { /* pre-check is best-effort; unique index still guards */ }
   const row = {
     name: f.full_name || f.name || '',
-    phone: normalizePhone(f.phone_number || f.whatsapp_number || ''),
+    phone,
     email: f.email || '',
     address: f.street_address || '',
     platform: lead.platform || '',
@@ -462,7 +488,7 @@ export async function importMetaLead(lead) {
     created_by: 'meta', // server-set; qualifies for echo credit (webhook.js)
     status: 'New',
     agent: await pickAgent((lead.campaign_name||'') + ' ' + extras.join(' ')),
-    lead_date: (lead.created_time || new Date().toISOString()).slice(0, 10),
+    lead_date: leadDate,
     source_lead_id: String(lead.id),
   };
   // Insert; on unique conflict (duplicate webhook/backfill) report duplicate.
