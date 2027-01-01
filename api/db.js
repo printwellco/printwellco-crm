@@ -1,30 +1,245 @@
+// Authenticated CRM data API. Every request needs a valid JWT session cookie.
+// This is NOT a generic proxy: tables, fields and row scope are allowlisted here.
+// Server-enforced rules (hiding a button in the UI is not a rule):
+//  - No/invalid/expired JWT -> 401. Nothing is readable or writable anonymously.
+//  - Agents NEVER delete anything (any table), cannot write users,
+//    cannot read orders/campaigns (admin-only tabs).
+//  - Agents see and edit ONLY rows assigned to them (agent = their name):
+//    leads, follow-ups, chats, messages. They cannot reassign a lead,
+//    cannot take another agent's lead, new rows are forced to themselves.
+//  - Agent user-list = only their own row. Admin sees everything.
+//  - Password fields are never returned or stored in plain text. Creating an
+//    agent in AUTH_MODE=supabase creates the Supabase Auth user first.
+//  - Chats/messages are READ-ONLY for agents (POST/PATCH -> 403, audit-logged):
+//    only the WhatsApp webhook (server-side, bypasses this API) and the admin
+//    can write them, so an agent cannot fake an outbound message.
+//  - Mark Done gate (agents): follow-up done only when a WhatsApp reply
+//    recorded in crm_messages with sender='agent' AND agent = the follow-up's
+//    own agent, to that customer's phone, at/after the follow-up was created
+//    (else HTTP 409). Historical replies, another agent's reply, inbound
+//    customer messages and Priya bot replies (sender='priya') never unlock it.
+//    Admin may override (owner account); every override is audit-logged.
+//  - Follow-up identity is immutable for agents: PATCH strips name/phone/agent
+//    (renaming a follow-up to a phone with an old outbound reply was a bypass).
+//    POST always creates done=false for every role (no create-already-done).
+//    `done` is normalized server-side (true/'true'/1/'1'/... -> boolean true,
+//    anything else -> false) BEFORE the gate, so a string "true" cannot slip
+//    past the gate and be cast to boolean by PostgREST.
+//  - Lead identity is immutable for agents: PATCH strips phone/source/
+//    source_lead_id (plus agent); POST strips source/source_lead_id, forces
+//    source='Manual' and server-sets created_by='agent' (admin POST sets
+//    created_by='admin'; Meta import sets 'meta'). Only Meta/admin-created
+//    leads may credit an agent for a WhatsApp echo (api/webhook.js), so an
+//    agent cannot plant/repoint a lead at another customer to steal credit
+//    or chat visibility. Admin may edit identity; field names are audited.
+//  - Writes are rate-limited per user; every write/delete is audit-logged.
+import { sb, supaAuth, authMode, readSession, sanitizeRows, hashPassword,
+  dbConfig, rateLimited, tooMany, audit } from './_lib.js';
+
+const TABLES = {
+  crm_users:     { adminOnlyWrite: true,  fields: ['name', 'email', 'phone', 'role', 'rights'] },
+  crm_leads:     { agentScoped: true, fields: ['name', 'phone', 'email', 'address', 'source', 'platform', 'campaign', 'form', 'requirement', 'notes', 'status', 'agent', 'value', 'lead_date', 'source_lead_id'] },
+  crm_followups: { agentScoped: true, fields: ['name', 'phone', 'note', 'agent', 'time', 'done'] },
+  crm_orders:    { adminOnlyRead: true, adminOnlyWrite: true, fields: ['order_no', 'customer', 'email', 'phone', 'address', 'items', 'total', 'payment', 'fulfilment', 'order_date'] },
+  crm_campaigns: { adminOnlyRead: true, adminOnlyWrite: true, fields: ['name', 'status', 'start_date', 'views', 'reach', 'clicks', 'spent', 'budget', 'result'] },
+  crm_chats:     { agentScoped: true, agentReadOnly: true, fields: ['name', 'phone', 'agent', 'status', 'last_message', 'updated_at'] },
+  crm_messages:  { agentScoped: true, agentReadOnly: true, fields: ['chat_id', 'phone', 'sender', 'body', 'text', 'agent', 'direction', 'wa_message_id', 'created_at'] },
+};
+
+function pick(table, body) {
+  const out = {};
+  for (const f of TABLES[table].fields) {
+    if (body && Object.prototype.hasOwnProperty.call(body, f)) out[f] = body[f];
+  }
+  return out;
+}
+
+async function fetchRow(table, id) {
+  const r = await sb(table + '?id=eq.' + encodeURIComponent(id) + '&select=*');
+  return Array.isArray(r.body) ? r.body[0] : null;
+}
+
+const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+
+// Normalize a client-supplied `done` to a real boolean before the Mark Done
+// gate and before anything reaches PostgREST (which would cast "true"/1 to
+// boolean true). Only recognized truthy values mean done; everything else
+// (false/'false'/0/null/objects/garbage) is false, so no type-juggling
+// value can both skip the gate and land as done=true in the database.
+function normalizeDone(v) {
+  if (v === true || v === 1) return true;
+  if (typeof v === 'string') {
+    return ['true', 't', 'yes', 'y', 'on', '1'].includes(v.trim().toLowerCase());
+  }
+  return false;
+}
+
+// Gate is bound to THIS follow-up: its own agent, its customer's phone, and a
+// reply recorded at/after the follow-up was created. Every condition is
+// re-checked in code (the query filter alone is never trusted). Fail closed:
+// no phone, no created_at (run sql/004 before deploy), or a DB error -> 409.
+async function markDoneAllowed(fu) {
+  if (!fu || !fu.agent) return false;
+  const digits = last10(fu.phone) || last10(fu.name); // name fallback: legacy rows pre-004
+  if (digits.length < 10) return false;
+  const createdMs = Date.parse(fu.created_at || '');
+  if (!Number.isFinite(createdMs)) return false;
+  const q = 'crm_messages?select=id,phone,sender,agent,created_at' +
+    '&agent=eq.' + encodeURIComponent(fu.agent) +
+    '&sender=eq.agent' +
+    '&created_at=gte.' + encodeURIComponent(new Date(createdMs).toISOString()) +
+    '&order=created_at.desc&limit=50';
+  const m = await sb(q);
+  if (!Array.isArray(m.body)) return false;
+  return m.body.some(row => row.sender === 'agent' && row.agent === fu.agent &&
+    last10(row.phone) === digits &&
+    Number.isFinite(Date.parse(row.created_at || '')) &&
+    Date.parse(row.created_at) >= createdMs);
+}
+
 export default async function handler(req, res) {
-  const base = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_ANON_KEY;
-  if (!base || !key) return res.status(500).json({ error: 'db not configured' });
+  if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
+  const session = readSession(req);
+  if (!session) return res.status(401).json({ error: 'Not signed in.' });
+  const isAdmin = session.role === 'Admin';
+
   const table = req.query.table;
-  if (req.query.id !== undefined && !/^\d+$/.test(String(req.query.id))) return res.status(400).json({ error: 'bad id' });
-  if (!['crm_users','crm_followups','crm_leads','crm_orders','crm_campaigns','crm_chats','crm_messages'].includes(table)) return res.status(400).json({ error: 'bad table' });
-  const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+  if (!TABLES[table]) return res.status(400).json({ error: 'Unknown table.' });
+  if (req.query.id !== undefined && !/^\d+$/.test(String(req.query.id))) {
+    return res.status(400).json({ error: 'Bad id.' });
+  }
+  const id = req.query.id;
+  const scoped = TABLES[table].agentScoped && !isAdmin;
+
   try {
     if (req.method === 'GET') {
-      const r = await fetch(base + '/rest/v1/' + table + '?select=*&order=id.asc', { headers });
-      return res.status(r.status).json(await r.json());
+      if (TABLES[table].adminOnlyRead && !isAdmin) return res.status(403).json({ error: 'Admin access required.' });
+      let path = table + '?select=*&order=id.asc';
+      if (table === 'crm_users' && !isAdmin) {
+        path = 'crm_users?id=eq.' + encodeURIComponent(session.uid) + '&select=id,name,email,phone,role,rights';
+      } else if (scoped) {
+        path = table + '?agent=eq.' + encodeURIComponent(session.name) + '&select=*&order=id.asc';
+      }
+      const r = await sb(path);
+      return res.status(r.status).json(sanitizeRows(table, r.body));
     }
+
+    // All mutations below: rate-limit per signed-in user.
+    if (rateLimited(req, 'db-write:' + session.uid, 300, 60 * 1000)) return tooMany(res);
+
+    // Agents can read their chats/messages but never write them: a fake
+    // outbound row would otherwise unlock the Mark Done gate below.
+    if ((req.method === 'POST' || req.method === 'PATCH') &&
+        TABLES[table].agentReadOnly && !isAdmin) {
+      await audit(req, session, 'write_denied_agent_readonly', table, id);
+      return res.status(403).json({ error: 'Chats and messages are read-only for agents.' });
+    }
+
     if (req.method === 'POST') {
-      const r = await fetch(base + '/rest/v1/' + table, { method: 'POST', headers, body: JSON.stringify(req.body) });
-      return res.status(r.status).json(await r.json());
+      if (TABLES[table].adminOnlyWrite && !isAdmin) return res.status(403).json({ error: 'Admin access required.' });
+      const row = pick(table, req.body || {});
+      if (scoped) row.agent = session.name; // agent-created rows belong to the agent
+      if (table === 'crm_leads') {
+        // Creator marker is server-set only (never in the field allowlist).
+        // Agents cannot forge a Meta lead: source/source_lead_id are stripped
+        // and source is forced to 'Manual', so their leads never qualify for
+        // echo credit. Phone is kept (agent must be able to call the lead
+        // they entered); it cannot be changed later (PATCH strips it).
+        row.created_by = isAdmin ? 'admin' : 'agent';
+        if (!isAdmin) {
+          delete row.source_lead_id;
+          row.source = 'Manual';
+        }
+      }
+      if (table === 'crm_followups') {
+        row.done = false; // never create-already-done, any role: Mark Done goes through the gate
+        const d = last10(row.phone) || last10(row.name);
+        if (d.length === 10) row.phone = '+91' + d; else delete row.phone;
+      }
+      if (table === 'crm_users') {
+        const pass = String((req.body || {}).pass || (req.body || {}).password || '');
+        if (!row.email || pass.length < 8) {
+          return res.status(400).json({ error: 'Agent email and an 8+ character password are required.' });
+        }
+        row.email = String(row.email).trim().toLowerCase();
+        row.role = row.role === 'Admin' ? 'Admin' : 'Agent';
+        if (authMode() === 'supabase') {
+          const created = await supaAuth('admin/users', {
+            method: 'POST',
+            body: JSON.stringify({ email: row.email, password: pass, email_confirm: true }),
+          });
+          if (!created.ok || !created.body || !created.body.id) {
+            return res.status(502).json({ error: 'Agent login could not be created. Check the email is not already in use.' });
+          }
+          row.auth_user_id = created.body.id;
+        } else {
+          row.pass_hash = hashPassword(pass);
+        }
+      }
+      const r = await sb(table, { method: 'POST', body: JSON.stringify(row) });
+      if (r.ok) await audit(req, session, 'create', table,
+        Array.isArray(r.body) && r.body[0] && r.body[0].id,
+        { fields: Object.keys(row) }); // field names only, never values
+      return res.status(r.status).json(sanitizeRows(table, r.body));
     }
+
     if (req.method === 'PATCH') {
-      const id = req.query.id;
-      const r = await fetch(base + '/rest/v1/' + table + '?id=eq.' + id, { method: 'PATCH', headers, body: JSON.stringify(req.body) });
-      return res.status(r.status).json(await r.json());
+      if (!id) return res.status(400).json({ error: 'Id is required.' });
+      if (TABLES[table].adminOnlyWrite && !isAdmin) return res.status(403).json({ error: 'Admin access required.' });
+      const row = pick(table, req.body || {});
+      let existing = null;
+      if (scoped || table === 'crm_followups') existing = await fetchRow(table, id);
+      if (scoped) {
+        if (!existing || existing.agent !== session.name) {
+          await audit(req, session, 'patch_denied_not_assigned', table, id);
+          return res.status(403).json({ error: 'This record is not assigned to you.' });
+        }
+        delete row.agent; // agents cannot reassign / steal / dump a lead
+        if (table === 'crm_leads') {
+          // Lead identity is immutable for agents: repointing phone/source/
+          // source_lead_id at another customer would steal echo credit and
+          // chat visibility for that customer. Admin may edit (audited).
+          delete row.phone;
+          delete row.source;
+          delete row.source_lead_id;
+        }
+        if (table === 'crm_followups') {
+          // Customer identity is immutable for agents: renaming the follow-up
+          // (or swapping its phone) must not point the gate at another chat.
+          delete row.name;
+          delete row.phone;
+        }
+      }
+      if (table === 'crm_users' && row.email) row.email = String(row.email).trim().toLowerCase();
+      if (table === 'crm_followups' && 'done' in row) row.done = normalizeDone(row.done);
+      if (table === 'crm_followups' && row.done === true &&
+          !(existing && normalizeDone(existing.done))) {
+        if (!isAdmin && !(await markDoneAllowed(existing))) {
+          await audit(req, session, 'mark_done_denied', table, id);
+          return res.status(409).json({
+            error: 'Reply to this customer on WhatsApp first. Mark Done unlocks after your reply is recorded.',
+          });
+        }
+        if (isAdmin) await audit(req, session, 'mark_done_admin_override', table, id);
+      }
+      const r = await sb(table + '?id=eq.' + id, { method: 'PATCH', body: JSON.stringify(row) });
+      if (r.ok) await audit(req, session, 'update', table, id, { fields: Object.keys(row) });
+      return res.status(r.status).json(sanitizeRows(table, r.body));
     }
+
     if (req.method === 'DELETE') {
-      const id = req.query.id;
-      const r = await fetch(base + '/rest/v1/' + table + '?id=eq.' + id, { method: 'DELETE', headers });
-      return res.status(200).json({ ok: r.ok });
+      if (!isAdmin) {
+        await audit(req, session, 'delete_denied_agent', table, id);
+        return res.status(403).json({ error: 'Only the admin can delete records.' });
+      }
+      if (!id) return res.status(400).json({ error: 'Id is required.' });
+      const r = await sb(table + '?id=eq.' + id, { method: 'DELETE' });
+      if (r.ok) await audit(req, session, 'delete', table, id);
+      return res.status(r.ok ? 200 : r.status).json({ ok: r.ok });
     }
-    return res.status(405).json({ error: 'method' });
-  } catch (e) { return res.status(500).json({ error: String(e) }); }
+
+    return res.status(405).json({ error: 'Method not allowed.' });
+  } catch (e) {
+    return res.status(500).json({ error: 'Something went wrong. Try again.' });
+  }
 }

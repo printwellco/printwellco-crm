@@ -1,0 +1,715 @@
+// Acceptance tests — no network, fetch is stubbed and routed by URL.
+// Run: node tests/security.test.mjs
+import crypto from 'node:crypto';
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+
+process.env.SUPABASE_URL = 'https://example.supabase.co';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+process.env.SESSION_SECRET = 'test-session-secret-at-least-32-chars-long';
+process.env.META_APP_SECRET = 'test-app-secret';
+process.env.VERIFY_TOKEN = 'test-verify';
+delete process.env.AUTH_MODE;
+
+const { hashPassword, verifyPassword, issueSession, readSession, verifyJwt, sanitizeUser } =
+  await import('../api/_lib.js');
+const dbHandler = (await import('../api/db.js')).default;
+const authHandler = (await import('../api/auth.js')).default;
+const otpHandler = (await import('../api/otp.js')).default;
+const leadgenHandler = (await import('../api/leadgen.js')).default;
+const backfillHandler = (await import('../api/meta-backfill.js')).default;
+const auditHandler = (await import('../api/audit.js')).default;
+const { pickAgent } = await import('../api/_lead.js');
+const webhookHandler = (await import('../api/webhook.js')).default;
+
+function mockRes() {
+  return { headers: {}, statusCode: 0, body: null,
+    setHeader(k, v) { this.headers[k] = v; },
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; },
+    send(b) { this.body = b; return this; } };
+}
+function cookieFor(user) {
+  const r = mockRes(); assert.ok(issueSession(r, user));
+  return r.headers['Set-Cookie'].split(';')[0];
+}
+const adminCookie = cookieFor({ id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin' });
+const agentCookie = cookieFor({ id: 2, email: 'jasmeet@example.com', name: 'Jasmeet', role: 'Agent' });
+
+// Fetch router: records every call, answers from a per-test handler.
+let calls = [];
+let route = () => ({ ok: true, status: 200, body: [] });
+globalThis.fetch = async (url, opts = {}) => {
+  const call = { url: String(url), method: opts.method || 'GET',
+    body: opts.body ? JSON.parse(opts.body) : null };
+  calls.push(call);
+  const r = route(call);
+  return { ok: r.ok, status: r.status,
+    text: async () => JSON.stringify(r.body), json: async () => r.body };
+};
+const auditCalls = () => calls.filter(c => c.url.includes('crm_audit_log'));
+
+// 1) Password hashing (legacy window)
+const h = hashPassword('correct horse battery');
+assert.ok(h.startsWith('scrypt$') && verifyPassword('correct horse battery', h));
+assert.ok(!verifyPassword('wrong password', h) && !verifyPassword('correct horse battery', 'plain'));
+console.log('PASS 1 password hash/verify, plain text rejected');
+
+// 2) JWT session: round-trip, tamper, alg=none, expiry shape
+const jwt = adminCookie.split('=')[1];
+assert.equal(jwt.split('.').length, 3);
+assert.equal(readSession({ headers: { cookie: adminCookie } }).role, 'Admin');
+assert.equal(verifyJwt(jwt + 'x'), null);
+const noneTok = Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url') + '.' +
+  jwt.split('.')[1] + '.';
+assert.equal(verifyJwt(noneTok), null);
+assert.equal(readSession({ headers: {} }), null);
+console.log('PASS 2 JWT issue/verify, tamper + alg=none rejected');
+
+// 3) Sanitizer strips all password material
+const safe = sanitizeUser({ id: 1, name: 'A', pass: 'x', pass_hash: 'y', otp: 'z',
+  reset_token_hash: 'w', auth_user_id: 'u' });
+assert.deepEqual(Object.keys(safe).sort(), ['id', 'name']);
+console.log('PASS 3 sanitizeUser strips pass/pass_hash/otp/reset/auth id');
+
+// 4) /api/db unauthenticated -> 401 (the old hole), unknown table -> 400
+route = () => ({ ok: true, status: 200, body: [] });
+let r = mockRes();
+await dbHandler({ method: 'GET', query: { table: 'crm_users' }, headers: {} }, r);
+assert.equal(r.statusCode, 401);
+r = mockRes();
+await dbHandler({ method: 'GET', query: { table: 'pg_catalog' }, headers: { cookie: adminCookie } }, r);
+assert.equal(r.statusCode, 400);
+console.log('PASS 4 unauthenticated /api/db 401, non-allowlisted table 400');
+
+// 5) Agent: NEVER delete (any table), no user write, no orders/campaigns read
+for (const table of ['crm_leads', 'crm_followups', 'crm_users', 'crm_chats']) {
+  r = mockRes();
+  await dbHandler({ method: 'DELETE', query: { table, id: '1' }, headers: { cookie: agentCookie } }, r);
+  assert.equal(r.statusCode, 403, table);
+}
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_users' }, headers: { cookie: agentCookie },
+  body: { name: 'X', email: 'x@x.com', pass: 'password123', role: 'Admin' } }, r);
+assert.equal(r.statusCode, 403);
+for (const table of ['crm_orders', 'crm_campaigns']) {
+  r = mockRes();
+  await dbHandler({ method: 'GET', query: { table }, headers: { cookie: agentCookie } }, r);
+  assert.equal(r.statusCode, 403, table);
+}
+console.log('PASS 5 agent delete always 403, no user-create, no orders/campaigns');
+
+// 6) Agent sees ONLY assigned leads/followups; user list = own row only
+calls = [];
+await dbHandler({ method: 'GET', query: { table: 'crm_leads' }, headers: { cookie: agentCookie } }, mockRes());
+assert.ok(calls[0].url.includes('crm_leads?agent=eq.Jasmeet'), calls[0].url);
+calls = [];
+await dbHandler({ method: 'GET', query: { table: 'crm_followups' }, headers: { cookie: agentCookie } }, mockRes());
+assert.ok(calls[0].url.includes('agent=eq.Jasmeet'));
+calls = [];
+await dbHandler({ method: 'GET', query: { table: 'crm_users' }, headers: { cookie: agentCookie } }, mockRes());
+assert.ok(calls[0].url.includes('crm_users?id=eq.2'));
+calls = [];
+await dbHandler({ method: 'GET', query: { table: 'crm_leads' }, headers: { cookie: adminCookie } }, mockRes());
+assert.ok(!calls[0].url.includes('agent=eq.'), 'admin unscoped');
+console.log('PASS 6 agent row-scope on leads/followups/users, admin unscoped');
+
+// 7) Agent cannot PATCH another agent's lead; own lead PATCH strips reassign
+route = (c) => c.method === 'GET'
+  ? { ok: true, status: 200, body: [{ id: 9, agent: 'OtherAgent', name: 'Cust' }] }
+  : { ok: true, status: 200, body: [{ id: 9 }] };
+r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_leads', id: '9' },
+  headers: { cookie: agentCookie }, body: { status: 'Called' } }, r);
+assert.equal(r.statusCode, 403);
+route = (c) => c.method === 'GET'
+  ? { ok: true, status: 200, body: [{ id: 9, agent: 'Jasmeet', name: 'Cust' }] }
+  : { ok: true, status: 200, body: [{ id: 9 }] };
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_leads', id: '9' },
+  headers: { cookie: agentCookie }, body: { status: 'Called', agent: 'OtherAgent' } }, r);
+assert.equal(r.statusCode, 200);
+const patchCall = calls.find(c => c.method === 'PATCH' && c.url.includes('crm_leads'));
+assert.ok(!('agent' in patchCall.body), 'agent field stripped');
+assert.ok(auditCalls().some(c => c.body.action === 'update'), 'update audit-logged');
+console.log('PASS 7 agent PATCH other lead 403, own lead ok + no reassign + audit');
+
+// 8) Agent-created lead is forced to self even if body says someone else
+route = () => ({ ok: true, status: 201, body: [{ id: 10 }] });
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_leads' },
+  headers: { cookie: agentCookie }, body: { name: 'New', phone: '+919999999999', agent: 'OtherAgent' } }, r);
+assert.equal(r.statusCode, 201);
+assert.equal(calls.find(c => c.url.includes('crm_leads')).body.agent, 'Jasmeet');
+console.log('PASS 8 agent POST lead forced to own name');
+
+// 9) Legacy login: plain row rejected, hashed row accepted, hash never returned
+let stored = { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin', pass_hash: null };
+route = () => ({ ok: true, status: 200, body: [stored] });
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.1' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'secret123' } }, r);
+assert.equal(r.statusCode, 401);
+stored = { ...stored, pass_hash: hashPassword('secret123') };
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.1' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'secret123' } }, r);
+assert.equal(r.statusCode, 200);
+assert.ok(!('pass_hash' in r.body.user));
+console.log('PASS 9 legacy login plain rejected / hashed accepted');
+
+// 10) Login rate limit: 11th attempt from same IP+email in window -> 429
+route = () => ({ ok: true, status: 200, body: [] });
+let last;
+for (let i = 0; i < 11; i++) {
+  last = mockRes();
+  await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.99' },
+    body: { action: 'login', email: 'brute@example.com', password: 'guess' + i } }, last);
+}
+assert.equal(last.statusCode, 429);
+console.log('PASS 10 login rate-limit 429 after 10 attempts');
+
+// 11) Supabase Auth mode: login via GoTrue, role from crm_users, wrong link rejected
+process.env.AUTH_MODE = 'supabase';
+const crmUser = { id: 2, email: 'jasmeet@example.com', name: 'Jasmeet', role: 'Agent', auth_user_id: 'auth-uuid-2' };
+route = (c) => {
+  if (c.url.includes('/auth/v1/token')) return { ok: true, status: 200,
+    body: { access_token: 'sb-token', user: { id: 'auth-uuid-2', email: 'jasmeet@example.com' } } };
+  if (c.url.includes('crm_users')) return { ok: true, status: 200, body: [crmUser] };
+  return { ok: true, status: 200, body: [] };
+};
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.2' },
+  body: { action: 'login', email: 'jasmeet@example.com', password: 'whatever123' } }, r);
+assert.equal(r.statusCode, 200);
+assert.equal(r.body.user.role, 'Agent');
+route = (c) => {
+  if (c.url.includes('/auth/v1/token')) return { ok: true, status: 200,
+    body: { access_token: 'sb-token', user: { id: 'SOMEONE-ELSE', email: 'jasmeet@example.com' } } };
+  if (c.url.includes('crm_users')) return { ok: true, status: 200, body: [crmUser] };
+  return { ok: true, status: 200, body: [] };
+};
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.3' },
+  body: { action: 'login', email: 'jasmeet@example.com', password: 'whatever123' } }, r);
+assert.equal(r.statusCode, 401);
+console.log('PASS 11 Supabase Auth login + auth_user_id link enforced');
+
+// 12) Supabase mode agent-create: Auth user first, no pass/pass_hash stored
+route = (c) => {
+  if (c.url.includes('/auth/v1/admin/users')) return { ok: true, status: 200, body: { id: 'auth-uuid-3' } };
+  return { ok: true, status: 201, body: [{ id: 3, email: 'new@example.com' }] };
+};
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_users' }, headers: { cookie: adminCookie },
+  body: { name: 'New', email: 'new@example.com', pass: 'password123', role: 'Agent' } }, r);
+assert.equal(r.statusCode, 201);
+const insert = calls.find(c => c.url.includes('/rest/v1/crm_users') && c.method === 'POST');
+assert.equal(insert.body.auth_user_id, 'auth-uuid-3');
+assert.ok(!('pass' in insert.body) && !('pass_hash' in insert.body));
+console.log('PASS 12 agent-create via Supabase Auth, no password column written');
+
+// 13) OTP reset in Supabase mode: token owner checked, password set in Auth only
+route = (c) => {
+  if (c.url.includes('crm_users')) return { ok: true, status: 200, body: [{ id: 2, email: 'jasmeet@example.com', role: 'Agent' }] };
+  if (c.url.includes('/auth/v1/user') && c.method === 'GET')
+    return { ok: true, status: 200, body: { email: 'jasmeet@example.com' } };
+  if (c.url.includes('/auth/v1/user') && c.method === 'PUT')
+    return { ok: true, status: 200, body: {} };
+  return { ok: true, status: 200, body: [] };
+};
+calls = [];
+r = mockRes();
+await otpHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.4' },
+  body: { action: 'reset', email: 'jasmeet@example.com', newpass: 'newpassword1', resetToken: 'sb-token' } }, r);
+assert.equal(r.statusCode, 200);
+assert.ok(!calls.some(c => c.method === 'PATCH' && c.url.includes('crm_users')),
+  'no crm_users password write in supabase mode');
+delete process.env.AUTH_MODE;
+console.log('PASS 13 OTP reset sets password in Supabase Auth only');
+
+// 14) Leadgen signature + backfill admin-only + audit endpoint admin-only
+function leadgenReq(raw, sig) {
+  const listeners = {};
+  return { method: 'POST', query: {}, headers: { 'x-hub-signature-256': sig },
+    on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { listeners.data(Buffer.from(raw)); fn(); } } };
+}
+const payload = JSON.stringify({ entry: [] });
+r = mockRes();
+await leadgenHandler(leadgenReq(payload, 'sha256=deadbeef'), r);
+assert.equal(r.statusCode, 401);
+const goodSig = 'sha256=' + crypto.createHmac('sha256', 'test-app-secret').update(payload).digest('hex');
+r = mockRes();
+await leadgenHandler(leadgenReq(payload, goodSig), r);
+assert.equal(r.statusCode, 200);
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: agentCookie }, body: { form_id: '123' } }, r);
+assert.equal(r.statusCode, 403);
+route = () => ({ ok: true, status: 200, body: [] });
+r = mockRes();
+await auditHandler({ method: 'GET', headers: { cookie: agentCookie } }, r);
+assert.equal(r.statusCode, 403);
+r = mockRes();
+await auditHandler({ method: 'GET', headers: { cookie: adminCookie } }, r);
+assert.equal(r.statusCode, 200);
+console.log('PASS 14 leadgen signature, backfill + audit admin-only');
+
+// 15) Mark Done bypass closed: agent chats/messages read-only (POST/PATCH 403
+// + audit), agent GET still scoped, admin write still allowed
+route = () => ({ ok: true, status: 201, body: [{ id: 1 }] });
+for (const table of ['crm_chats', 'crm_messages']) {
+  for (const method of ['POST', 'PATCH']) {
+    calls = [];
+    r = mockRes();
+    await dbHandler({ method, query: { table, id: '1' }, headers: { cookie: agentCookie },
+      body: { phone: '+919999999999', sender: 'agent', agent: 'Jasmeet' } }, r);
+    assert.equal(r.statusCode, 403, table + ' ' + method);
+    assert.ok(!calls.some(c => (c.method === 'POST' || c.method === 'PATCH') &&
+      c.url.includes('/rest/v1/' + table)), 'no write reached DB: ' + table);
+    assert.ok(auditCalls().some(c => c.body.action === 'write_denied_agent_readonly'),
+      'denied write audit-logged: ' + table);
+  }
+}
+calls = [];
+await dbHandler({ method: 'GET', query: { table: 'crm_messages' }, headers: { cookie: agentCookie } }, mockRes());
+assert.ok(calls[0].url.includes('crm_messages?agent=eq.Jasmeet'), 'agent GET messages scoped');
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_messages' }, headers: { cookie: adminCookie },
+  body: { phone: '+919999999999', sender: 'admin', agent: 'Jasmeet' } }, r);
+assert.equal(r.statusCode, 201, 'admin can still write messages');
+console.log('PASS 15 agent chats/messages read-only 403 + audit, admin write ok');
+
+// 16) Admin password reset (no SMTP): agent denied, admin-target denied,
+// legacy hash + Supabase Auth modes, audit, no plain password stored
+delete process.env.AUTH_MODE;
+const targetAgent = { id: 2, email: 'jasmeet@example.com', name: 'Jasmeet', role: 'Agent', auth_user_id: 'auth-uuid-2' };
+route = (c) => {
+  if (c.url.includes('crm_users?id=eq.2') && c.method === 'GET') return { ok: true, status: 200, body: [targetAgent] };
+  if (c.url.includes('crm_users?id=eq.1') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin' }] };
+  return { ok: true, status: 200, body: [{ id: 2 }] };
+};
+r = mockRes();
+await authHandler({ method: 'POST', headers: { cookie: agentCookie, 'x-forwarded-for': '10.0.1.1' },
+  body: { action: 'admin-reset-password', userId: 2, newPassword: 'temporary123' } }, r);
+assert.equal(r.statusCode, 403, 'agent cannot admin-reset');
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.1.2' },
+  body: { action: 'admin-reset-password', userId: 2, newPassword: 'temporary123' } }, r);
+assert.equal(r.statusCode, 401, 'no session cannot admin-reset');
+r = mockRes();
+await authHandler({ method: 'POST', headers: { cookie: adminCookie, 'x-forwarded-for': '10.0.1.3' },
+  body: { action: 'admin-reset-password', userId: 1, newPassword: 'temporary123' } }, r);
+assert.equal(r.statusCode, 403, 'admin target cannot be reset here');
+r = mockRes();
+await authHandler({ method: 'POST', headers: { cookie: adminCookie, 'x-forwarded-for': '10.0.1.4' },
+  body: { action: 'admin-reset-password', userId: 2, newPassword: 'short' } }, r);
+assert.equal(r.statusCode, 400, 'short password rejected');
+calls = [];
+r = mockRes();
+await authHandler({ method: 'POST', headers: { cookie: adminCookie, 'x-forwarded-for': '10.0.1.5' },
+  body: { action: 'admin-reset-password', userId: 2, newPassword: 'temporary123' } }, r);
+assert.equal(r.statusCode, 200, 'legacy admin reset ok');
+const legacyPatch = calls.find(c => c.method === 'PATCH' && c.url.includes('crm_users'));
+assert.ok(legacyPatch.body.pass_hash.startsWith('scrypt$') &&
+  verifyPassword('temporary123', legacyPatch.body.pass_hash), 'legacy reset stores scrypt hash');
+assert.ok(!JSON.stringify(legacyPatch.body).includes('temporary123'), 'no plain password stored');
+assert.ok(auditCalls().some(c => c.body.action === 'admin_reset_password'), 'reset audit-logged');
+process.env.AUTH_MODE = 'supabase';
+calls = [];
+r = mockRes();
+await authHandler({ method: 'POST', headers: { cookie: adminCookie, 'x-forwarded-for': '10.0.1.6' },
+  body: { action: 'admin-reset-password', userId: 2, newPassword: 'temporary456' } }, r);
+assert.equal(r.statusCode, 200, 'supabase admin reset ok');
+assert.ok(calls.some(c => c.method === 'PUT' && c.url.includes('/auth/v1/admin/users/auth-uuid-2') &&
+  c.body.password === 'temporary456'), 'password set via Supabase Auth Admin API, no SMTP');
+assert.ok(!calls.some(c => c.method === 'PATCH' && c.url.includes('crm_users')),
+  'no crm_users password write in supabase mode');
+delete process.env.AUTH_MODE;
+console.log('PASS 16 admin-reset-password admin-only, legacy + Supabase, audit');
+
+// 17) Round-robin lead assignment instead of always the first agent
+const team = [{ name: 'Tarun', role: 'Admin' }, { name: 'Jasmeet', role: 'Agent' },
+  { name: 'SecondAgent', role: 'Agent' }];
+async function assignedAfter(lastAgent) {
+  route = (c) => {
+    if (c.url.includes('crm_users')) return { ok: true, status: 200, body: team };
+    if (c.url.includes('crm_leads')) return { ok: true, status: 200,
+      body: lastAgent ? [{ agent: lastAgent }] : [] };
+    return { ok: true, status: 200, body: [] };
+  };
+  return pickAgent();
+}
+assert.equal(await assignedAfter(null), 'Jasmeet', 'first lead -> first agent');
+assert.equal(await assignedAfter('Jasmeet'), 'SecondAgent', 'next lead rotates');
+assert.equal(await assignedAfter('SecondAgent'), 'Jasmeet', 'rotation wraps');
+assert.equal(await assignedAfter('RemovedAgent'), 'Jasmeet', 'unknown last agent -> first');
+route = (c) => c.url.includes('crm_users')
+  ? { ok: true, status: 200, body: [team[0], team[1]] }
+  : { ok: true, status: 200, body: [] };
+assert.equal(await pickAgent(), 'Jasmeet', 'single agent still gets every lead');
+console.log('PASS 17 round-robin assignment rotates across agents');
+
+// 18) OTP existence leak: identical answers for known vs unknown email
+function otpRoute(known, otpOk) {
+  return (c) => {
+    if (c.url.includes('crm_users') && c.method === 'GET')
+      return { ok: true, status: 200, body: known ? [{ id: 2, email: 'jasmeet@example.com', role: 'Agent' }] : [] };
+    if (c.url.includes('/auth/v1/otp') || c.url.includes('/auth/v1/verify'))
+      return otpOk ? { ok: true, status: 200, body: { access_token: 'sb-token' } }
+                   : { ok: false, status: 400, body: {} };
+    return { ok: true, status: 200, body: [] };
+  };
+}
+let ipN = 10;
+async function otpCall(body) {
+  const rr = mockRes();
+  await otpHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.2.' + (ipN++) }, body }, rr);
+  return rr;
+}
+route = otpRoute(false, false);
+const sendUnknown = await otpCall({ action: 'send', email: 'nobody@example.com' });
+route = otpRoute(true, false); // known account, OTP email delivery fails
+const sendKnownFail = await otpCall({ action: 'send', email: 'jasmeet@example.com' });
+assert.equal(sendUnknown.statusCode, 200);
+assert.equal(sendKnownFail.statusCode, 200, 'send failure not revealed');
+assert.deepEqual(Object.keys(sendKnownFail.body).sort(), Object.keys(sendUnknown.body).sort());
+route = otpRoute(false, false);
+const verifyUnknown = await otpCall({ action: 'verify', email: 'nobody@example.com', otp: '123456' });
+route = otpRoute(true, false);
+const verifyKnown = await otpCall({ action: 'verify', email: 'jasmeet@example.com', otp: '123456' });
+assert.equal(verifyUnknown.statusCode, verifyKnown.statusCode);
+assert.equal(verifyUnknown.body.error, verifyKnown.body.error);
+route = otpRoute(false, false);
+const resetUnknown = await otpCall({ action: 'reset', email: 'nobody@example.com', newpass: 'newpassword1', resetToken: 'x' });
+route = otpRoute(true, false);
+const resetKnownBad = await otpCall({ action: 'reset', email: 'jasmeet@example.com', newpass: 'newpassword1', resetToken: 'x' });
+assert.equal(resetUnknown.statusCode, resetKnownBad.statusCode);
+assert.equal(resetUnknown.body.error, resetKnownBad.body.error);
+route = otpRoute(false, false);
+const resetShortUnknown = await otpCall({ action: 'reset', email: 'nobody@example.com', newpass: 'short', resetToken: 'x' });
+assert.equal(resetShortUnknown.body.error, 'Password must be at least 8 characters.');
+console.log('PASS 18 OTP send/verify/reset do not reveal account existence');
+
+
+// 19) Rename bypass closed: agent PATCH follow-up strips name/phone/agent,
+// POST follow-up done:true forced false for agent AND admin, phone derived
+const fuRow = { id: 5, name: 'Cust A (+919999999999)', phone: '+919999999999',
+  agent: 'Jasmeet', note: 'call', done: false, created_at: '2027-01-01T10:00:00.000Z' };
+route = (c) => c.method === 'GET' && c.url.includes('crm_followups')
+  ? { ok: true, status: 200, body: [fuRow] }
+  : { ok: true, status: 200, body: [{ id: 5 }] };
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_followups', id: '5' },
+  headers: { cookie: agentCookie },
+  body: { name: 'Other (+918888888888)', phone: '+918888888888', agent: 'OtherAgent', note: 'called' } }, r);
+assert.equal(r.statusCode, 200);
+const fuPatch = calls.find(c => c.method === 'PATCH' && c.url.includes('crm_followups'));
+assert.ok(!('name' in fuPatch.body) && !('phone' in fuPatch.body) && !('agent' in fuPatch.body),
+  'agent cannot rename/re-phone/reassign a follow-up');
+assert.equal(fuPatch.body.note, 'called', 'normal edit still works');
+for (const cookie of [agentCookie, adminCookie]) {
+  route = () => ({ ok: true, status: 201, body: [{ id: 6 }] });
+  calls = [];
+  r = mockRes();
+  await dbHandler({ method: 'POST', query: { table: 'crm_followups' }, headers: { cookie },
+    body: { name: 'Cust B (+919999999999)', agent: 'Jasmeet', time: '2027-01-02T10:00:00Z', done: true } }, r);
+  assert.equal(r.statusCode, 201);
+  const ins = calls.find(c => c.method === 'POST' && c.url.includes('crm_followups'));
+  assert.equal(ins.body.done, false, 'POST done:true forced false (agent and admin)');
+  assert.equal(ins.body.phone, '+919999999999', 'phone derived server-side from name');
+}
+console.log('PASS 19 follow-up rename/phone/agent immutable for agent, POST done forced false');
+
+// 20) Mark Done gate bound to this agent + after follow-up creation:
+// historical / other-agent / Priya / customer / wrong-phone replies -> 409,
+// own reply after creation -> 200, admin override -> 200 + audit
+function gateRoute(messages) {
+  return (c) => {
+    if (c.url.includes('crm_followups') && c.method === 'GET')
+      return { ok: true, status: 200, body: [fuRow] };
+    if (c.url.includes('crm_messages') && c.method === 'GET')
+      return { ok: true, status: 200, body: messages };
+    return { ok: true, status: 200, body: [{ id: 5, done: true }] };
+  };
+}
+const msg = (over) => ({ id: 1, phone: '+919999999999', sender: 'agent', agent: 'Jasmeet',
+  created_at: '2027-01-01T11:00:00.000Z', ...over });
+async function markDone(cookie, messages) {
+  route = gateRoute(messages); calls = [];
+  const rr = mockRes();
+  await dbHandler({ method: 'PATCH', query: { table: 'crm_followups', id: '5' },
+    headers: { cookie }, body: { done: true } }, rr);
+  return rr;
+}
+assert.equal((await markDone(agentCookie, [])).statusCode, 409, 'no reply -> 409');
+assert.ok(auditCalls().some(c => c.body.action === 'mark_done_denied'), 'denied Mark Done audit-logged');
+assert.equal((await markDone(agentCookie, [msg({ created_at: '2027-01-01T09:00:00.000Z' })])).statusCode,
+  409, 'historical reply before follow-up creation -> 409');
+assert.equal((await markDone(agentCookie, [msg({ agent: 'OtherAgent' })])).statusCode,
+  409, "another agent's reply -> 409");
+assert.equal((await markDone(agentCookie, [msg({ sender: 'priya', agent: '' })])).statusCode,
+  409, 'Priya bot reply -> 409');
+assert.equal((await markDone(agentCookie, [msg({ sender: 'customer' })])).statusCode,
+  409, 'inbound customer message -> 409');
+assert.equal((await markDone(agentCookie, [msg({ phone: '+918888888888' })])).statusCode,
+  409, 'reply to a different customer -> 409');
+r = await markDone(agentCookie, [msg({})]);
+assert.equal(r.statusCode, 200, 'own reply after creation -> Mark Done allowed');
+const gateQuery = calls.find(c => c.url.includes('crm_messages') && c.method === 'GET');
+assert.ok(gateQuery.url.includes('agent=eq.Jasmeet') && gateQuery.url.includes('sender=eq.agent') &&
+  gateQuery.url.includes('created_at=gte.'), 'gate query is agent/sender/time filtered, not last-500 scan');
+r = await markDone(adminCookie, []);
+assert.equal(r.statusCode, 200, 'admin override allowed');
+assert.ok(auditCalls().some(c => c.body.action === 'mark_done_admin_override'), 'admin override audit-logged');
+console.log('PASS 20 Mark Done gate: own-agent + after-creation only, admin override audited');
+
+// 21) Webhook writer: inbound + Priya outbound + agent echo recorded in
+// crm_chats/crm_messages with dedupe id; DB failure never breaks Priya;
+// bad signature writes nothing
+process.env.WHATSAPP_APP_SECRET = 'test-wa-secret';
+process.env.WHATSAPP_TOKEN = 'test-wa-token';
+process.env.PHONE_NUMBER_ID = 'test-phone-id';
+function webhookReq(payloadObj, secret) {
+  const raw = JSON.stringify(payloadObj);
+  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');
+  const listeners = {};
+  return { method: 'POST', query: {}, headers: { 'x-hub-signature-256': sig },
+    on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { listeners.data(Buffer.from(raw)); fn(); } } };
+}
+function webhookRoute(dbOk) {
+  return (c) => {
+    if (c.url.includes('printwellco.in')) return { ok: true, status: 200, body: { products: [] } };
+    if (c.url.includes('graph.facebook.com'))
+      return { ok: true, status: 200, body: { messages: [{ id: 'wamid.OUT1' }] } };
+    if (!dbOk) return { ok: false, status: 500, body: { message: 'db down' } };
+    if (c.url.includes('crm_leads')) return { ok: true, status: 200,
+      body: [{ agent: 'Jasmeet', phone: '+919999999999', source: 'Meta',
+        source_lead_id: 'lead-1', created_by: 'meta' }] };
+    if (c.url.includes('crm_chats') && c.method === 'GET') return { ok: true, status: 200, body: [] };
+    return { ok: true, status: 201, body: [{ id: 77 }] };
+  };
+}
+const inboundPayload = { entry: [{ changes: [{ field: 'messages', value: {
+  contacts: [{ profile: { name: 'Cust A' }, wa_id: '919999999999' }],
+  messages: [{ from: '919999999999', id: 'wamid.IN1', timestamp: '1798761600',
+    type: 'text', text: { body: 'hoodie price?' } }],
+} }] }] };
+route = webhookRoute(true); calls = [];
+r = mockRes();
+await webhookHandler(webhookReq(inboundPayload, 'test-wa-secret'), r);
+assert.equal(r.statusCode, 200);
+const msgInserts = () => calls.filter(c => c.method === 'POST' && c.url.includes('crm_messages'));
+assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_chats') &&
+  c.body.phone === '+919999999999' && c.body.agent === 'Jasmeet'), 'chat created, assigned agent credited');
+let ins = msgInserts();
+assert.equal(ins.length, 2, 'inbound + Priya outbound both recorded');
+assert.equal(ins[0].body.sender, 'customer');
+assert.equal(ins[0].body.wa_message_id, 'wamid.IN1');
+assert.equal(ins[0].body.agent, 'Jasmeet', 'inbound visible to assigned agent');
+assert.ok(ins[0].url.includes('on_conflict=wa_message_id'), 'dedupe on WhatsApp message id');
+assert.equal(ins[1].body.sender, 'priya', 'bot reply recorded as priya, not agent');
+assert.equal(ins[1].body.agent, '', 'Priya reply credits no agent (cannot unlock Mark Done)');
+assert.equal(ins[1].body.wa_message_id, 'wamid.OUT1');
+assert.ok(calls.some(c => c.url.includes('graph.facebook.com')), 'Priya reply still sent');
+// Agent echo (shared-inbox reply) -> sender agent, assigned agent credited
+const echoPayload = { entry: [{ changes: [{ field: 'smb_message_echoes', value: {
+  message_echoes: [{ from: '910000000000', to: '919999999999', id: 'wamid.ECHO1',
+    timestamp: '1798765200', type: 'text', text: { body: 'Ji, rate bhej diya hai' } }],
+} }] }] };
+route = webhookRoute(true); calls = [];
+r = mockRes();
+await webhookHandler(webhookReq(echoPayload, 'test-wa-secret'), r);
+assert.equal(r.statusCode, 200);
+ins = msgInserts();
+assert.equal(ins.length, 1);
+assert.equal(ins[0].body.sender, 'agent');
+assert.equal(ins[0].body.agent, 'Jasmeet', 'echo credited to assigned agent (gate can unlock)');
+assert.equal(ins[0].body.wa_message_id, 'wamid.ECHO1');
+// DB down: Priya reply still goes out, webhook still 200
+route = webhookRoute(false); calls = [];
+r = mockRes();
+await webhookHandler(webhookReq(inboundPayload, 'test-wa-secret'), r);
+assert.equal(r.statusCode, 200, 'DB failure does not fail the webhook');
+assert.ok(calls.some(c => c.url.includes('graph.facebook.com')), 'Priya reply sent despite DB failure');
+// Bad signature: 401, nothing recorded, no reply
+route = webhookRoute(true); calls = [];
+r = mockRes();
+await webhookHandler(webhookReq(inboundPayload, 'wrong-secret'), r);
+assert.equal(r.statusCode, 401);
+assert.equal(calls.length, 0, 'bad signature: no DB write, no WhatsApp send');
+// Pre-004 schema (extended columns missing): falls back to core insert
+route = (c) => {
+  const base = webhookRoute(true)(c);
+  if (c.url.includes('crm_messages') && c.url.includes('on_conflict'))
+    return { ok: false, status: 400, body: { message: 'column does not exist' } };
+  return base;
+};
+calls = [];
+r = mockRes();
+await webhookHandler(webhookReq(echoPayload, 'test-wa-secret'), r);
+assert.equal(r.statusCode, 200);
+ins = msgInserts();
+assert.equal(ins.length, 2, 'extended insert failed -> core fallback insert');
+assert.ok(!('wa_message_id' in ins[1].body) && ins[1].body.sender === 'agent',
+  'core fallback still records the agent reply');
+delete process.env.WHATSAPP_APP_SECRET;
+console.log('PASS 21 webhook records inbound/Priya/echo, dedupe id, DB failure safe, bad sig 401');
+
+// 22) Partial unique indexes break PostgREST on_conflict (42P10): sql/001 +
+// sql/004 must create NON-partial unique indexes on source_lead_id /
+// wa_message_id and drop a previously created partial index of the same name
+// (mock fetch cannot catch this, so assert on the SQL text itself)
+for (const [file, index, column] of [
+  ['../sql/001_security.sql', 'crm_leads_source_lead_id_key', 'source_lead_id'],
+  ['../sql/004_mark_done_gate_and_messages.sql', 'crm_messages_wa_message_id_key', 'wa_message_id'],
+]) {
+  const sql = readFileSync(new URL(file, import.meta.url), 'utf8');
+  const create = sql.match(new RegExp(
+    'create unique index if not exists ' + index + '\\s+on [^;]+;', 'i'));
+  assert.ok(create, file + ' creates unique index ' + index);
+  assert.ok(create[0].includes('(' + column + ')'), index + ' is on ' + column);
+  assert.ok(!/\bwhere\b/i.test(create[0]),
+    index + ' must NOT be partial (on_conflict inference would fail)');
+  assert.ok(sql.includes("indexname = '" + index + "'") &&
+    sql.includes('drop index public.' + index),
+    file + ' drops a previously created partial ' + index + ' (idempotent re-run)');
+}
+assert.ok(readFileSync(new URL('../sql/001_security.sql', import.meta.url), 'utf8')
+  .includes('add column if not exists created_by'),
+  'sql/001 adds server-set crm_leads.created_by');
+console.log('PASS 22 non-partial unique indexes + partial-index drop in sql/001+004');
+
+// 23) Gate type-juggling: PATCH done:"true"/1/"1"/"TRUE" must hit the same
+// gate as done:true (PostgREST would cast them to boolean), and the value
+// written to the DB is always a real boolean
+async function markDoneValue(cookie, value, messages) {
+  route = gateRoute(messages); calls = [];
+  const rr = mockRes();
+  await dbHandler({ method: 'PATCH', query: { table: 'crm_followups', id: '5' },
+    headers: { cookie }, body: { done: value } }, rr);
+  return rr;
+}
+for (const v of ['true', 1, '1', 'TRUE', ' true ', 't', 'yes', 'on']) {
+  r = await markDoneValue(agentCookie, v, []);
+  assert.equal(r.statusCode, 409, 'done=' + JSON.stringify(v) + ' without reply -> 409');
+  assert.ok(!calls.some(c => c.method === 'PATCH' && c.url.includes('crm_followups')),
+    'no DB write for gated done=' + JSON.stringify(v));
+  assert.ok(auditCalls().some(c => c.body.action === 'mark_done_denied'),
+    'denied type-juggled Mark Done audit-logged');
+}
+r = await markDoneValue(agentCookie, 'true', [msg({})]);
+assert.equal(r.statusCode, 200, 'done:"true" with own reply -> allowed');
+assert.equal(calls.find(c => c.method === 'PATCH' && c.url.includes('crm_followups')).body.done,
+  true, 'string "true" normalized to boolean true before DB write');
+for (const v of ['false', 0, '0', null, 'garbage', {}]) {
+  r = await markDoneValue(agentCookie, v, []);
+  assert.equal(r.statusCode, 200, 'done=' + JSON.stringify(v) + ' is not-done, no gate');
+  assert.equal(calls.find(c => c.method === 'PATCH' && c.url.includes('crm_followups')).body.done,
+    false, 'done=' + JSON.stringify(v) + ' normalized to boolean false');
+}
+r = await markDoneValue(adminCookie, 'true', []);
+assert.equal(r.statusCode, 200, 'admin override also applies to done:"true"');
+assert.ok(auditCalls().some(c => c.body.action === 'mark_done_admin_override'),
+  'admin type-juggled override audit-logged');
+console.log('PASS 23 Mark Done gate cannot be type-juggled (done normalized server-side)');
+
+// 24) Echo-credit gaming via leads: agent POST cannot forge Meta identity,
+// agent PATCH cannot repoint phone/source/source_lead_id, admin can (audited),
+// and the webhook lead fallback credits only Meta/admin-created leads
+route = () => ({ ok: true, status: 201, body: [{ id: 11 }] });
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_leads' },
+  headers: { cookie: agentCookie },
+  body: { name: 'Planted', phone: '+918888888888', source: 'Meta',
+    source_lead_id: 'forged-1', created_by: 'admin', agent: 'OtherAgent' } }, r);
+assert.equal(r.statusCode, 201);
+let leadWrite = calls.find(c => c.method === 'POST' && c.url.includes('/rest/v1/crm_leads'));
+assert.equal(leadWrite.body.agent, 'Jasmeet', 'agent lead forced to self');
+assert.equal(leadWrite.body.source, 'Manual', 'agent cannot forge source=Meta');
+assert.ok(!('source_lead_id' in leadWrite.body), 'agent source_lead_id stripped on POST');
+assert.equal(leadWrite.body.created_by, 'agent', 'created_by server-set, body value ignored');
+assert.equal(leadWrite.body.phone, '+918888888888', 'agent keeps phone they entered (callable)');
+route = (c) => c.method === 'GET'
+  ? { ok: true, status: 200, body: [{ id: 11, agent: 'Jasmeet', name: 'Planted' }] }
+  : { ok: true, status: 200, body: [{ id: 11 }] };
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_leads', id: '11' },
+  headers: { cookie: agentCookie },
+  body: { phone: '+917777777777', source: 'Meta', source_lead_id: 'forged-2',
+    created_by: 'admin', status: 'Called' } }, r);
+assert.equal(r.statusCode, 200);
+leadWrite = calls.find(c => c.method === 'PATCH' && c.url.includes('crm_leads'));
+assert.ok(!('phone' in leadWrite.body) && !('source' in leadWrite.body) &&
+  !('source_lead_id' in leadWrite.body) && !('created_by' in leadWrite.body),
+  'agent PATCH strips phone/source/source_lead_id/created_by');
+assert.equal(leadWrite.body.status, 'Called', 'normal lead edit still works');
+// Admin identity edits allowed + audited (field names in audit detail)
+route = () => ({ ok: true, status: 200, body: [{ id: 11 }] });
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_leads', id: '11' },
+  headers: { cookie: adminCookie },
+  body: { phone: '+917777777777', source: 'Meta', source_lead_id: 'real-1' } }, r);
+assert.equal(r.statusCode, 200);
+leadWrite = calls.find(c => c.method === 'PATCH' && c.url.includes('crm_leads'));
+assert.equal(leadWrite.body.phone, '+917777777777', 'admin may correct lead phone');
+assert.equal(leadWrite.body.source_lead_id, 'real-1', 'admin may set source_lead_id');
+assert.ok(auditCalls().some(c => c.body.action === 'update' &&
+  ['phone', 'source', 'source_lead_id'].every(f => c.body.detail.fields.includes(f))),
+  'admin identity edit audit-logged with field names');
+route = () => ({ ok: true, status: 201, body: [{ id: 12 }] });
+calls = [];
+r = mockRes();
+await dbHandler({ method: 'POST', query: { table: 'crm_leads' },
+  headers: { cookie: adminCookie },
+  body: { name: 'AdminLead', phone: '+916666666666', source: 'Walk-in', agent: 'Jasmeet' } }, r);
+assert.equal(r.statusCode, 201);
+leadWrite = calls.find(c => c.method === 'POST' && c.url.includes('/rest/v1/crm_leads'));
+assert.equal(leadWrite.body.created_by, 'admin', 'admin lead marked created_by=admin');
+assert.ok(auditCalls().some(c => c.body.action === 'create' &&
+  c.body.detail.fields.includes('phone')), 'admin lead create audit-logged with fields');
+// Webhook fallback: only Meta/admin-created leads credit an agent
+process.env.WHATSAPP_APP_SECRET = 'test-wa-secret';
+async function echoCredit(leads) {
+  route = (c) => {
+    if (c.url.includes('crm_leads') && c.method === 'GET')
+      return { ok: true, status: 200, body: leads };
+    if (c.url.includes('crm_chats') && c.method === 'GET')
+      return { ok: true, status: 200, body: [] };
+    return { ok: true, status: 201, body: [{ id: 88 }] };
+  };
+  calls = [];
+  const rr = mockRes();
+  await webhookHandler(webhookReq(echoPayload, 'test-wa-secret'), rr);
+  assert.equal(rr.statusCode, 200);
+  const m = calls.find(c => c.method === 'POST' && c.url.includes('crm_messages'));
+  const chat = calls.find(c => c.method === 'POST' && c.url.includes('crm_chats'));
+  return { msgAgent: m.body.agent, chatAgent: chat.body.agent };
+}
+const victim = { phone: '+919999999999' };
+let credit = await echoCredit([{ ...victim, agent: 'Jasmeet', source: 'Manual', created_by: 'agent' }]);
+assert.equal(credit.msgAgent, '', 'agent-planted lead gives NO echo credit');
+assert.equal(credit.chatAgent, '', 'agent-planted lead gives NO chat visibility');
+credit = await echoCredit([{ ...victim, agent: 'Jasmeet', source: 'Manual' }]);
+assert.equal(credit.msgAgent, '', 'legacy manual lead (no creator marker) fails closed');
+credit = await echoCredit([{ ...victim, agent: 'Jasmeet', source: 'Meta', source_lead_id: 'lead-9' }]);
+assert.equal(credit.msgAgent, 'Jasmeet', 'legacy Meta lead (source+id) still credits');
+credit = await echoCredit([{ ...victim, agent: 'Jasmeet', source: 'Walk-in', created_by: 'admin' }]);
+assert.equal(credit.msgAgent, 'Jasmeet', 'admin-created lead credits its agent');
+credit = await echoCredit([
+  { ...victim, agent: 'Jasmeet', source: 'Manual', created_by: 'agent' }, // newer planted
+  { ...victim, agent: 'OtherAgent', source: 'Meta', source_lead_id: 'lead-9', created_by: 'meta' },
+]);
+assert.equal(credit.msgAgent, 'OtherAgent',
+  'newer planted lead cannot shadow the real Meta lead agent');
+delete process.env.WHATSAPP_APP_SECRET;
+console.log('PASS 24 echo credit only from Meta/admin leads; lead identity immutable for agents');
+
+console.log('ALL ACCEPTANCE TESTS PASSED (24 groups)');

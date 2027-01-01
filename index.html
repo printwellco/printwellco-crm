@@ -85,23 +85,31 @@ table{display:block;overflow-x:auto;white-space:nowrap}
 <div id="fpmsg" style="font-size:13px;margin-top:8px;color:#059669"></div></div>
 </div></div>
 <script>
-function usersDB(){try{return JSON.parse(localStorage.getItem('pwc_users')||'null')||[{name:'Tarun',email:'printsubkuch@gmail.com',phone:'9891773857',pass:localStorage.getItem('pwc_pass')||'printwell',role:'Admin'}]}catch(e){return[]}}
+function usersDB(){try{return JSON.parse(localStorage.getItem('pwc_users')||'[]')}catch(e){return[]}}
 function saveUsers(u){localStorage.setItem('pwc_users',JSON.stringify(u));}
-function doLogin(){const email=document.getElementById('loginemail').value.trim().toLowerCase();const pw=document.getElementById('pw').value;
-const u=usersDB().find(x=>x.email.toLowerCase()===email&&x.pass===pw);
-if(!u){document.getElementById('err').textContent='Incorrect email or password.';return;}
-localStorage.setItem('pwc_user',u.name);localStorage.setItem('pwc_role',u.role);localStorage.setItem('pwc_email',u.email);
+async function doLogin(){const email=document.getElementById('loginemail').value.trim().toLowerCase();const pw=document.getElementById('pw').value;
+const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',email:email,password:pw})});
+const j=await r.json().catch(function(){return{}});
+if(!r.ok||!j.user){document.getElementById('err').textContent=j.error||'Incorrect email or password.';return;}
+const u=j.user;localStorage.setItem('pwc_user',u.name);localStorage.setItem('pwc_role',u.role);localStorage.setItem('pwc_email',u.email);
 document.getElementById('login').style.display='none';
-const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+u.name;}
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+u.name;
+if(typeof dbLoad==='function')dbLoad();if(typeof loadDBAll==='function')loadDBAll();}
+async function doLogout(){try{await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})});}catch(e){}
+Object.keys(localStorage).filter(function(k){return k.indexOf('pwc_')===0}).forEach(function(k){localStorage.removeItem(k)});location.reload();}
 function forgotPass(){document.getElementById('forgotbox').style.display='block';}
 async function sendOtp(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'send',email})});const j=await r.json();document.getElementById('fpmsg').textContent=r.ok?('OTP sent to '+j.sentTo):(j.error||'OTP failed');if(r.ok){document.getElementById('fpstep1').style.display='none';document.getElementById('fpstep2').style.display='block';}}
-async function verifyOtp(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const otp=document.getElementById('fpotp').value.trim();const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'verify',email,otp})});const j=await r.json();document.getElementById('fpmsg').textContent=r.ok?'OTP verified. Now set new password.':(j.error||'Invalid OTP');if(r.ok){document.getElementById('fpstep2').style.display='none';document.getElementById('fpstep3').style.display='block';}}
+async function verifyOtp(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const otp=document.getElementById('fpotp').value.trim();const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'verify',email,otp})});const j=await r.json();if(r.ok)window._resetToken=j.resetToken;document.getElementById('fpmsg').textContent=r.ok?'OTP verified. Now set new password.':(j.error||'Invalid OTP');if(r.ok){document.getElementById('fpstep2').style.display='none';document.getElementById('fpstep3').style.display='block';}}
 async function resetPass(){const email=document.getElementById('fpemail').value.trim().toLowerCase();const n=document.getElementById('fpnew').value;const c=document.getElementById('fpconfirm').value;
-if(n.length<6){document.getElementById('fpmsg').textContent='Password must be at least 6 characters.';return;}
+if(n.length<8){document.getElementById('fpmsg').textContent='Password must be at least 8 characters.';return;}
 if(n!==c){document.getElementById('fpmsg').textContent='New password and confirm password do not match.';return;}
-const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reset',email,newpass:n})});const j=await r.json();
+const r=await fetch('/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reset',email,newpass:n,resetToken:window._resetToken||''})});const j=await r.json();
 document.getElementById('fpmsg').textContent=r.ok?'Password reset successful. Sign in now.':(j.error||'Reset failed');}
-if(localStorage.getItem('pwc_user')){document.getElementById('login').style.display='none';}
+fetch('/api/auth').then(function(r){return r.ok?r.json():null;}).then(function(j){
+if(j&&j.user){localStorage.setItem('pwc_user',j.user.name);localStorage.setItem('pwc_role',j.user.role);localStorage.setItem('pwc_email',j.user.email);
+document.getElementById('login').style.display='none';
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+j.user.name;}
+else{document.getElementById('login').style.display='';}}).catch(function(){});
 </script>
 <div class="app">
 <aside>
@@ -116,7 +124,7 @@ if(localStorage.getItem('pwc_user')){document.getElementById('login').style.disp
 <a href="#" onclick="showView('reports',this);return false">📊 Reports</a>
 <a href="#" onclick="showView('settings',this);return false">⚙ Settings</a>
 </nav>
-<div class="side-foot"><b><a href="#" onclick="Object.keys(localStorage).filter(function(k){return k.indexOf('pwc_')===0}).forEach(function(k){localStorage.removeItem(k)});location.reload()" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
+<div class="side-foot"><b><a href="#" onclick="doLogout();return false" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Bot Status</b></b><br>Assistant live on test number. Official number pending approval.</div>
 </aside>
 <main>
 <div id="mobilenav" style="display:none;gap:8px;overflow-x:auto;padding:4px 0 14px;-webkit-overflow-scrolling:touch;align-items:center">
@@ -247,7 +255,7 @@ shopRender();</script>
 <div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls.</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
-<div><b>Admin Alert Number</b><input id="adminnum" placeholder="9891773857" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
+<div><b>Admin Alert Number</b><input id="adminnum" placeholder="Admin alert number" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
 <div><b>Add Team Agent</b>
 <input id="newagname" placeholder="Agent name" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit">
 <input id="newagemail" type="email" placeholder="Agent email (login ID)" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
@@ -302,27 +310,45 @@ shopRender();</script>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><div id="reportBox" style="color:#374151;font-size:14px;line-height:2">Loading report…</div></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
-function savePass(){const cur=document.getElementById('curpass').value;const v=document.getElementById('newpass').value;const c=document.getElementById('confirmpass').value;const us=usersDB();const me=us.find(x=>x.email===(localStorage.getItem('pwc_email')||'printsubkuch@gmail.com'));if(!me||me.pass!==cur){document.getElementById('passmsg').textContent='Current password is incorrect.';return;}if(v.length<6){document.getElementById('passmsg').textContent='New password must be at least 6 characters.';return;}if(v!==c){document.getElementById('passmsg').textContent='New and confirm password do not match.';return;}me.pass=v;saveUsers(us);if(me.id)fetch('/api/db?table=crm_users&id='+me.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:v})});document.getElementById('passmsg').textContent='Password changed successfully.';}
+async function savePass(){const cur=document.getElementById('curpass').value;const v=document.getElementById('newpass').value;const c=document.getElementById('confirmpass').value;
+if(v.length<8){document.getElementById('passmsg').textContent='New password must be at least 8 characters.';return;}
+if(v!==c){document.getElementById('passmsg').textContent='New and confirm password do not match.';return;}
+const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'change-password',currentPassword:cur,newPassword:v})});
+const j=await r.json().catch(function(){return{}});
+document.getElementById('passmsg').textContent=r.ok?'Password changed successfully.':(j.error||'Password could not be changed.');}
 function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementById('adminnum').value);localStorage.setItem('pwc_remmin',document.getElementById('remmin').value);localStorage.setItem('pwc_escmin',document.getElementById('escmin').value);alert('Settings saved');}
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
-function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
-if(!name||!email||pass.length<6){alert('Name, email and 6+ character password required');return;}
-const us=usersDB();if(us.find(x=>x.email===email)){alert('This email already has a login');return;}
-us.push({name,email,phone,pass,role:'Agent'});saveUsers(us);dbSave('crm_users',{name,email,phone,pass,role:'Agent'});renderAgentList();alert('Agent login created for '+name);}
-function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1"><b>'+u.name+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+u.role+'</span><div style="color:#6b7280;font-size:12.5px">'+u.email+' | '+(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
-function removeAgent(i){const us=usersDB();us.splice(i,1);saveUsers(us);renderAgentList();}
+async function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
+if(!name||!email||pass.length<8){alert('Name, email and 8+ character password required');return;}
+const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent'})});
+const j=await r.json().catch(function(){return{}});
+if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
+if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
+function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1;min-width:160px"><b>'+u.name+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+u.role+'</span><div style="color:#6b7280;font-size:12.5px">'+u.email+' | '+(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
+async function resetAgentPassword(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
+const pass=prompt('Set a temporary password for '+u.name+' (at least 8 characters). Give it to the agent in person; the agent should change it after signing in.');
+if(pass===null)return;
+if(pass.length<8){alert('Password must be at least 8 characters.');return;}
+const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'admin-reset-password',userId:u.id,newPassword:pass})});
+const j=await r.json().catch(function(){return{}});
+alert(r.ok?('Password reset for '+u.name+'. Ask the agent to sign in and change it.'):((j&&j.error)||'Password could not be reset. Check connection.'));}
+async function removeAgent(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
+if(!confirm('Remove login for '+u.name+'?'))return;
+const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'DELETE'});
+if(!r.ok){alert('Only the admin can remove an agent login.');return;}
+if(typeof dbLoad==='function')await dbLoad();renderAgentList();}
 function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
 function addFollowup(){if(!document.getElementById('fuName').value.trim()||!document.getElementById('fuTime').value){alert('Customer name and follow-up time are required.');return;}const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:_fu.name,note:_fu.note,agent:_fu.agent,time:_fu.time,done:false})}).then(function(r){if(!r.ok)throw new Error('save');return r.json()}).then(function(rows){if(rows&&rows[0]){_fu.id=rows[0].id;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();syncDashboard();}}).catch(function(){alert('Follow-up could not save. Check connection.');});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
-function doneFu(i){const f=fuData();f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();if(f[i].id)fetch('/api/db?table=crm_followups&id='+f[i].id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done:true})}).then(function(r){if(!r.ok)alert('Could not save. Check connection and try again.');});}
+function doneFu(i){const f=fuData();if(f[i].id){fetch('/api/db?table=crm_followups&id='+f[i].id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done:true})}).then(async function(r){if(!r.ok){const j=await r.json().catch(function(){return{}});alert(j.error||'Could not save. Check connection and try again.');return;}f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();});}else{f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}}
 function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+x.name+'</b> — '+x.note+'<div style="color:#6b7280;font-size:12.5px">'+x.agent+' | '+new Date(x.time).toLocaleString('en-IN')+'</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
 function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
 function fuAlerted(){try{return JSON.parse(localStorage.getItem('pwc_fu_alerted')||'{}')}catch(e){return{}}}
 function fuKey(x){return x.id!=null?('id'+x.id):(x.name+'|'+x.time);}
 function clearFuAlert(id){const a=fuAlerted();delete a['id'+id];localStorage.setItem('pwc_fu_alerted',JSON.stringify(a));}
 function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;const alerted=fuAlerted();let changed=false;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(!t)return;const k=fuKey(x);alerted[k]=alerted[k]||{};if(t-now<=rem&&t-now>0&&!alerted[k].rem){alerted[k].rem=now;changed=true;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!alerted[k].esc){alerted[k].esc=now;changed=true;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));}
-document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'9891773857';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
+document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
 </script>
 <div class="card" id="agents"><h3>Agents</h3><div class="sub">Select an agent to see full day history and transcripts.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
@@ -612,7 +638,7 @@ document.addEventListener('DOMContentLoaded',function(){
 async function addLeadFollowup(id){var l=ALL_LEADS.find(function(x){return x.id===id;});
  var dt=document.getElementById('le_followup').value;if(!dt){alert('Select follow-up date and time.');return;}
  await fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({name:l.name+' ('+l.phone+')',agent:l.agent||localStorage.getItem('pwc_user')||'',time:dt,note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
+ body:JSON.stringify({name:l.name+' ('+l.phone+')',phone:l.phone,agent:l.agent||localStorage.getItem('pwc_user')||'',time:dt,note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
  alert('Follow-up reminder set. You will be reminded 5 minutes before.');}
 async function deleteLead(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can delete a lead.');return;}
  if(!confirm('Delete this lead permanently?'))return;
@@ -622,10 +648,10 @@ async function deleteLead(id){if(localStorage.getItem('pwc_role')!=='Admin'){ale
 <script>
 var AGENT_MSGS=[];
 async function loadAgentMsgs(){try{var rows=await (await fetch('/api/db?table=crm_messages')).json();
- if(Array.isArray(rows))AGENT_MSGS=rows.filter(function(m){return m.sender&&m.sender!=='customer';});}catch(e){}
+ if(Array.isArray(rows))AGENT_MSGS=rows.filter(function(m){return m.sender==='agent';});}catch(e){}
  if(typeof renderFu==='function')renderFu();}
-function fuReplied(x){var phone=String(x.name).replace(/\D/g,'').slice(-10);
- return AGENT_MSGS.some(function(m){return String(m.phone).replace(/\D/g,'').slice(-10)===phone;});}
+function fuReplied(x){var phone=String(x.phone||x.name).replace(/\D/g,'').slice(-10);var created=Date.parse(x.created_at||'');
+ return AGENT_MSGS.some(function(m){return m.agent===x.agent&&String(m.phone).replace(/\D/g,'').slice(-10)===phone&&(!isFinite(created)||Date.parse(m.created_at||'')>=created);});}
 var _renderFu=renderFu;
 renderFu=function(){var f=fuData();var el=document.getElementById('fuList');if(!el)return;
  el.innerHTML=f.length?f.map(function(x,i){var ok=fuReplied(x);
@@ -647,7 +673,7 @@ async function syncDashboard(){try{
   var ae=document.activeElement;if(!ae||(ae.tagName!=='INPUT'&&ae.tagName!=='SELECT')){if(typeof renderLeads==='function')renderLeads();if(typeof renderAllLeads==='function')renderAllLeads();if(typeof renderNewLeads==='function')renderNewLeads();}}
  if(Array.isArray(fus)){var today=new Date(Date.now()+19800000).toISOString().slice(0,10);
   document.getElementById('kpiFu').textContent=fus.filter(function(f){return !f.done&&String(f.time).slice(0,10)<=today;}).length;
-  localStorage.setItem('pwc_fu',JSON.stringify(fus.map(function(f){return{id:f.id,name:f.name,note:f.note,time:f.time,agent:f.agent,done:f.done};})));
+  localStorage.setItem('pwc_fu',JSON.stringify(fus.map(function(f){return{id:f.id,name:f.name,phone:f.phone,created_at:f.created_at,note:f.note,time:f.time,agent:f.agent,done:f.done};})));
   if(typeof renderFu==='function')renderFu();}
  if(Array.isArray(orders))document.getElementById('kpiOrders').textContent='₹'+orders.filter(function(o){return o.payment!=='VOIDED'&&o.payment!=='REFUNDED';}).reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN');
  if(Array.isArray(chatsDb))document.getElementById('kpiChats').textContent=chatsDb.filter(function(c){return c.status!=='Closed';}).length;

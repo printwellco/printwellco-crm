@@ -1,0 +1,159 @@
+// POST /api/auth {action:'login',email,password}
+// POST /api/auth {action:'logout'}
+// GET  /api/auth            -> current session user (or 401)
+// POST /api/auth {action:'change-password',currentPassword,newPassword}
+// POST /api/auth {action:'admin-reset-password',userId|email,newPassword}
+//   Admin-only agent lockout recovery that needs NO SMTP/OTP delivery:
+//   the admin sets a temporary password and hands it to the agent in person;
+//   the agent then changes it via change-password. Agent targets only.
+// AUTH_MODE=supabase: password checked by Supabase Auth; role/name from crm_users.
+// Legacy mode: scrypt hash in crm_users (migration window only, then dropped).
+// Either way the browser only gets an httpOnly HS256 JWT session cookie.
+import { sb, supaAuth, authMode, verifyPassword, hashPassword, issueSession, clearSession,
+  readSession, sanitizeUser, dbConfig, rateLimited, tooMany, audit } from './_lib.js';
+
+async function findUser(email) {
+  const r = await sb('crm_users?email=eq.' + encodeURIComponent(email) + '&select=*');
+  return Array.isArray(r.body) ? r.body[0] : null;
+}
+
+export default async function handler(req, res) {
+  if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
+  try {
+    if (req.method === 'GET') {
+      const s = readSession(req);
+      if (!s) return res.status(401).json({ error: 'Not signed in.' });
+      return res.status(200).json({ user: { id: s.uid, email: s.email, name: s.name, role: s.role } });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+    const { action } = req.body || {};
+
+    if (action === 'logout') {
+      const s = readSession(req);
+      clearSession(res);
+      await audit(req, s, 'logout', 'crm_users', s && s.uid);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'login') {
+      const email = String(req.body.email || '').trim().toLowerCase();
+      const password = String(req.body.password || '');
+      if (!email || !password) return res.status(400).json({ error: 'Email and password are required.' });
+      if (rateLimited(req, 'login:' + email, 10, 15 * 60 * 1000)) return tooMany(res);
+      const user = await findUser(email);
+      let ok = false;
+      if (user && authMode() === 'supabase') {
+        const r = await supaAuth('token?grant_type=password', {
+          method: 'POST', body: JSON.stringify({ email, password }),
+        });
+        // Token must belong to this CRM user (auth_user_id link), not just any account.
+        ok = r.ok && r.body && r.body.user &&
+          (!user.auth_user_id || r.body.user.id === user.auth_user_id) &&
+          String(r.body.user.email || '').toLowerCase() === email;
+      } else if (user) {
+        ok = !!user.pass_hash && verifyPassword(password, user.pass_hash);
+      }
+      // One generic error: do not reveal whether the email exists.
+      if (!ok) {
+        await audit(req, null, 'login_failed', 'crm_users', user && user.id, { email_domain: email.split('@')[1] || '' });
+        return res.status(401).json({ error: 'Incorrect email or password.' });
+      }
+      if (!issueSession(res, user)) {
+        return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
+      }
+      await audit(req, { email: user.email, role: user.role }, 'login', 'crm_users', user.id, { mode: authMode() });
+      return res.status(200).json({ user: sanitizeUser(user) });
+    }
+
+    if (action === 'change-password') {
+      const s = readSession(req);
+      if (!s) return res.status(401).json({ error: 'Not signed in.' });
+      if (rateLimited(req, 'change-password:' + s.uid, 10, 15 * 60 * 1000)) return tooMany(res);
+      const current = String(req.body.currentPassword || '');
+      const next = String(req.body.newPassword || '');
+      if (next.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      const user = await findUser(String(s.email).toLowerCase());
+      if (!user) return res.status(401).json({ error: 'Current password is incorrect.' });
+      if (authMode() === 'supabase') {
+        // Re-authenticate with current password, then update via that user token.
+        const r = await supaAuth('token?grant_type=password', {
+          method: 'POST', body: JSON.stringify({ email: user.email, password: current }),
+        });
+        if (!r.ok || !r.body || !r.body.access_token) {
+          return res.status(401).json({ error: 'Current password is incorrect.' });
+        }
+        const up = await supaAuth('user', {
+          method: 'PUT', bearer: r.body.access_token,
+          body: JSON.stringify({ password: next }),
+        });
+        if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
+      } else {
+        if (!verifyPassword(current, user.pass_hash)) {
+          return res.status(401).json({ error: 'Current password is incorrect.' });
+        }
+        const up = await sb('crm_users?id=eq.' + encodeURIComponent(user.id), {
+          method: 'PATCH', body: JSON.stringify({ pass_hash: hashPassword(next) }),
+        });
+        if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
+      }
+      await audit(req, s, 'change_password', 'crm_users', user.id, { mode: authMode() });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'admin-reset-password') {
+      const s = readSession(req);
+      if (!s) return res.status(401).json({ error: 'Not signed in.' });
+      if (s.role !== 'Admin') {
+        await audit(req, s, 'admin_reset_denied', 'crm_users', req.body.userId);
+        return res.status(403).json({ error: 'Admin access required.' });
+      }
+      if (rateLimited(req, 'admin-reset:' + s.uid, 10, 15 * 60 * 1000)) return tooMany(res);
+      const next = String(req.body.newPassword || '');
+      if (next.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      let target = null;
+      if (req.body.userId !== undefined && req.body.userId !== null && req.body.userId !== '') {
+        if (!/^\d+$/.test(String(req.body.userId))) return res.status(400).json({ error: 'Bad user id.' });
+        const r = await sb('crm_users?id=eq.' + encodeURIComponent(req.body.userId) + '&select=*');
+        target = Array.isArray(r.body) ? r.body[0] : null;
+      } else if (req.body.email) {
+        target = await findUser(String(req.body.email).trim().toLowerCase());
+      } else {
+        return res.status(400).json({ error: 'Agent user id or email is required.' });
+      }
+      if (!target) return res.status(404).json({ error: 'Agent login not found.' });
+      // Agent lockout only: an admin password is never reset from a session
+      // (use change-password, or the Supabase dashboard if fully locked out).
+      if (target.role === 'Admin') {
+        await audit(req, s, 'admin_reset_denied_admin_target', 'crm_users', target.id);
+        return res.status(403).json({ error: 'Admin passwords cannot be reset here.' });
+      }
+      if (authMode() === 'supabase') {
+        if (!target.auth_user_id) {
+          return res.status(409).json({
+            error: 'This agent login is not linked to Supabase Auth yet. Run the migration first.',
+          });
+        }
+        // Service-role Admin API: sets the password directly, no email/SMTP.
+        const up = await supaAuth('admin/users/' + encodeURIComponent(target.auth_user_id), {
+          method: 'PUT', body: JSON.stringify({ password: next }),
+        });
+        if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
+      } else {
+        const up = await sb('crm_users?id=eq.' + encodeURIComponent(target.id), {
+          method: 'PATCH',
+          body: JSON.stringify({
+            pass_hash: hashPassword(next),
+            reset_token_hash: null, reset_expires_at: null,
+          }),
+        });
+        if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
+      }
+      await audit(req, s, 'admin_reset_password', 'crm_users', target.id, { mode: authMode() });
+      return res.status(200).json({ ok: true, user: sanitizeUser(target) });
+    }
+
+    return res.status(400).json({ error: 'Unknown action.' });
+  } catch (e) {
+    return res.status(500).json({ error: 'Something went wrong. Try again.' });
+  }
+}

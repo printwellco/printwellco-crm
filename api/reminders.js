@@ -2,7 +2,7 @@ export default async function handler(req, res) {
   // Fail closed: without CRON_SECRET set in Vercel env, send nothing (503) rather than run unauthenticated.
   if (!process.env.CRON_SECRET) return res.status(503).json({error:'CRON_SECRET not configured'});
   if (req.headers['x-cron-secret'] !== process.env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET) return res.status(401).json({error:'unauthorized'});
-  const base = process.env.SUPABASE_URL, key = process.env.SUPABASE_ANON_KEY;
+  const base = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const H = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
   const users = await (await fetch(base + '/rest/v1/crm_users?select=*', { headers: H })).json();
   const fus = await (await fetch(base + '/rest/v1/crm_followups?select=*&done=eq.false', { headers: H })).json();
