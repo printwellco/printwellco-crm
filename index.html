@@ -53,7 +53,7 @@ input,select{font-size:16px!important}
 .kpi{padding:15px}.kpi .num{font-size:24px}
 .pipe{grid-template-columns:repeat(2,1fr)}
 .card{padding:16px;border-radius:16px}
-#inboxGrid{display:flex!important;flex-direction:column}
+#inbox>div:nth-of-type(2){display:flex!important;flex-direction:column}
 #chatlist{max-height:300px}
 #custinfo{border-left:none!important;border-top:1px solid #eee9fb}
 table{display:block;overflow-x:auto;white-space:nowrap}
@@ -145,7 +145,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="priyaDummyTest()">Test Priya (Dummy Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
-<div id="inboxGrid" style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
+<div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
 <div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
 <input id="chatSearch" oninput="renderList()" placeholder="🔍 Search by name, number or channel" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
@@ -352,7 +352,7 @@ function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementB
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
 async function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
 if(!name||!email||pass.length<8){alert('Name, email and 8+ character password required');return;}
-const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}})})});
+const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}}})});
 const j=await r.json().catch(function(){return{}});
 if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
@@ -773,7 +773,7 @@ document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRigh
 <script>
 async function loadDBAll(){try{
  var c=await (await fetch('/api/db?table=crm_campaigns')).json();
- if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+(window._metaInsightsError?' · '+window._metaInsightsError:'');}
+ if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
  if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
  return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.customer_name||x.name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
@@ -2146,8 +2146,7 @@ async function autoSync30(){
      var cs=j&&j.campaign_sync;
      var insErr=cs&&cs.insights_ok===false;
      var sl=document.getElementById('metaSyncLabel');
-     window._metaInsightsError=insErr?('Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'')):null;
-     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · '+window._metaInsightsError;
+     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'');
     if(so&&j&&j.ok===false)so.textContent='Auto-sync: Meta lead fetch is blocked'+(j.graph_error&&j.graph_error.code?' (Graph error '+j.graph_error.code+')':'')+'. '+(j.hint||'Check Leads Access for the Page, then Import Meta Form Leads.')+(insErr?' Insights: '+(cs.insights_hint||'sync failed.'):'');
     else if(so&&insErr)so.textContent='Auto-sync: campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+'. '+(cs.insights_hint||'');
     else if(so&&j&&j.inserted>0)so.textContent='Auto-sync: '+j.inserted+' new Meta lead(s) imported.';
@@ -2306,5 +2305,260 @@ async function whatsappIntegrateStatus(){
 function priyaDummyTest(){
  whatsappStatusText('Priya dummy test (nothing was sent): Customer: "Hoodie price?" · Priya: "Hello! I am Priya from Print Well Co. Hoodie price depends on quantity — how many pieces do you need?" This is a dummy preview only; real chats arrive in the shared inbox above.');
 }
+</script>
+<script>
+/* builder-20270102 agent-dashboard: agent-wise metrics + follow-up list.
+   Server-enforced scope: this reads only /api/db tables crm_leads,
+   crm_followups and crm_users. api/db.js already scopes agent sessions to
+   agent = their own name (leads/follow-ups) and to their own crm_users row,
+   so an agent's browser never receives another agent's data. Admin sessions
+   receive all rows and see every agent. The client-side own-name filter
+   below is defence in depth only, never the enforcement.
+   Refresh: hooked into refreshAll(), which the existing 30-second
+   autoSync30() calls after every Meta sync, so this panel auto-refreshes
+   every 30 seconds with no manual step. English-only, labelled colours. */
+/*agent-dash-pure-start*/
+function adStatus(l){return String((l&&l.status)||'New').trim()||'New';}
+function adBucket(l){var s=adStatus(l).toLowerCase();
+ if(s==='order confirmed'||s==='order confirm'||s==='delivered')return 'matured';
+ if(s==='in conversation'||s==='preview sent')return 'inProgress';
+ if(s==='lost')return 'lost';
+ return 'unattended';} /* New / empty / unknown stage = not yet worked */
+function adFuTime(f){var t=String((f&&f.time)||'');
+ if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t))t+=(t.length===16?':00':'')+'+05:30';
+ var ms=Date.parse(t);return isNaN(ms)?0:ms;}
+function adISTDay(ms){return ms?new Date(ms+19800000).toISOString().slice(0,10):'';}
+function adCleanNote(n){return String(n||'').replace(/ \[(reminded|escalated):[^\]]*\]/g,'').trim();}
+function adCustomer(f){return String((f&&f.name)||'Customer').replace(/\s*\([^)]*\)\s*$/,'').trim()||'Customer';}
+function adLast10(p){return String(p||'').replace(/\D/g,'').slice(-10);}
+function adMatchLead(f,leads){
+ var raw=String((f&&f.phone)||''),ag=String((f&&f.agent)||'').trim();
+ var ph=/^(fb|ig):/.test(raw)?'':adLast10(raw),nm=adCustomer(f).toLowerCase();
+ function pick(list){var own=list.filter(function(l){return String(l.agent||'').trim()===ag;});
+  var use=own.length?own:list;return use.length?use[use.length-1]:null;}
+ if(ph.length===10){var byPhone=leads.filter(function(l){return !/^(fb|ig):/.test(String(l.phone||''))&&adLast10(l.phone)===ph;});
+  if(byPhone.length)return pick(byPhone);}
+ var byName=leads.filter(function(l){return String(l.name||'').trim().toLowerCase()===nm;});
+ return pick(byName);}
+function adPriority(f,lead,now){
+ var t0=adFuTime(f),mins0=t0?(t0-now)/60000:Infinity;
+ if(mins0<0)return['b-hi','▲ High'];
+ if(mins0<=30)return['b-hi','▲ High'];
+ if(lead&&typeof window!=='undefined'&&window.__crmUI&&window.__crmUI.priority)
+  return window.__crmUI.priority(lead);
+ var v=lead?(Number(lead.value)||0):0,mins=t0?mins0:Infinity;
+ if(mins<0||v>=10000)return['b-hi','▲ High'];
+ if(mins<=1440||v>=3000)return['b-med','◆ Medium'];
+ return['b-low','▽ Low'];}
+function adNextAction(f,lead,now){
+ var t=adFuTime(f),mins=t?(t-now)/60000:Infinity,s=lead?adStatus(lead).toLowerCase():'';
+ if(!t)return 'Set a follow-up time, then call the customer.';
+ if(mins<0)return 'Call now — follow-up is overdue, then update the lead status.';
+ if(mins<=30)return 'Call within 30 minutes at the promised time.';
+ if(s==='preview sent')return 'Confirm preview approval and payment.';
+ if(s==='in conversation')return 'Continue the conversation and confirm requirement and quantity.';
+ if(s==='new'||!lead)return 'First contact — call or WhatsApp and confirm the requirement.';
+ return 'Follow up as noted and update the lead status.';}
+/* Metrics definitions (exact):
+   total       = leads assigned to the agent, every status.
+   unattended  = status New / empty / unknown (assigned, not yet worked).
+   inProgress  = In Conversation + Preview Sent.
+   matured     = Order Confirmed + Delivered (converted).
+   lost        = Lost.
+   followups   = pending (not done) follow-ups; overdue = due time passed;
+                 dueToday = due on today's IST date and not overdue.
+   conversion  = matured / total. */
+function adCompute(leads,followups,users,role,me,now){
+ leads=Array.isArray(leads)?leads:[];followups=Array.isArray(followups)?followups:[];
+ users=Array.isArray(users)?users:[];now=now||Date.now();
+ var isAdmin=role==='Admin';
+ if(!isAdmin){ /* defence in depth; server already scoped the rows */
+  leads=leads.filter(function(l){return String(l.agent||'').trim()===me;});
+  followups=followups.filter(function(f){return String(f.agent||'').trim()===me;});
+  users=users.filter(function(u){return String(u.name||'').trim()===me;});}
+ var names=[],adminNames={};
+ users.forEach(function(u){var n=String(u.name||'').trim();
+  if(n&&u.role==='Admin')adminNames[n]=1;
+  if(n&&u.role==='Agent'&&names.indexOf(n)<0)names.push(n);});
+ if(me&&isAdmin)adminNames[me]=1;
+ if(isAdmin){ /* stale/removed agent names visible; admin never an agent card */
+  leads.concat(followups).forEach(function(r){var n=String(r.agent||'').trim();
+   if(n&&!adminNames[n]&&names.indexOf(n)<0)names.push(n);});}
+ else if(me&&names.indexOf(me)<0)names.push(me);
+ function rowFor(name){
+  var mine=leads.filter(function(l){return String(l.agent||'').trim()===name;});
+  var fus=followups.filter(function(f){return String(f.agent||'').trim()===name&&!f.done;});
+  var r={agent:name,total:mine.length,unattended:0,inProgress:0,matured:0,lost:0,
+   followups:fus.length,overdue:0,dueToday:0,conversion:0};
+  mine.forEach(function(l){r[adBucket(l)]++;});
+  var today=adISTDay(now);
+  fus.forEach(function(f){var t=adFuTime(f);
+   if(t&&t<now)r.overdue++;else if(adISTDay(t)===today)r.dueToday++;});
+  r.conversion=r.total?Math.round(r.matured/r.total*100):0;
+  return r;}
+ var rows=names.map(rowFor);
+ var unassigned=null;
+ if(isAdmin){
+  var ul=leads.filter(function(l){return !String(l.agent||'').trim();});
+  var uf=followups.filter(function(f){return !String(f.agent||'').trim()&&!f.done;});
+  unassigned={agent:'Unassigned',total:ul.length,unattended:0,inProgress:0,
+   matured:0,lost:0,followups:uf.length,overdue:0,dueToday:0,conversion:0};
+  ul.forEach(function(l){unassigned[adBucket(l)]++;});
+  var today2=adISTDay(now);
+  uf.forEach(function(f){var t=adFuTime(f);
+   if(t&&t<now)unassigned.overdue++;else if(adISTDay(t)===today2)unassigned.dueToday++;});
+  unassigned.conversion=unassigned.total?Math.round(unassigned.matured/unassigned.total*100):0;}
+ var adminHeld=null;
+ if(isAdmin){
+  var hl=leads.filter(function(l){return adminNames[String(l.agent||'').trim()];});
+  var hf=followups.filter(function(f){return adminNames[String(f.agent||'').trim()]&&!f.done;});
+  adminHeld={agent:'Admin-held — reassign',total:hl.length,unattended:0,inProgress:0,
+   matured:0,lost:0,followups:hf.length,overdue:0,dueToday:0,conversion:0};
+  hl.forEach(function(l){adminHeld[adBucket(l)]++;});
+  var today3=adISTDay(now);
+  hf.forEach(function(f){var t=adFuTime(f);
+   if(t&&t<now)adminHeld.overdue++;else if(adISTDay(t)===today3)adminHeld.dueToday++;});
+  adminHeld.conversion=adminHeld.total?Math.round(adminHeld.matured/adminHeld.total*100):0;}
+ var pending=followups.filter(function(f){return !f.done;}).slice()
+  .sort(function(a,b){return (adFuTime(a)||Infinity)-(adFuTime(b)||Infinity);})
+  .map(function(f){var lead=adMatchLead(f,leads);var t=adFuTime(f);
+   return {id:f.id,customer:adCustomer(f),agent:String(f.agent||'').trim()||'Unassigned',
+    phone:(f.phone||(lead&&lead.phone)||''),due:t,overdue:!!(t&&t<now),
+    priority:adPriority(f,lead,now),
+    requirement:(lead&&lead.requirement)||adCleanNote(f.note)||'-',
+    note:adCleanNote(f.note),status:lead?adStatus(lead):'',
+    nextAction:adNextAction(f,lead,now)};});
+ var totals={total:leads.length,unattended:0,inProgress:0,matured:0,lost:0,
+  followups:pending.length,overdue:pending.filter(function(f){return f.overdue;}).length};
+ leads.forEach(function(l){totals[adBucket(l)]++;});
+ return {isAdmin:isAdmin,rows:rows,unassigned:unassigned,adminHeld:adminHeld,pending:pending,totals:totals};}
+/*agent-dash-pure-end*/
+(function(){
+"use strict";
+var _adBusy=false,_adLast=0;
+function adBadge(cls,label){return '<span class="bdg '+cls+'">'+esc(label)+'</span>';}
+function adMetric(label,value,cls){
+ return '<div style="flex:1;min-width:86px;background:#fbfaff;border:1px solid #eee9fb;border-radius:12px;padding:9px 10px">'
+  +'<div style="font-size:20px;font-weight:800;line-height:1.1">'+value+'</div>'
+  +'<div style="margin-top:4px">'+adBadge(cls,label)+'</div></div>';}
+function adCard(r,sub){
+ return '<div style="border:1px solid #e2ddf5;border-top:5px solid '+(r.overdue?'#ef4444':r.unattended?'#f59e0b':'#22c55e')
+  +';border-radius:16px;padding:14px;background:#fff;min-width:0">'
+  +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">'
+  +'<b style="font-size:16px">'+esc(r.agent)+'</b>'
+  +adBadge('b-conf','✓ Matured / Converted: '+r.matured+' ('+r.conversion+'%)')+'</div>'
+  +(sub?'<div style="color:#6b7280;font-size:12.5px;margin-top:3px">'+esc(sub)+'</div>':'')
+  +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:11px">'
+  +adMetric('● Total Leads',r.total,'b-new')
+  +adMetric('⚠ Unattended',r.unattended,r.unattended?'b-soon':'b-low')
+  +adMetric('◐ In Progress',r.inProgress,'b-conv')
+  +adMetric('✓ Matured',r.matured,'b-conf')
+  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+  +adMetric('◷ Follow-ups Pending',r.followups,'b-pend')
+  +adMetric('⚠ Overdue',r.overdue,r.overdue?'b-over':'b-low')
+  +adMetric('⏰ Due Today',r.dueToday,r.dueToday?'b-soon':'b-low')
+  +adMetric('✕ Lost',r.lost,'b-lost')
+  +'</div></div>';}
+function adFuRow(f,isAdmin){
+ var state=f.overdue?adBadge('b-over','⚠ Overdue')
+  :(f.due&&f.due-Date.now()<=1800000)?adBadge('b-soon','⏰ Due soon')
+  :adBadge('b-pend','◷ Scheduled');
+ var phone=String(f.phone||'');
+ var contact=/^(fb|ig):/.test(phone)
+  ?'<span style="color:#6b7280;font-size:12.5px">'+(phone.indexOf('fb:')===0?'Facebook customer — reply in Inbox':'Instagram customer — reply in Inbox')+'</span>'
+  :(adLast10(phone).length===10
+    ?'<a class="actbtn act-call" href="tel:+91'+adLast10(phone)+'">📞 Call</a> '
+     +'<a class="actbtn act-wa" target="_blank" rel="noopener" href="https://wa.me/91'+adLast10(phone)+'">💬 WhatsApp</a>'
+    :'');
+ return '<div style="border:1px solid #eee9fb;border-left:5px solid '+(f.overdue?'#ef4444':'#93c5fd')
+  +';border-radius:12px;padding:11px 13px;margin-bottom:8px;background:'+(f.overdue?'#fef2f2':'#fff')+'">'
+  +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+  +'<b>'+esc(f.customer)+'</b>'+state
+  +adBadge(f.priority[0],f.priority[1]+' priority')
+  +(isAdmin?adBadge('b-agent','👤 '+f.agent):'')
+  +(f.status?adBadge('b-src','● '+f.status):'')
+  +'<span style="margin-left:auto;font-weight:700;font-size:13px;white-space:nowrap">'
+  +(f.due?esc(fuDisplay(new Date(f.due).toISOString()))+' IST':'No due time')+'</span></div>'
+  +'<div style="font-size:13.5px;margin-top:6px"><b>Requirement:</b> '+esc(f.requirement)+'</div>'
+  +(f.note&&f.note!==f.requirement?'<div style="font-size:13px;color:#4b5563;margin-top:2px"><b>Note:</b> '+esc(f.note)+'</div>':'')
+  +'<div style="font-size:13.5px;margin-top:4px"><b>Next action:</b> '+esc(f.nextAction)+'</div>'
+  +(contact?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+contact+'</div>':'')
+  +'</div>';}
+function adRender(data){
+ var host=document.getElementById('agentDashBody');if(!host)return;
+ var title=document.getElementById('agentDashTitle');
+ var sub=document.getElementById('agentDashSub');
+ var me=localStorage.getItem('pwc_user')||'';
+ if(title)title.textContent=data.isAdmin?'Agent-wise Dashboard':'My Dashboard — '+me;
+ if(sub)sub.textContent=(data.isAdmin
+   ?'Every agent at a glance. Unattended = New leads not yet worked. In Progress = In Conversation + Preview Sent. Matured = Order Confirmed + Delivered.'
+   :'Your leads and follow-ups only. Unattended = New leads not yet worked. In Progress = In Conversation + Preview Sent. Matured = Order Confirmed + Delivered.')
+  +' Auto-refreshes every 30 seconds (latest 1000 records). Updated '
+  +new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'})+' IST.';
+ var cards=data.rows.map(function(r){return adCard(r,'');}).join('');
+ if(data.isAdmin&&data.unassigned&&(data.unassigned.total||data.unassigned.followups))
+  cards+=adCard(data.unassigned,'Not assigned to any agent yet — assign these first.');
+ if(data.isAdmin&&data.adminHeld&&(data.adminHeld.total||data.adminHeld.followups))
+  cards+=adCard(data.adminHeld,'Held by admin after agent removal — reassign to an agent. Admin is never counted as an agent.');
+ if(!cards)cards='<p style="color:#6b7280">No agents yet. Add agent logins in Settings; their leads and follow-ups will appear here automatically.</p>';
+ var t=data.totals;
+ var totals='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px">'
+  +adBadge('b-new','● Total Leads: '+t.total)
+  +adBadge(t.unattended?'b-soon':'b-low','⚠ Unattended: '+t.unattended)
+  +adBadge('b-conv','◐ In Progress: '+t.inProgress)
+  +adBadge('b-conf','✓ Matured / Converted: '+t.matured)
+  +adBadge('b-pend','◷ Follow-ups Pending: '+t.followups)
+  +adBadge(t.overdue?'b-over':'b-low','⚠ Overdue Follow-ups: '+t.overdue)
+  +'</div>';
+ var list=data.pending.slice(0,50).map(function(f){return adFuRow(f,data.isAdmin);}).join('');
+ if(data.pending.length>50)
+  list+='<p style="color:#6b7280;font-size:13px">Showing the 50 earliest follow-ups of '+data.pending.length+'. Clear overdue ones first.</p>';
+ if(!list)list='<p style="color:#059669;font-weight:600">✓ No pending follow-ups. Everything is up to date.</p>';
+ host.innerHTML=totals
+  +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px">'+cards+'</div>'
+  +'<h4 style="margin:18px 0 4px">'+(data.isAdmin?'All Pending Follow-ups — earliest first':'My Follow-up List — earliest first')+'</h4>'
+  +'<div style="color:#6b7280;font-size:13px;margin-bottom:10px">Overdue first, then due time. Each item shows priority, requirement and the next action.</div>'
+  +list;}
+async function loadAgentDash(force){
+ if(_adBusy||!localStorage.getItem('pwc_user'))return;
+ if(window._crmView&&window._crmView!=='dashboard')return;
+ var now=Date.now();
+ if(!force&&now-_adLast<20000)return;
+ _adBusy=true;_adLast=now;
+ try{
+  var res=await Promise.all(['crm_leads','crm_followups','crm_users'].map(function(t){
+   return fetch('/api/db?table='+t).then(function(r){return r.json();}).catch(function(){return null;});}));
+  if(Array.isArray(res[0])&&Array.isArray(res[1])&&Array.isArray(res[2]))
+   adRender(adCompute(res[0],res[1],res[2],
+    localStorage.getItem('pwc_role')||'',localStorage.getItem('pwc_user')||'',Date.now()));
+  else{var _s=document.getElementById('agentDashSub');
+   if(_s)_s.textContent='Could not refresh — showing last data. Retrying automatically every 30 seconds.';}
+ }catch(e){var _s2=document.getElementById('agentDashSub');
+  if(_s2)_s2.textContent='Could not refresh — showing last data. Retrying automatically every 30 seconds.';}
+ _adBusy=false;}
+window.loadAgentDash=loadAgentDash;
+document.addEventListener('DOMContentLoaded',function(){
+ if(document.getElementById('agentDash'))return;
+ var card=document.createElement('div');
+ card.className='card';card.id='agentDash';card.style.marginTop='16px';
+ card.innerHTML='<h3 id="agentDashTitle">Agent-wise Dashboard</h3>'
+  +'<div class="sub" id="agentDashSub">Loading agent metrics…</div>'
+  +'<div id="agentDashBody"><p style="color:#6b7280">Loading…</p></div>';
+ var anchor=document.getElementById('kpiExtra')||document.querySelector('.kpis');
+ if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(card,anchor.nextSibling);
+ else{var main=document.querySelector('main');if(main)main.appendChild(card);}
+ if(window._crmView&&window._crmView!=='dashboard')card.style.display='none';
+ loadAgentDash(true);
+});
+/* 30-second auto-refresh: autoSync30() -> refreshAll(true) -> here.
+   Also refresh immediately when the Dashboard tab is opened. */
+if(typeof refreshAll==='function'){var _adRefresh=refreshAll;
+ refreshAll=function(force){_adRefresh(force);loadAgentDash(false);};}
+if(typeof showView==='function'){var _adShow=showView;
+ showView=function(v,el){_adShow(v,el);
+  var c=document.getElementById('agentDash');
+  if(c)c.style.display=(v==='dashboard'?'':'none');
+  if(v==='dashboard')loadAgentDash(true);};}
+})();
 </script>
 </body></html>
