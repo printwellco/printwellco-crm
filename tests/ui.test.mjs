@@ -242,4 +242,22 @@ ok(html.includes('New leads per month (all time)') && html.includes('byMonth'),
 ok(html.includes('recorded===false') && html.includes('Do not send it again'),
   'sent-but-not-recorded warning surfaced');
 ok(html.includes("String(m.phone||'').trim()===idn"), 'UI fuReplied exact channel identity (matches server gate)');
+
+// Tarun 2027-01-02: Lead Trend / Leads by Source / Revenue Trend graphs on top
+const _ord=['id="analytics"','<h4>Leads Trend</h4>','<h4>Leads by Source</h4>','<h4>Revenue Trend</h4>','id="anKpis"','<h4>Lead Pipeline</h4>','Pivot — Agent','class="kpis"','Recent Leads'];
+ok(_ord.every((x,i)=>i===0||html.indexOf(_ord[i-1])<html.indexOf(x)),
+  'dashboard order: top graphs, then KPIs, remaining graphs, pivots, main KPIs, tables');
+ok(html.includes('an-topgrid') && html.includes('@media(max-width:700px){.an-topgrid{grid-template-columns:1fr}'),
+  'top graphs responsive: 3-col desktop, stacked mobile');
+ok(html.includes('an-top-source') && html.includes('an-top-revenue'),
+  'top graphs colour-coded (purple trend, amber source, green revenue)');
+
+ok(html.includes('.an-bar{flex:1;min-width:0') && html.includes('.an-x span{flex:1;min-width:0'),
+  '30-day bars shrink to card width (no overflow in 3-col top grid)');
+ok(html.indexOf('.an-box{border:')<html.indexOf('.an-box.an-top{border-top:5px'),
+  'top graph accent borders win CSS cascade over .an-box');
+ok(html.indexOf('.an-hbar{display:grid')<html.indexOf('@media(max-width:700px){.an-hbar{'),
+  'mobile hbar override after base rule (not dead code)');
+ok(html.includes("classList.add('no-revenue')") && html.includes('.an-topgrid.no-revenue{grid-template-columns:1fr 1fr}'),
+  'agent view (revenue hidden) top grid collapses to 2 columns, no blank track');
 console.log('ALL UI TESTS PASSED (' + n + ' checks)');
