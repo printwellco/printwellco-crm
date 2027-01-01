@@ -407,3 +407,71 @@ ok(html.includes('id="inboxGrid"') && html.includes('#inboxGrid{display:flex') &
 ok(html.includes('_metaInsightsError'),
   'insights error persists across loadDBAll sync-label refresh');
 console.log('META CAMPAIGNS FIX UI CHECKS PASSED');
+
+// Campaign rows clickable (2027-01-02): dashboard Pivot Campaign
+// Performance rows, Meta Campaigns rows and ROAS/CPC/Performance graph
+// bars all open the existing metaDetail modal; keyboard + hover too.
+ok(html.includes('onclick="metaPivotDetailRow(\'+idx+\')"') &&
+   html.includes('globalThis._anCampaignRows=rows'),
+  'pivot campaign rows wired to metaDetail modal via metaPivotDetailRow');
+ok(html.includes('<tr class="tot"><td>All Campaigns</td>') &&
+   !html.includes('<tr class="tot camp-clickable"') &&
+   !/class="tot"[^>]*onclick/.test(html),
+  'pivot All Campaigns total row stays a plain non-clickable row');
+ok(html.includes('.camp-clickable{cursor:pointer}') &&
+   html.includes('tr.camp-clickable:hover td') &&
+   html.includes('div.camp-clickable:hover') &&
+   html.includes('.camp-clickable:focus-visible'),
+  'clickable campaign rows/bars have cursor, hover and focus styles');
+{
+  const start=html.indexOf('function metaRevenueByCampaign()');
+  const end=html.indexOf("document.addEventListener('DOMContentLoaded',renderMeta);",start);
+  const code=html.slice(start,end);
+  const els={};['metaSearch','metaStatus','metaSort','metaFrom','metaTo','metaTotals','metaGraphs','metaRows','metaModal','metaModalBody']
+    .forEach(id=>els[id]={value:id==='metaSort'?'date':'',innerHTML:'',textContent:'',style:{}});
+  globalThis._metaGraphRows=[];globalThis._anCampaignRows=[];
+  const fn=new Function('document','META_CAMPAIGNS','ALL_LEADS','esc','els',
+    code+';renderMeta();return {els:els,metaGraphDetail:metaGraphDetail,metaPivotDetailRow:metaPivotDetailRow,metaDetailRow:metaDetailRow};');
+  const escFn=x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const out=fn({getElementById:id=>els[id]},
+    [{name:'Hoodies Lead Form',date:'2026-12-31',status:'PAUSED',views:605,reach:531,clicks:0,spent:403.85,result:16,budget:300},
+     {name:'Older Campaign',date:'2026-11-01',status:'ACTIVE',views:900,reach:800,clicks:50,spent:1000,result:20,budget:500}],
+    [],escFn,els);
+  const key="onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}\"";
+  ok(out.els.metaRows.innerHTML.includes('class="camp-clickable" tabindex="0" role="button"') &&
+     out.els.metaRows.innerHTML.includes('onclick="metaDetailRow(0)"') &&
+     out.els.metaRows.innerHTML.includes(key),
+    'Meta Campaigns rows clickable + Enter/Space keyboard');
+  ok(out.els.metaGraphs.innerHTML.includes('class="camp-clickable" tabindex="0" role="button"') &&
+     out.els.metaGraphs.innerHTML.includes('onclick="metaGraphDetail(0)"') &&
+     out.els.metaGraphs.innerHTML.includes(key),
+    'ROAS/CPC/Performance graph bars clickable + Enter/Space keyboard');
+  ok(globalThis._metaGraphRows.length>=3 &&
+     globalThis._metaGraphRows.every(c=>c&&c.name),
+    'graph bar registry maps every bar to its own campaign');
+  out.metaGraphDetail(0);
+  ok(out.els.metaModal.style.display==='flex' &&
+     out.els.metaModalBody.innerHTML.includes(globalThis._metaGraphRows[0].name),
+    'graph bar click opens metaDetail modal for that campaign');
+  // Pivot row with real crm_campaigns fields maps start_date/budget/views.
+  globalThis._anCampaignRows=[
+    {name:'Hoodies Lead Form',start_date:'2026-12-31T00:00:00',status:'PAUSED',views:605,reach:531,clicks:null,spent:403.85,result:16,budget:300},
+    {name:'Lead Only Campaign',start_date:'2027-01-01',status:'Leads synced',views:null,reach:null,clicks:null,spent:null,result:7,budget:null}];
+  out.metaPivotDetailRow(0);
+  ok(out.els.metaModalBody.innerHTML.includes('Hoodies Lead Form') &&
+     out.els.metaModalBody.innerHTML.includes('2026-12-31') &&
+     out.els.metaModalBody.innerHTML.includes('Budget 300') &&
+     out.els.metaModalBody.innerHTML.includes('605') &&
+     out.els.metaModalBody.innerHTML.includes('531'),
+    'pivot click maps start_date, budget, views, reach into modal');
+  // Lead-only pivot row: unknown metrics show —, never fake zeros.
+  out.metaPivotDetailRow(1);
+  const body=out.els.metaModalBody.innerHTML;
+  ok(body.includes('Lead Only Campaign') && body.includes('Budget —') &&
+     (body.match(/<b>—<\/b>/g)||[]).length>=3 &&
+     body.includes('not recorded yet') && !body.includes('₹0</b><div style="color:#6b7280;font-size:12px">Spent'),
+    'lead-only pivot click shows — for unknown views/reach/spent/budget');
+  out.metaPivotDetailRow(99);
+  ok(out.els.metaModalBody.innerHTML===body,'out-of-range pivot index is a safe no-op');
+}
+console.log('CAMPAIGN CLICKABLE CHECKS PASSED');

@@ -53,7 +53,7 @@ input,select{font-size:16px!important}
 .kpi{padding:15px}.kpi .num{font-size:24px}
 .pipe{grid-template-columns:repeat(2,1fr)}
 .card{padding:16px;border-radius:16px}
-#inbox>div:nth-of-type(2){display:flex!important;flex-direction:column}
+#inboxGrid{display:flex!important;flex-direction:column}
 #chatlist{max-height:300px}
 #custinfo{border-left:none!important;border-top:1px solid #eee9fb}
 table{display:block;overflow-x:auto;white-space:nowrap}
@@ -145,7 +145,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="priyaDummyTest()">Test Priya (Dummy Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
-<div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
+<div id="inboxGrid" style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
 <div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
 <input id="chatSearch" oninput="renderList()" placeholder="🔍 Search by name, number or channel" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
@@ -352,7 +352,7 @@ function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementB
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
 async function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
 if(!name||!email||pass.length<8){alert('Name, email and 8+ character password required');return;}
-const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}}})});
+const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}})})});
 const j=await r.json().catch(function(){return{}});
 if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
@@ -463,6 +463,11 @@ table.an-pivot th:last-child{border-radius:0 10px 0 0}
 table.an-pivot td{padding:9px 8px;text-align:right;border-bottom:1px solid #f0ecfb}
 table.an-pivot td:first-child{text-align:left;font-weight:700}
 table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid #5b21b6}
+.camp-clickable{cursor:pointer}
+tr.camp-clickable:hover td{background:#f5f3ff}
+div.camp-clickable{border-radius:8px;padding:2px 4px;margin-left:-4px;margin-right:-4px}
+div.camp-clickable:hover{background:#f5f3ff}
+.camp-clickable:focus-visible{outline:2px solid #7c3aed;outline-offset:-2px}
 .an-pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:11.5px;font-weight:800;white-space:nowrap}
 .an-empty{color:#6b6486;font-size:13px;padding:18px 4px;text-align:center}
 .kpis .kpi:nth-child(1){border-top:5px solid #2563eb}.kpis .kpi:nth-child(2){border-top:5px solid #f59e0b}
@@ -498,7 +503,7 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 </div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered.</div><div class="an-scroll" id="anPivotAgent"></div></div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Source × Performance</h4><div class="sub">Which source brings orders, not just leads</div><div class="an-scroll" id="anPivotSource"></div></div>
-<div class="an-box" id="anCampaignBox"><h4>Pivot — Campaign Performance</h4><div class="sub">Spend, clicks, results and cost per result by campaign</div><div class="an-scroll" id="anPivotCampaign"></div></div>
+<div class="an-box" id="anCampaignBox"><h4>Pivot — Campaign Performance</h4><div class="sub">Spend, clicks, results and cost per result by campaign — click a campaign row for full details</div><div class="an-scroll" id="anPivotCampaign"></div></div>
 </div>
 <div class="kpis">
 <div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta" id="deltaLeads" style="color:#1d4ed8">—</div></div>
@@ -644,7 +649,8 @@ function metaBars(title,sub,rows,getVal,fmt,color){
  var max=vals.length?Math.max.apply(null,vals):0;
  var body=rows.slice(0,10).map(function(c){var v=getVal(c);
   var w=(v!==null&&v>0&&max>0)?Math.max(2,Math.round(v/max*100)):0;
-  return '<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0" title="'+esc(c.name)+'">'+esc(c.name)+'</span><b>'+fmt(v,c)+'</b></div>'
+  var gi=(globalThis._metaGraphRows=globalThis._metaGraphRows||[]).push(c)-1;
+  return '<div class="camp-clickable" tabindex="0" role="button" aria-label="View campaign details: '+esc(c.name)+'" onclick="metaGraphDetail('+gi+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}" style="margin:9px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0" title="'+esc(c.name)+'">'+esc(c.name)+'</span><b>'+fmt(v,c)+'</b></div>'
   +'<div style="height:10px;background:#ede9fe;border-radius:99px;overflow:hidden;margin-top:4px"><div style="height:100%;width:'+w+'%;background:'+color+';border-radius:99px"></div></div></div>';}).join('');
  return '<div style="border:1px solid #e7e1f8;border-top:5px solid '+color+';border-radius:14px;padding:16px;background:#fff;min-width:0"><h4 style="margin:0 0 4px">'+title+'</h4><div style="color:#6b7280;font-size:12.5px;margin-bottom:8px">'+sub+'</div>'
  +(body||'<p style="color:#6b7280;font-size:13px">No campaign data yet.</p>')
@@ -671,20 +677,31 @@ function renderMeta(){
  var byRoas=metaPinRecent(rows.slice().sort(function(a,b){return (b.roas||0)-(a.roas||0)||b.date.localeCompare(a.date);}),rows);
  var byCpc=metaPinRecent(rows.slice().filter(function(c){return c.cpc!==null;}).sort(function(a,b){return a.cpc-b.cpc;}),rows);
  var byPerf=metaPinRecent(rows.slice().sort(function(a,b){return b.revenue-a.revenue||b.spent-a.spent||b.date.localeCompare(a.date);}),rows);
- document.getElementById('metaGraphs').innerHTML=
+ globalThis._metaGraphRows=[];document.getElementById('metaGraphs').innerHTML=
   metaBars('ROAS by Campaign','Revenue / Spent — higher is better',byRoas,function(c){return c.roas;},function(v){return v===null?'—':v.toFixed(2)+'x';},'#16a34a')
  +metaBars('CPC by Campaign','Spent / Clicks — lower is better',byCpc,function(c){return c.cpc;},function(v){return v===null?'—':'₹'+v.toFixed(2);},'#2563eb')
  +metaBars('Performance by Campaign','Revenue bar · label Revenue / Spent',byPerf,function(c){return c.revenue;},function(v,c){return '₹'+Math.round(c.revenue).toLocaleString('en-IN')+' / ₹'+Math.round(c.spent).toLocaleString('en-IN');},'#7c3aed');
  globalThis._metaRows=rows;document.getElementById('metaRows').innerHTML=rows.map(function(c,idx){
-  return '<tr onclick="metaDetailRow('+idx+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+((Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'—')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td><td>₹'+c.revenue.toLocaleString('en-IN')+'</td><td>'+(c.cpc===null?'—':'₹'+c.cpc.toFixed(2))+'</td><td>'+(c.roas===null?'—':c.roas.toFixed(2)+'x')+'</td></tr>';}).join('')||'<tr><td colspan="11" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
+  return '<tr class="camp-clickable" tabindex="0" role="button" aria-label="View campaign details: '+esc(c.name)+'" onclick="metaDetailRow('+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}" style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+((Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'—')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td><td>₹'+c.revenue.toLocaleString('en-IN')+'</td><td>'+(c.cpc===null?'—':'₹'+c.cpc.toFixed(2))+'</td><td>'+(c.roas===null?'—':c.roas.toFixed(2)+'x')+'</td></tr>';}).join('')||'<tr><td colspan="11" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
 }
 
 function metaDetailRow(i){var c=(globalThis._metaRows||[])[i];if(c)metaDetail(c);}
+function metaGraphDetail(i){var c=(globalThis._metaGraphRows||[])[i];if(c)metaDetail(c);}
+/* Dashboard pivot rows come from crm_campaigns (start_date) or are
+   synthesised from leads only; map them onto the Meta detail modal.
+   Unknown metrics stay null so the modal shows —, never a fake 0. */
+function metaPivotDetailRow(i){var c=(globalThis._anCampaignRows||[])[i];if(!c)return;
+ metaDetail({name:c.name,date:String(c.start_date||c.date||'').slice(0,10),status:c.status,
+  views:(c.views===undefined?null:c.views),reach:(c.reach===undefined?null:c.reach),
+  clicks:(c.clicks===undefined?null:c.clicks),spent:(c.spent===undefined?null:c.spent),
+  result:c.result,budget:(c.budget===undefined?null:c.budget)});}
 function metaDetail(i){var raw=(i&&typeof i==='object')?i:META_CAMPAIGNS[i];if(!raw)return;var c=(raw.revenue!==undefined&&raw.cpc!==undefined)?raw:metaEnrich(raw,metaRevenueByCampaign());
-var verdict=c.status==='PAYMENT ERROR'?'Payment error — campaign is switched ON but not delivering. Fix the payment method in Ads Manager.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well — low cost per result.':(c.spent>0&&c.res===0?'Spent with zero results — keep it paused.':'Paused / completed.'));
+var known=function(v){return v!==null&&v!==undefined&&v!=='';};
+var numOrDash=function(v){return known(v)?(Number(v)||0).toLocaleString('en-IN'):'—';};
+var verdict=c.status==='PAYMENT ERROR'?'Payment error — campaign is switched ON but not delivering. Fix the payment method in Ads Manager.':(c.status==='Leads synced'?'Leads synced into the CRM; spend and delivery metrics are not recorded yet.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well — low cost per result.':(c.spent>0&&c.res===0?'Spent with zero results — keep it paused.':(c.status==='ACTIVE'?'Active — monitor cost per result before scaling.':'Paused / completed.'))));
 var m=document.getElementById('metaModal');m.style.display='flex';
-document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(c.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(c.date)+' | '+esc(c.status)+' | Budget '+esc(c.budget)+'</div>'
-+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',(Number(c.views)||0).toLocaleString('en-IN')],['Reach',(Number(c.reach)||0).toLocaleString('en-IN')],['Clicks',(Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'— (not recorded)'],['Spent','₹'+(Number(c.spent)||0).toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-'],['Revenue','₹'+c.revenue.toLocaleString('en-IN')],['CPC',c.cpc===null?'—':'₹'+c.cpc.toFixed(2)],['ROAS',c.roas===null?'—':c.roas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
+document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(c.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(c.date||'—')+' | '+esc(c.status||'—')+' | Budget '+(known(c.budget)?esc(c.budget):'—')+'</div>'
++'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',numOrDash(raw.views)],['Reach',numOrDash(raw.reach)],['Clicks',(Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'— (not recorded)'],['Spent',known(raw.spent)?'₹'+(Number(c.spent)||0).toLocaleString('en-IN'):'—'],['Results',known(c.result)&&c.result!==0?c.result:(c.res>0?c.res:'—')],['Cost / Result',c.cpr?'₹'+c.cpr:'—'],['Revenue','₹'+c.revenue.toLocaleString('en-IN')],['CPC',c.cpc===null?'—':'₹'+c.cpc.toFixed(2)],['ROAS',c.roas===null?'—':c.roas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
 +'<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:12px;font-size:14px">'+verdict+'</p>'
 +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=4065868013678941&business_id=381426799044465">Open in Ads Manager (Pause / Activate)</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 
@@ -773,7 +790,7 @@ document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRigh
 <script>
 async function loadDBAll(){try{
  var c=await (await fetch('/api/db?table=crm_campaigns')).json();
- if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+ if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+(window._metaInsightsError?' · '+window._metaInsightsError:'');}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
  if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
  return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.customer_name||x.name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
@@ -1671,22 +1688,24 @@ function anRender(){
     });
     Object.keys(leadCountByCampaign).forEach(function(cn){
       if(!campRows.some(function(c){return String(c.name||'').trim().toLowerCase()===cn;}))
-        campRows.push({name:(AN.leads.find(function(l){return String(l.campaign||'').trim().toLowerCase()===cn;})||{}).campaign||cn,start_date:leadLatestByCampaign[cn]||'',status:'Leads synced',views:0,clicks:0,spent:0,result:leadCountByCampaign[cn]});
+        campRows.push({name:(AN.leads.find(function(l){return String(l.campaign||'').trim().toLowerCase()===cn;})||{}).campaign||cn,start_date:leadLatestByCampaign[cn]||'',status:'Leads synced',views:null,reach:null,clicks:null,spent:null,budget:null,result:leadCountByCampaign[cn]});
     });
     var rows=campRows.slice().sort(function(a,b){return String(b.start_date||b.date||'').localeCompare(String(a.start_date||a.date||''))||(Number(b.spent)||0)-(Number(a.spent)||0)||(parseFloat(b.result)||0)-(parseFloat(a.result)||0);});
     var tSpent=rows.reduce(function(a,c){return a+(Number(c.spent)||0);},0);
     var tClicks=rows.reduce(function(a,c){return a+(Number(c.clicks)||0);},0);
     var tRes=rows.reduce(function(a,c){return a+(parseFloat(c.result)||0);},0);
+    globalThis._anCampaignRows=rows;
     document.getElementById('anPivotCampaign').innerHTML=rows.length
       ?'<table class="an-pivot"><thead><tr><th>Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Clicks</th><th>Results</th><th>Spent</th><th>Cost / Result</th></tr></thead><tbody>'
-        +rows.map(function(c){
+        +rows.map(function(c,idx){
           var res=parseFloat(c.result)||0,spent=Number(c.spent)||0;
-          var cpr=res?spent/res:null;
+          var spentKnown=c.spent!==null&&c.spent!==undefined&&c.spent!=='';
+          var cpr=(res&&spentKnown)?spent/res:null;
           var st=String(c.status||'').toUpperCase();
           var pill=st==='ACTIVE'?'background:#dcfce7;color:#166534':st.indexOf('ERROR')>=0?'background:#fee2e2;color:#991b1b':'background:#fef3c7;color:#92400e';
-          return '<tr><td>'+esc(c.name)+'</td><td>'+esc(String(c.start_date||c.date||'').slice(0,10)||'—')+'</td><td><span class="an-pill" style="'+pill+'">'+esc(c.status||'-')+'</span></td>'
-            +'<td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.clicks)||0).toLocaleString('en-IN')+'</td>'
-            +'<td>'+(res||'—')+'</td><td>'+anMoney(spent)+'</td>'
+          return '<tr class="camp-clickable" tabindex="0" role="button" aria-label="View campaign details: '+esc(c.name)+'" onclick="metaPivotDetailRow('+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}" ><td>'+esc(c.name)+'</td><td>'+esc(String(c.start_date||c.date||'').slice(0,10)||'—')+'</td><td><span class="an-pill" style="'+pill+'">'+esc(c.status||'-')+'</span></td>'
+            +'<td>'+(c.views===null||c.views===undefined||c.views===''?'—':(Number(c.views)||0).toLocaleString('en-IN'))+'</td><td>'+((Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'—')+'</td>'
+            +'<td>'+(res||'—')+'</td><td>'+(spentKnown?anMoney(spent):'—')+'</td>'
             +'<td>'+(cpr===null?'—':'<span class="an-pill" style="background:'+(cpr<=30?'#dcfce7;color:#166534':cpr<=100?'#fef3c7;color:#92400e':'#fee2e2;color:#991b1b')+'">'+anMoney(cpr)+'</span>')+'</td></tr>';
         }).join('')
         +'<tr class="tot"><td>All Campaigns</td><td></td><td></td><td>'+rows.reduce(function(a,c){return a+(Number(c.views)||0);},0).toLocaleString('en-IN')
@@ -2146,7 +2165,8 @@ async function autoSync30(){
      var cs=j&&j.campaign_sync;
      var insErr=cs&&cs.insights_ok===false;
      var sl=document.getElementById('metaSyncLabel');
-     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'');
+     window._metaInsightsError=insErr?('Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'')):null;
+     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · '+window._metaInsightsError;
     if(so&&j&&j.ok===false)so.textContent='Auto-sync: Meta lead fetch is blocked'+(j.graph_error&&j.graph_error.code?' (Graph error '+j.graph_error.code+')':'')+'. '+(j.hint||'Check Leads Access for the Page, then Import Meta Form Leads.')+(insErr?' Insights: '+(cs.insights_hint||'sync failed.'):'');
     else if(so&&insErr)so.textContent='Auto-sync: campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+'. '+(cs.insights_hint||'');
     else if(so&&j&&j.inserted>0)so.textContent='Auto-sync: '+j.inserted+' new Meta lead(s) imported.';
