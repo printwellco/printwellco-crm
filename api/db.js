@@ -162,6 +162,24 @@ async function cleanupOrphanAssignments(req, session) {
   const names = await activeUserNames();
   if (!names || !names.length) return; // never wipe assignments on a bad read
   const active = new Set(names);
+  // Admin never holds leads/chats (Tarun 2 Jan): unassign any such rows.
+  const usersR = await sb('crm_users?select=name,role&limit=200');
+  const adminNames = (usersR.ok && Array.isArray(usersR.body))
+    ? usersR.body.filter(u => u.role === 'Admin').map(u => String(u.name || '').trim()).filter(Boolean)
+    : [];
+  for (const name of adminNames) {
+    const enc = encodeURIComponent(name);
+    const counts = { leads: 0, chats: 0 };
+    for (const [key, path] of [['leads', 'crm_leads?agent=eq.' + enc],
+                               ['chats', 'crm_chats?agent=eq.' + enc]]) {
+      const r = await sb(path, { method: 'PATCH', body: JSON.stringify({ agent: '' }) });
+      if (r.ok && Array.isArray(r.body)) counts[key] = r.body.length;
+    }
+    if (counts.leads || counts.chats) {
+      await audit(req, session, 'unassign_admin_leads', 'crm_users', null,
+        { admin: name, ...counts });
+    }
+  }
   const orphans = new Set();
   for (const path of ['crm_leads?select=agent&limit=1000',
                       'crm_chats?select=agent&limit=1000',
@@ -187,7 +205,15 @@ async function assignmentError(table, row) {
   const agent = String(row.agent || '').trim();
   row.agent = agent;
   if (!agent) return null;
-  const names = await activeUserNames();
+  const usersR = await sb('crm_users?select=name,role&order=id.asc&limit=200');
+  const users = (usersR.ok && Array.isArray(usersR.body)) ? usersR.body : null;
+  if (users && table !== 'crm_followups') {
+    const target = users.find(u => String(u.name || '').trim() === agent);
+    if (target && target.role === 'Admin') {
+      return 'Admin cannot be assigned leads. Assign to an agent or Unassigned.';
+    }
+  }
+  const names = users ? users.map(u => String(u.name || '').trim()).filter(Boolean) : null;
   // Empty/unreadable team list = bad read (admin session implies at least
   // the admin row exists): do not block work on it. A readable list that
   // simply lacks the name is the removed-agent case and is rejected.
@@ -196,6 +222,29 @@ async function assignmentError(table, row) {
     return agent + ' is not a current team member. Assign to an active agent or Unassigned.';
   }
   return null;
+}
+
+const DEPARTMENTS = ['Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting','General'];
+function parseRights(v) {
+  if (v && typeof v === 'object') return v;
+  if (typeof v === 'string' && v.trim()) {
+    try { const o = JSON.parse(v); return (o && typeof o === 'object') ? o : {}; }
+    catch { return {}; }
+  }
+  return {};
+}
+function sanitizeAssignRights(row) {
+  if (!row || !('rights' in row)) return;
+  const rights = parseRights(row.rights);
+  const a = rights.assign;
+  if (a && typeof a === 'object') {
+    rights.assign = {
+      department: DEPARTMENTS.includes(a.department) ? a.department : 'General',
+      weight: Math.min(100, Math.max(0.1, Number(a.weight) || 1)),
+      daily_cap: Math.max(0, Math.min(10000, Math.floor(Number(a.daily_cap) || 0))),
+    };
+  } else delete rights.assign;
+  row.rights = JSON.stringify(rights); // canonical form (edit-rights already string)
 }
 
 export default async function handler(req, res) {
@@ -327,6 +376,7 @@ export default async function handler(req, res) {
           row.pass_hash = hashPassword(pass);
         }
       }
+      if (table === 'crm_users') sanitizeAssignRights(row);
       const r = await sb(table, { method: 'POST', body: JSON.stringify(row) });
       if (r.ok) await audit(req, session, 'create', table,
         Array.isArray(r.body) && r.body[0] && r.body[0].id,
@@ -384,6 +434,13 @@ export default async function handler(req, res) {
           });
         }
         if (isAdmin) await audit(req, session, 'mark_done_admin_override', table, id);
+      }
+      if (table === 'crm_users' && 'rights' in row) {
+        // Merge rights so editing assignment settings never wipes edit-rights
+        // and vice versa (string or object form both accepted).
+        const cur = await fetchRow('crm_users', id);
+        if (cur) row.rights = { ...parseRights(cur.rights), ...parseRights(row.rights) };
+        sanitizeAssignRights(row);
       }
       const r = await sb(table + '?id=eq.' + id, { method: 'PATCH', body: JSON.stringify(row) });
       if (r.ok && table === 'crm_followups' && 'done' in row) {

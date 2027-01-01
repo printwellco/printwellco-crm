@@ -277,6 +277,10 @@ shopRender();</script>
 <input id="newagemail" type="email" placeholder="Agent email (login ID)" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
 <input id="newagnum" placeholder="Agent WhatsApp number" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
 <input id="newagpass" type="password" placeholder="Agent password" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">
+<label style="font-size:12.5px;font-weight:600;display:block;margin-top:10px">Department</label>
+<select id="newagdept" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"><option>General</option><option>Hoodies</option><option>T-shirts</option><option>Joining Kits</option><option>Magnetic Badges</option><option>Corporate Gifting</option></select>
+<div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Priority weight</label><input id="newagweight" type="number" min="0.1" step="0.5" value="1" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="newagcap" type="number" min="0" step="1" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div></div>
+<div style="color:#6b7280;font-size:12.5px;margin-top:6px">Leads go to the matching department first, then split by priority weight. Equal weight = equal leads. Higher weight = more leads (e.g. weight 3 vs 1 and 1 gives about 15 of 25 leads). Admin never gets leads.</div>
 <button class="btn" onclick="addAgent()" style="margin-top:10px">Create Agent Login</button>
 <div id="agentlist" style="margin-top:14px"></div>
 <div style="color:#6b7280;font-size:12.5px;margin-top:8px">Agent WhatsApp stays normal. Numbers are used only for alerts.</div></div>
@@ -348,11 +352,21 @@ function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementB
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
 async function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
 if(!name||!email||pass.length<8){alert('Name, email and 8+ character password required');return;}
-const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent'})});
+const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}}})});
 const j=await r.json().catch(function(){return{}});
 if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
-function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
+function parseRights(v){if(v&&typeof v==='object')return v;try{return v?JSON.parse(v):{};}catch(e){return{};}}
+function assignOf(u){var a=parseRights(u.rights).assign||{};return{department:a.department||'General',weight:a.weight||1,daily_cap:a.daily_cap||0};}
+function renderAgentList(){const us=usersDB();const depts=['General','Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting'];
+document.getElementById('agentlist').innerHTML=us.map((u,i)=>{const a=assignOf(u);return '<div style="padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div>'+(u.role!=='Admin'?'<div style="color:#374151;font-size:12.5px;margin-top:2px">'+esc(a.department)+' | Priority weight '+esc(a.weight)+' | Daily cap '+(a.daily_cap?esc(a.daily_cap):'No limit')+'</div>':'<div style="color:#374151;font-size:12.5px;margin-top:2px">Admin — leads are never assigned here</div>')+'</div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>'
++(u.role!=='Admin'?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
++'</div>';}).join('');}
+async function saveAssignSettings(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
+const assign={department:document.getElementById('agdept'+i).value,weight:Number(document.getElementById('agweight'+i).value)||1,daily_cap:Number(document.getElementById('agcap'+i).value)||0};
+const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:JSON.stringify({assign:assign})})});
+if(!r.ok){alert('Assignment settings could not be saved.');return;}
+if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Assignment settings saved for '+u.name);}
 async function resetAgentPassword(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
 const pass=prompt('Set a temporary password for '+u.name+' (at least 8 characters). Give it to the agent in person; the agent should change it after signing in.');
 if(pass===null)return;
@@ -706,7 +720,7 @@ document.addEventListener('DOMContentLoaded',function(){metaSub('leads');renderL
 <script>
 function myRights(){try{var us=JSON.parse(localStorage.getItem('pwc_users')||'[]');var me=us.find(function(x){return x.email===localStorage.getItem('pwc_email');});
  if(localStorage.getItem('pwc_role')==='Admin')return{all:true};
- return me&&me.rights?JSON.parse(me.rights):{};}catch(e){return{};}}
+ return me?parseRights(me.rights):{};}catch(e){return{};}}
 function can(r){var R=myRights();return R.all||R[r];}
 async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_leads')).json();
  if(Array.isArray(rows)){ALL_LEADS=rows.sort(function(a,b){return String(b.lead_date||'').localeCompare(String(a.lead_date||''));});META_LEADS=rows.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
@@ -718,9 +732,10 @@ function renderNewLeads(){var fr=(document.getElementById('nlFrom')||{}).value||
 async function addNewLead(){if(!can('add_lead')){alert('You do not have permission to add leads. Ask admin.');return;}
  var body={name:document.getElementById('nlName').value.trim(),phone:document.getElementById('nlPhone').value.trim(),
  requirement:document.getElementById('nlReq').value.trim(),source:document.getElementById('nlSource').value.trim()||'Manual',
- status:'New',agent:localStorage.getItem('pwc_user')||'',lead_date:new Date().toISOString().slice(0,10)};
+ status:'New',agent:(localStorage.getItem('pwc_role')==='Admin'?'':(localStorage.getItem('pwc_user')||'')),lead_date:new Date(Date.now()+5.5*3600000).toISOString().slice(0,10)};
  if(!body.name||!body.phone){alert('Name and phone are required.');return;}
- await fetch('/api/db?table=crm_leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const _r=await fetch('/api/db?table=crm_leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!_r.ok){const _j=await _r.json().catch(function(){return{}});alert((_j&&_j.error)||'Lead could not be added.');return;}
  loadLeadsDB();}
 function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l)return;
  var m=document.getElementById('metaModal');m.style.display='flex';
@@ -746,11 +761,11 @@ async function saveLeadEdit(id){var body={};
 function renderRights(){var box=document.getElementById('rightsBox');if(!box)return;
  var us=[];try{us=JSON.parse(localStorage.getItem('pwc_users')||'[]');}catch(e){}
  var rights=[['add_lead','Add lead'],['edit_requirement','Edit requirement'],['edit_status','Edit status'],['assign_agent','Assign agent'],['edit_value','Edit order value'],['edit_notes','Edit notes']];
- box.innerHTML=us.filter(function(u){return u.role==='Agent';}).map(function(u){var R={};try{R=u.rights?JSON.parse(u.rights):{};}catch(e){}
+ box.innerHTML=us.filter(function(u){return u.role==='Agent';}).map(function(u){var R=parseRights(u.rights);
  return '<div style="border:1px solid #e7e1f8;border-radius:12px;padding:14px;margin:10px 0"><b>'+esc(u.name)+'</b> <span style="color:#6b7280;font-size:13px">'+esc(u.email)+'</span><div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">'
  +rights.map(function(r){return '<label style="font-size:13px"><input type="checkbox" '+(R[r[0]]?'checked':'')+' onchange="setRight('+u.id+',\''+r[0]+'\',this.checked)"> '+r[1]+'</label>';}).join('')+'</div></div>';}).join('')||'<p style="color:#6b7280;font-size:13px">Add an agent first, then set their rights here.</p>';}
 async function setRight(uid,key,val){var us=JSON.parse(localStorage.getItem('pwc_users')||'[]');var u=us.find(function(x){return x.id===uid;});if(!u)return;
- var R={};try{R=u.rights?JSON.parse(u.rights):{};}catch(e){} R[key]=val;u.rights=JSON.stringify(R);
+ var R=parseRights(u.rights); R[key]=val;u.rights=JSON.stringify(R);
  localStorage.setItem('pwc_users',JSON.stringify(us));
  await fetch('/api/db?table=crm_users&id='+uid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:u.rights})});}
 document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRights();});
@@ -783,7 +798,7 @@ function metaSub2(which){
  if(which==='all')renderAllLeads(); if(which==='new')renderNewLeads();
 }
 metaSub=metaSub2;
-function agentNames(){try{var seen={},out=[];JSON.parse(localStorage.getItem('pwc_users')||'[]').forEach(function(u){var n=String(u.name||'').trim();if(n&&!seen[n]){seen[n]=1;out.push(n);}});return out;}catch(e){return[];}}
+function agentNames(){try{var seen={},out=[];JSON.parse(localStorage.getItem('pwc_users')||'[]').forEach(function(u){if(u.role==='Admin')return;var n=String(u.name||'').trim();if(n&&!seen[n]){seen[n]=1;out.push(n);}});return out;}catch(e){return[];}}
 function renderAllLeads(){var el=document.getElementById('allRows');if(!el)return;
  var q=(document.getElementById('allSearch').value||'').toLowerCase();
  var rows=ALL_LEADS.filter(function(l){return !q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')+' '+(l.status||'New')).toLowerCase().includes(q);});
@@ -905,7 +920,7 @@ var _sa2=showAlert;showAlert=function(m){alertSound();_sa2(m);};
 async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can edit follow-ups.');return;}
  var fus=await (await fetch('/api/db?table=crm_followups')).json();var f=fus.find(function(x){return x.id===id;});if(!f)return;
  var note=prompt('Follow-up note',f.note||'');if(note===null)return;
- var agent=prompt('Assigned agent (current team: '+agentNames().join(', ')+' — blank = admin)',f.agent||'');if(agent===null)return;
+ var agent=prompt('Assigned agent (current team: '+agentNames().join(', ')+' — blank = Unassigned)',f.agent||'');if(agent===null)return;
  agent=agent.trim();if(agent&&agentNames().indexOf(agent)<0){alert(agent+' is not a current team member. Follow-up was not changed.');return;}
  var time=prompt('Follow-up time IST (YYYY-MM-DDTHH:MM)',fuLocalInput(f.time));if(time===null)return;
  await fetch('/api/db?table=crm_followups&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},

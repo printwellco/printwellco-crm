@@ -86,7 +86,7 @@ globalThis.fetch = async (url, opts = {}) => {
       ? { status: 'pending', message_status: 'pending', agent: null,
           followup_status: 'pending', offer_status: 'disabled', agent_note: '' }
       : {};
-    const row = { id: nextId++, ...defaults, ...payload };
+    const row = { id: nextId++, created_at: new Date().toISOString(), ...defaults, ...payload };
     rows.push(row);
     return json([{ ...row }], 201);
   }

@@ -238,6 +238,32 @@ async function handleCsvImport(req, res, session, body) {
 export default async function handler(req, res) {
   const body = req.body || {};
   const session = readSession(req);
+  // Admin never holds leads (Tarun 2 Jan): machine/admin route unassigns
+  // every lead/chat currently assigned to an Admin user. Idempotent.
+  if (body.unassign_admin === true) {
+    const admin = !!session && session.role === 'Admin' && !session.preview;
+    if (!admin && !machineAuthorized(req)) {
+      return session ? res.status(403).json({ error: 'Admin access required.' })
+                     : res.status(401).json({ error: 'Not signed in.' });
+    }
+    const usersR = await sb('crm_users?select=name,role&limit=200');
+    const admins = (Array.isArray(usersR.body) ? usersR.body : [])
+      .filter(u => u.role === 'Admin').map(u => String(u.name || '').trim()).filter(Boolean);
+    const counts = { leads: 0, chats: 0, admins: admins.length };
+    for (const name of admins) {
+      const enc = encodeURIComponent(name);
+      for (const [key, path] of [['leads', 'crm_leads?agent=eq.' + enc],
+                                 ['chats', 'crm_chats?agent=eq.' + enc]]) {
+        const r = await sb(path, { method: 'PATCH', body: JSON.stringify({ agent: '' }) });
+        if (r.ok && Array.isArray(r.body)) counts[key] += r.body.length;
+      }
+    }
+    const un = await sb("crm_leads?select=id&agent=eq.&limit=2000");
+    counts.unassigned_leads = Array.isArray(un.body) ? un.body.length : null;
+    await audit(req, admin ? session : { email: 'unassign-admin', role: 'System' },
+      'unassign_admin_leads', 'crm_leads', null, counts);
+    return res.status(200).json({ ok: true, ...counts });
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'csv_leads')) {
     return handleCsvImport(req, res, session, body);
   }

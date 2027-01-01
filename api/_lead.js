@@ -11,30 +11,68 @@ export function normalizePhone(raw) {
   return String(raw || '').trim();
 }
 
-// Round-robin assignment across agents (lowest id first, so Jasmeet gets the
-// first lead; the next lead goes to the next agent, and so on). The rotation
-// point is the agent on the most recent AUTO-assigned lead of ANY source
-// (Meta form, WhatsApp, Facebook, Instagram — all created_by='meta'), so a
-// run of chat leads rotates too instead of all landing on one agent until a
-// Meta lead arrives. Manual/agent-entered leads do not move the rotation.
-// Survives restarts; sequential inserts rotate one by one. With a single
-// agent every lead still goes to that agent; with none, the admin takes it.
-export async function pickAgent() {
-  const r = await sb('crm_users?select=name,role&order=id.asc');
-  const users = Array.isArray(r.body) ? r.body : [];
-  const agents = users.filter(u => u.role === 'Agent');
-  if (!agents.length) {
-    const admin = users.find(u => u.role === 'Admin');
-    return admin ? admin.name : '';
+// Department + weighted-equal assignment (Tarun 2 Jan 2027).
+// Admin (Tarun) NEVER gets a lead: no eligible agent => Unassigned ('').
+// Agent settings live in crm_users.rights.assign {department, weight,
+// daily_cap} as JSON string (same form as edit-rights; no migration).
+// Department match first (hoodie lead -> Hoodies agent), then the agent
+// with the lowest (today's assigned leads / weight) wins, so equal weights
+// split evenly (10 leads/3 agents ~3-4 each, 50 ~16-17 each) and a higher
+// weight takes proportionally more (e.g. weight 3 vs 1/1 of 25 leads -> 15
+// vs 5/5). Daily cap (0 = unlimited) is respected; all capped => ''.
+export const DEPARTMENTS = ['Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting','General'];
+export function detectDepartment(text) {
+  const t = String(text || '').toLowerCase();
+  if (/hoodie/.test(t)) return 'Hoodies';
+  if (/joining|welcome kit|employee kit/.test(t)) return 'Joining Kits';
+  if (/magnetic|name badge|badge/.test(t)) return 'Magnetic Badges';
+  if (/t-?shirt|tee\b/.test(t)) return 'T-shirts';
+  if (/corporate|gifting|gift/.test(t)) return 'Corporate Gifting';
+  return 'General';
+}
+export function agentAssignSettings(u) {
+  let rights = (u && u.rights) || {};
+  if (typeof rights === 'string') { try { rights = JSON.parse(rights); } catch { rights = {}; } }
+  const a = (rights && typeof rights === 'object' && rights.assign) || {};
+  const weight = Math.min(100, Math.max(0.1, Number(a.weight) || 1));
+  const cap = Math.max(0, Math.floor(Number(a.daily_cap) || 0));
+  const department = DEPARTMENTS.includes(a.department) ? a.department : 'General';
+  return { department, weight, daily_cap: cap };
+}
+export function chooseAgent(agents, counts, department) {
+  // agents: [{name, department, weight, daily_cap}] in id order.
+  let pool = agents.filter(a => !a.daily_cap || (counts[a.name] || 0) < a.daily_cap);
+  if (!pool.length) return '';
+  const dept = pool.filter(a => a.department === department);
+  if (dept.length) pool = dept;
+  else {
+    const general = pool.filter(a => a.department === 'General');
+    if (general.length && department !== 'General') pool = general;
   }
-  if (agents.length === 1) return agents[0].name;
-  const last = await sb('crm_leads?select=agent,source,created_by&order=id.desc&limit=50');
-  const AUTO_SOURCES = ['Meta', 'WhatsApp', 'Facebook', 'Instagram', 'Abandoned Cart'];
-  const lastRow = (Array.isArray(last.body) ? last.body : [])
-    .find(l => l.created_by === 'meta' || l.created_by === 'system' || AUTO_SOURCES.includes(l.source));
-  const lastAgent = lastRow ? lastRow.agent : null;
-  const idx = agents.findIndex(u => u.name === lastAgent);
-  return agents[(idx + 1) % agents.length].name; // idx -1 (none/unknown) -> first agent
+  let best = pool[0], bestScore = Infinity;
+  for (const a of pool) {
+    const score = (counts[a.name] || 0) / a.weight;
+    if (score < bestScore - 1e-9) { best = a; bestScore = score; }
+  }
+  return best.name;
+}
+function istDayStartUtc() {
+  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+  ist.setUTCHours(0, 0, 0, 0);
+  return new Date(ist.getTime() - 5.5 * 3600 * 1000).toISOString();
+}
+export async function pickAgent(contextText) {
+  const r = await sb('crm_users?select=name,role,rights&order=id.asc');
+  const users = Array.isArray(r.body) ? r.body : [];
+  const agents = users.filter(u => u.role === 'Agent')
+    .map(u => ({ name: u.name, ...agentAssignSettings(u) }));
+  if (!agents.length) return ''; // never the admin
+  const today = await sb('crm_leads?select=agent&created_at=gte.' + encodeURIComponent(istDayStartUtc()) + '&limit=2000');
+  const counts = {};
+  for (const row of (Array.isArray(today.body) ? today.body : [])) {
+    if (row.agent) counts[row.agent] = (counts[row.agent] || 0) + 1;
+  }
+  return chooseAgent(agents, counts, detectDepartment(contextText));
 }
 
 const KNOWN = ['full_name', 'name', 'phone_number', 'whatsapp_number', 'email', 'street_address'];
@@ -59,7 +97,7 @@ export async function importMetaLead(lead) {
     source: 'Meta',
     created_by: 'meta', // server-set; qualifies for echo credit (webhook.js)
     status: 'New',
-    agent: await pickAgent(),
+    agent: await pickAgent((lead.campaign_name||'') + ' ' + extras.join(' ')),
     lead_date: (lead.created_time || new Date().toISOString()).slice(0, 10),
     source_lead_id: String(lead.id),
   };

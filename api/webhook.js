@@ -280,11 +280,17 @@ async function chatContext(digits){
  try{const r=await withTimeout(sb('crm_chats?select=agent,phone,status&phone=ilike.*'+digits+'*&order=id.desc&limit=5'),3000);
   const rows=Array.isArray(r&&r.body)?r.body.filter(x=>last10(x.phone)===digits):[];
   const chat=rows.find(x=>x.agent)||rows[0]||null;
-  if(chat){status=chat.status||'';if(chat.agent)return {agent:chat.agent,status};}}catch{}
- const agent=await assignedAgentFromLead(digits);
+  if(chat){status=chat.status||'';if(chat.agent)return {agent:await nonAdminAgent(chat.agent),status};}}catch{}
+ const agent=await nonAdminAgent(await assignedAgentFromLead(digits));
  return {agent,status};
 }
-async function assignedAgent(digits){return (await chatContext(digits)).agent;}
+async function nonAdminAgent(name){
+ if(!name)return '';
+ try{const r=await withTimeout(sb('crm_users?select=name,role&limit=200'),3000);
+  const u=Array.isArray(r&&r.body)?r.body.find(x=>String(x.name||'').trim()===String(name).trim()):null;
+  return (u&&u.role==='Admin')?'':name;}catch{return name;}
+}
+async function assignedAgent(digits){return nonAdminAgent((await chatContext(digits)).agent);}
 async function assignedAgentFromLead(digits){
  // Existing chat is checked first in chatContext (agents cannot write
  // chats, so this cannot be gamed). Lead fallback ONLY for Meta/admin-created leads: an agent-created lead
@@ -386,10 +392,10 @@ async function ensureLead({identity,name,source,platform,requirement,agent}){
 async function assignedAgentIdentity(identity){
  try{const r=await withTimeout(sb('crm_chats?select=agent,phone&phone=eq.'+encodeURIComponent(identity)+'&limit=1'),3000);
   const chat=Array.isArray(r&&r.body)?r.body[0]:null;
-  if(chat&&chat.agent)return chat.agent;}catch{}
+  if(chat&&chat.agent)return nonAdminAgent(chat.agent);}catch{}
  try{const r=await withTimeout(sb('crm_leads?select=agent,phone&phone=eq.'+encodeURIComponent(identity)+'&limit=1'),3000);
   const lead=Array.isArray(r&&r.body)?r.body[0]:null;
-  if(lead&&lead.agent)return lead.agent;}catch{}
+  if(lead&&lead.agent)return nonAdminAgent(lead.agent);}catch{}
  return '';
 }
 async function upsertChatIdentity(identity,name,agent,lastMessage,nowIso){
@@ -476,7 +482,7 @@ export default async function handler(req,res){
     const digits=last10(msg.from);
     const ctx=await chatContext(digits);
     let agent=ctx.agent;
-    if(!agent){try{agent=await pickAgent();}catch{agent='';}}
+    if(!agent){try{agent=await pickAgent(msgText(msg));}catch{agent='';}}
     await recordMessage({digits,name,sender:'customer',agent,body:msgText(msg),waId:msg.id,tsSec:msg.timestamp});
     await ensureLead({identity:'+91'+digits,name,source:'WhatsApp',platform:'WhatsApp',
      requirement:msgText(msg),agent});
@@ -516,7 +522,7 @@ export default async function handler(req,res){
     if(isEcho){
      await recordIdentityMessage({identity,name:'',sender:'agent',agent,body,waId,tsMs:ev.timestamp});
     }else{
-     if(!agent){try{agent=await pickAgent();}catch{agent='';}}
+     if(!agent){try{agent=await pickAgent(body);}catch{agent='';}}
      const name=await profileName(customerId,channel);
      await recordIdentityMessage({identity,name,sender:'customer',agent,body,waId,tsMs:ev.timestamp});
      await ensureLead({identity,name,source:channel,platform:channel,requirement:body,agent});

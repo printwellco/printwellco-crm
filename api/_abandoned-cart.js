@@ -425,7 +425,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
       ...(cart.message_status === 'pending' ? { message_status: 'cancelled' } : {}) });
     counts.converted++; return;
   }
-  const agent = await pickAgent();
+  const agent = await pickAgent(JSON.stringify(cart.items || cart.item || ''));
   if (!agent) {
     await patchCart(cart.id, { followup_status: 'no_agent' });
     counts.failed++; return;
