@@ -183,4 +183,16 @@ const res3 = { statusCode: 0, body: null, status(c) { this.statusCode = c; retur
 await handler({ headers: { authorization: 'Bearer wrong-secret' } }, res3);
 ok(res3.statusCode === 401, 'wrong Bearer secret rejected with 401');
 
+// PostgREST error object (not an array) must not crash the handler:
+// 2 Jan 2027 live crash was "(fus || []) is not iterable" -> 500, no reminders.
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.includes('crm_users')) return { ok: true, status: 200, json: async () => [] };
+  return { ok: false, status: 400, json: async () => ({ code: '42703', message: 'column does not exist' }) };
+};
+const res4 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+await handler({ headers: { authorization: 'Bearer test-secret' } }, res4);
+ok(res4.statusCode === 502 && res4.body.code === '42703',
+   'database error object returns 502 with code, never crashes');
+
 console.log('ALL UI TESTS PASSED (' + n + ' checks)');

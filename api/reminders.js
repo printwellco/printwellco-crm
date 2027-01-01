@@ -8,10 +8,31 @@ export default async function handler(req, res) {
   if (req.headers['x-cron-secret'] !== process.env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET) return res.status(401).json({error:'unauthorized'});
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({error:'database not configured'});
   if (!process.env.PHONE_NUMBER_ID || !process.env.WHATSAPP_TOKEN) return res.status(503).json({error:'WhatsApp sending not configured'});
-  const base = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const base = process.env.SUPABASE_URL.replace(/\/$/, ''), key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const H = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
-  const users = await (await fetch(base + '/rest/v1/crm_users?select=*', { headers: H })).json();
-  const fus = await (await fetch(base + '/rest/v1/crm_followups?select=*&done=eq.false', { headers: H })).json();
+  // PostgREST returns an error OBJECT (not an array) on failure — e.g. a bad
+  // key, a missing column, or RLS. Never iterate it blindly: that crashed
+  // this endpoint with FUNCTION_INVOCATION_FAILED on 2 Jan 2027 and no
+  // reminder was sent. Surface the PostgREST code so the cause is visible
+  // in the response/logs without leaking any secret or row data.
+  async function sbList(path) {
+    let r;
+    try { r = await fetch(base + '/rest/v1/' + path, { headers: H }); }
+    catch { return { error: 'database unreachable' }; }
+    let body = null;
+    try { body = await r.json(); } catch { body = null; }
+    if (!r.ok || !Array.isArray(body)) {
+      const code = body && typeof body === 'object' ? String(body.code || r.status) : String(r.status);
+      console.error('reminders: database query failed', path.split('?')[0], 'status', r.status, 'code', code);
+      return { error: 'database query failed', code };
+    }
+    return { rows: body };
+  }
+  const usersRes = await sbList('crm_users?select=*');
+  if (usersRes.error) return res.status(502).json(usersRes);
+  const fusRes = await sbList('crm_followups?select=*&done=eq.false');
+  if (fusRes.error) return res.status(502).json(fusRes);
+  const users = usersRes.rows, fus = fusRes.rows;
   const now = Date.now(); let sent = 0, escalated = 0;
   const REMIND_BEFORE_MS = 5 * 60 * 1000;   // first reminder 5 minutes before
   const ESCALATE_AFTER_MS = 10 * 60 * 1000; // missed by 10 minutes -> admin too
@@ -29,17 +50,19 @@ export default async function handler(req, res) {
     return ms ? new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' IST' : ''; };
   const cleanNote = n => (n || '').replace(/ \[(reminded|escalated):[^\]]*\]/g, '');
   async function sendWhatsApp(phone, body) {
-    const r = await fetch('https://graph.facebook.com/v21.0/' + process.env.PHONE_NUMBER_ID + '/messages', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + process.env.WHATSAPP_TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body } })
-    });
-    return r.ok;
+    try {
+      const r = await fetch('https://graph.facebook.com/v21.0/' + process.env.PHONE_NUMBER_ID + '/messages', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + process.env.WHATSAPP_TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body } })
+      });
+      return r.ok;
+    } catch { return false; }
   }
-  for (const f of (fus || [])) {
+  for (const f of fus) {
     const t = parseFuTime(f.time);
     if (!t || t - now > REMIND_BEFORE_MS || now - t > 7 * 24 * 3600 * 1000) continue;
-    const agent = (users || []).find(u => u.name === f.agent) || (users || []).find(u => u.role === 'Admin');
-    const admin = (users || []).find(u => u.role === 'Admin');
+    const agent = users.find(u => u.name === f.agent) || users.find(u => u.role === 'Admin');
+    const admin = users.find(u => u.role === 'Admin');
     const mins = Math.round((t - now) / 60000);
     const when = mins > 0 ? 'in ' + mins + ' min' : mins === 0 ? 'now' : Math.abs(mins) + ' min overdue';
     const markers = [];
@@ -68,8 +91,11 @@ export default async function handler(req, res) {
       }
     }
     if (markers.length) {
-      await fetch(base + '/rest/v1/crm_followups?id=eq.' + f.id, { method: 'PATCH', headers: H,
-        body: JSON.stringify({ note: cleanNote(f.note) + ' ' + markers.join(' ') }) });
+      try {
+        const pr = await fetch(base + '/rest/v1/crm_followups?id=eq.' + encodeURIComponent(f.id), { method: 'PATCH', headers: H,
+          body: JSON.stringify({ note: cleanNote(f.note) + ' ' + markers.join(' ') }) });
+        if (!pr.ok) console.error('reminders: marker write failed', 'status', pr.status);
+      } catch { console.error('reminders: marker write failed', 'network'); }
     }
   }
   return res.status(200).json({ sent, escalated });
