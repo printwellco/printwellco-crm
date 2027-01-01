@@ -29,6 +29,7 @@ import { readSession, rateLimited, tooMany, audit, sb } from './_lib.js';
 import {
   resolvePageAccessToken, fetchGraphLeadDetailed, fetchFormLeads,
   diagnoseMetaLeadAccess, importMetaLead, normalizePhone,
+  fetchCampaignInsights,
 } from './_lead.js';
 
 const HOODIE_FORM_ID = '4274969532802667';
@@ -39,14 +40,38 @@ const HOODIE_FORM_ID = '4274969532802667';
 // idempotently (dedupe by campaign name, case-insensitive) after every
 // hoodie lead import — CSV, manual backfill and 30s auto-sync alike.
 // Known Ads Manager facts: spend Rs 403.85, budget Rs 300/day, paused.
-// Spend is only ever raised to that known floor, never lowered, and an
-// existing row's status/views/reach/clicks are never overwritten, so a
+// Verified 31 Dec check: impressions 605, reach 531 (seeded as floors,
+// labelled in the UI). Clicks were NOT recorded then, so clicks stay
+// unknown (0 in DB, shown as \u2014 in UI, CPC \u2014) until Graph insights
+// on the 30s auto-sync returns a real click count \u2014 never invented.
+// Values are only ever raised to a known floor, never lowered, so a
 // later relaunch or a fuller Ads Manager sync is not clobbered.
-const HOODIE_CAMPAIGN = {
+export const HOODIE_CAMPAIGN = {
   name: 'Print Well \u2014 Local Staff Hoodies \u2014 Lead Form',
   status: 'PAUSED', start_date: '2026-12-31', spent: 403.85, budget: 300,
+  views: 605, reach: 531, // verified 31 Dec check
 };
-async function syncHoodieCampaign() {
+// Pure patch builder (tested): seed floors + optional Graph insights.
+export function hoodieCampaignPatch(existing, result, insights) {
+  const patch = { result: String(result) };
+  const floor = (field, seed) => {
+    const cur = Number(existing && existing[field]) || 0;
+    const ins = insights && Number.isFinite(Number(insights[field]))
+      ? Number(insights[field]) : null;
+    const next = Math.max(cur, seed || 0, ins || 0);
+    if (!existing || next > cur) patch[field] = next;
+  };
+  floor('views', HOODIE_CAMPAIGN.views);
+  floor('reach', HOODIE_CAMPAIGN.reach);
+  floor('spent', HOODIE_CAMPAIGN.spent);
+  // Clicks: only a real Graph insights value may set them.
+  if (insights && Number.isFinite(Number(insights.clicks))) {
+    const cur = Number(existing && existing.clicks) || 0;
+    if (!existing || Number(insights.clicks) > cur) patch.clicks = Number(insights.clicks);
+  }
+  return patch;
+}
+async function syncHoodieCampaign(insightsResult) {
   try {
     const leadsR = await sb('crm_leads?select=form,campaign&limit=1000&order=id.desc');
     if (!leadsR.ok || !Array.isArray(leadsR.body)) return { ok: false };
@@ -54,22 +79,31 @@ async function syncHoodieCampaign() {
       String(x.form || '') === HOODIE_FORM_ID ||
       String(x.campaign || '').trim().toLowerCase() === HOODIE_CAMPAIGN.name.toLowerCase()).length;
     if (!count) return { ok: true, skipped: true };
-    const campR = await sb('crm_campaigns?select=id,name,spent,result&limit=1000');
+    const campR = await sb('crm_campaigns?select=id,name,spent,result,views,reach,clicks&limit=1000');
     if (!campR.ok || !Array.isArray(campR.body)) return { ok: false };
     const existing = campR.body.find(c =>
       String(c.name || '').trim().toLowerCase() === HOODIE_CAMPAIGN.name.toLowerCase());
     const result = Math.max(count, parseFloat(existing && existing.result) || 0);
+    const insights = insightsResult && insightsResult.ok ? insightsResult.insights : null;
+    const insightsMeta = insightsResult ? {
+      insights_ok: !!insightsResult.ok,
+      ...(insightsResult.ok ? { insights } : {
+        insights_error: insightsResult.graph_error, insights_hint: insightsResult.hint }),
+    } : {};
     if (existing) {
-      const patch = { result: String(result) };
-      if ((Number(existing.spent) || 0) < HOODIE_CAMPAIGN.spent) patch.spent = HOODIE_CAMPAIGN.spent;
+      const patch = hoodieCampaignPatch(existing, result, insights);
       const r = await sb('crm_campaigns?id=eq.' + encodeURIComponent(existing.id),
         { method: 'PATCH', body: JSON.stringify(patch) });
-      return { ok: r.ok, updated: r.ok, result };
+      return { ok: r.ok, updated: r.ok, result, ...insightsMeta };
     }
+    const patch = hoodieCampaignPatch(null, result, insights);
     const r = await sb('crm_campaigns', { method: 'POST', body: JSON.stringify({
-      ...HOODIE_CAMPAIGN, views: 0, reach: 0, clicks: 0, result: String(result),
+      name: HOODIE_CAMPAIGN.name, status: HOODIE_CAMPAIGN.status,
+      start_date: HOODIE_CAMPAIGN.start_date, budget: HOODIE_CAMPAIGN.budget,
+      views: patch.views, reach: patch.reach,
+      clicks: patch.clicks || 0, spent: patch.spent, result: String(result),
     }) });
-    return { ok: r.ok, inserted: r.ok, result };
+    return { ok: r.ok, inserted: r.ok, result, ...insightsMeta };
   } catch { return { ok: false }; } // never fail a lead import over campaign sync
 }
 const CSV_MAX_ROWS = 100;
@@ -324,6 +358,11 @@ export default async function handler(req, res) {
       leads = r.leads;
       fetchMeta = { token_source: r.token_source, page_matched: r.page_matched };
       if (r.graph_error && !r.incomplete) {
+        // On 30s auto-sync still seed/refresh campaign insights so the
+        // Meta Campaigns panel shows verified values + any insights error.
+        const campaignSync = auto
+          ? await syncHoodieCampaign(await fetchCampaignInsights(HOODIE_CAMPAIGN.name))
+          : null;
         await audit(req, effSession, 'meta_backfill', 'crm_leads', String(form_id), {
           found: 0, ...fetchMeta, graph_error_code: r.graph_error.code,
         });
@@ -333,6 +372,7 @@ export default async function handler(req, res) {
           graph_error: r.graph_error,
           hint: r.hint,
           ...fetchMeta,
+          ...(campaignSync ? { campaign_sync: campaignSync } : {}),
           ...(r.accounts_error ? { accounts_error: r.accounts_error } : {}),
         });
       }
@@ -359,9 +399,14 @@ export default async function handler(req, res) {
     else duplicates++;
     detail.push({ leadgen_id: String(lead.id), inserted: !!r.inserted, duplicate: !!r.duplicate, phone: r.phone });
   }
-  const campaignSync = (String(form_id || '') === HOODIE_FORM_ID ||
-    leads.some(l => String(l.form_id || '') === HOODIE_FORM_ID))
-    ? await syncHoodieCampaign() : null;
+  const isHoodie = String(form_id || '') === HOODIE_FORM_ID ||
+    leads.some(l => String(l.form_id || '') === HOODIE_FORM_ID);
+  // Graph insights fetch rides the 30s auto-sync (not manual/CSV imports);
+  // its error is surfaced in campaign_sync for the UI, never hidden.
+  const campaignSync = isHoodie
+    ? await syncHoodieCampaign(auto
+        ? await fetchCampaignInsights(HOODIE_CAMPAIGN.name) : null)
+    : null;
   await audit(req, effSession, 'meta_backfill', 'crm_leads', form_id ? String(form_id) : null, {
     found: leads.length, inserted, duplicates, failed,
     fetch_failed: fetchFailures.length,

@@ -677,7 +677,7 @@ export default async function reportsHandler(req, res) {
       const out = await listRequests(session);
       if (out.error) return res.status(out.status).json({ error: out.error, setupRequired: !!out.setupRequired });
       return res.status(200).json({ role: session.role, name: session.name,
-        types: isAdmin ? REPORT_TYPES : ['leads'],
+        types: isAdmin ? REPORT_TYPES : ['leads', 'campaigns'],
         storage: out.storage, approvalValidHours: APPROVAL_TTL_MS / 3600000,
         requests: out.requests });
     }
@@ -689,10 +689,11 @@ export default async function reportsHandler(req, res) {
     // ---- agent: request approval to export own leads
     if (action === 'request') {
       if (isAdmin) return res.status(400).json({ error: 'Admin can download reports directly; no approval request is needed.' });
-      if (body.reportType && body.reportType !== 'leads') {
+      const reqType = String(body.reportType || 'leads');
+      if (!['leads', 'campaigns'].includes(reqType)) {
         return denied(req, session, res, 403,
-          'Agents can only request an export of their own leads.',
-          { attempted: 'request', report_type: String(body.reportType).slice(0, 32) });
+          'Agents can only request an export of their own leads or Meta campaigns, after admin approval.',
+          { attempted: 'request', report_type: reqType.slice(0, 32) });
       }
       if (rateLimited(req, 'reports-request:' + session.uid, 20, 60 * 60 * 1000)) return tooMany(res);
       const reason = cleanText(body.reason, 500);
@@ -707,14 +708,14 @@ export default async function reportsHandler(req, res) {
       if (pending >= 3) {
         return res.status(409).json({ error: 'You already have 3 export requests waiting for admin approval. Please wait for a decision.' });
       }
-      const detail = { report_type: 'leads', preset: range.preset,
+      const detail = { report_type: reqType, preset: range.preset,
         from: range.from, to: range.to, reason,
         agent_uid: String(session.uid), agent_email: session.email,
         agent_name: session.name };
       const insert = await sb('crm_export_requests', { method: 'POST',
         body: JSON.stringify({ agent_uid: String(session.uid),
           agent_email: session.email, agent_name: session.name,
-          report_type: 'leads', range_preset: range.preset,
+          report_type: reqType, range_preset: range.preset,
           range_from: range.from, range_to: range.to, reason, status: 'pending' }) });
       if (insert.ok && Array.isArray(insert.body) && insert.body[0]) {
         const created = fromTableRow(insert.body[0]);
@@ -735,7 +736,7 @@ export default async function reportsHandler(req, res) {
       }
       return res.status(201).json({ storage: 'audit-fallback', request: publicRequest({
         id, agentUid: String(session.uid), agentEmail: session.email,
-        agentName: session.name, reportType: 'leads', preset: range.preset,
+        agentName: session.name, reportType: reqType, preset: range.preset,
         from: range.from, to: range.to, reason, status: 'pending',
         createdAt: saved.created_at || new Date().toISOString(),
         decidedBy: null, decidedAt: null, decisionNote: null,
@@ -766,7 +767,7 @@ export default async function reportsHandler(req, res) {
       const nowIso = new Date().toISOString();
       const expiresAt = action === 'approve'
         ? new Date(Date.now() + APPROVAL_TTL_MS).toISOString() : null;
-      const detail = { request_id: id, report_type: 'leads',
+      const detail = { request_id: id, report_type: target.reportType || 'leads',
         preset: target.preset, from: target.from, to: target.to,
         reason: target.reason, decision_note: note, expires_at: expiresAt };
       if (target.storage === 'table') {
@@ -800,16 +801,16 @@ export default async function reportsHandler(req, res) {
       const type = String(body.reportType || body.type || 'leads');
       if (!isAdmin) {
         const requestId = String(body.requestId || body.id || '');
-        if (type !== 'leads') {
+        if (!['leads', 'campaigns'].includes(type)) {
           return denied(req, session, res, 403,
-            'Agents can only download their own leads report.',
+            'Agents can only download their own leads or an approved Meta campaigns report.',
             { attempted: 'download', report_type: type.slice(0, 32),
               request_id: requestId.slice(0, 64) || null });
         }
         if (!requestId) {
           return denied(req, session, res, 403,
             'Admin approval is required before downloading. Send an export request with a reason first.',
-            { attempted: 'download', report_type: 'leads' });
+            { attempted: 'download', report_type: type });
         }
         const out = await listRequests(session); // own requests only
         if (out.error) return res.status(out.status).json({ error: out.error });
@@ -830,17 +831,23 @@ export default async function reportsHandler(req, res) {
           return denied(req, session, res, 403, msg,
             { attempted: 'download', request_id: target.id, status: target.status });
         }
+        if ((target.reportType || 'leads') !== type) {
+          return denied(req, session, res, 403,
+            'This approval is for a different report. Send a new request for this report.',
+            { attempted: 'download', request_id: target.id, report_type: type });
+        }
         // Scope is frozen at approval: stored range + own name from session.
-        // Client-supplied agent/range/type params are never used here.
+        // Client-supplied agent/range params are never used here; type must
+        // match the approved request type (checked above).
         const range = target.from
           ? resolveRange({ preset: 'custom', from: target.from, to: target.to })
           : resolveRange({ preset: 'all' });
         range.preset = target.preset || range.preset;
         range.label = target.preset === 'all' ? 'All time' : range.label;
-        const gen = await generateReport('leads', range, session, session.name);
+        const gen = await generateReport(type, range, session, type === 'leads' ? session.name : null);
         if (gen.error) {
           await audit(req, session, 'export_download_failed', 'crm_export_requests',
-            target.id, { request_id: target.id, report_type: 'leads',
+            target.id, { request_id: target.id, report_type: type,
               code: (gen.error.body && gen.error.body.code) || gen.error.status });
           return res.status(502).json({ error: 'Report data could not be loaded, so your approval is still valid. Try again.' });
         }
@@ -857,14 +864,14 @@ export default async function reportsHandler(req, res) {
               { attempted: 'download', request_id: target.id });
           }
           await audit(req, session, 'export_downloaded', 'crm_export_requests',
-            target.id, { request_id: target.id, report_type: 'leads',
+            target.id, { request_id: target.id, report_type: type,
               preset: range.preset, from: range.from, to: range.to,
               rows: gen.rows, truncated: gen.truncated });
         } else {
           const claimId = crypto.randomUUID();
           const saved = await insertAuditStrict(req, session, 'export_downloaded',
             target.id, { request_id: target.id, claim_id: claimId,
-              report_type: 'leads', preset: range.preset,
+              report_type: type, preset: range.preset,
               from: range.from, to: range.to, rows: gen.rows,
               truncated: gen.truncated });
           if (!saved) {

@@ -143,6 +143,8 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input id="topSearch" placeholder="Search leads, names or numbers…" onkeydown="if(event.key==='Enter'){showView('metaleads');metaSub('all');var a=document.getElementById('allSearch');if(a){a.value=this.value;renderAllLeads();}}}"><button class="btn" onclick="showView('metaleads');metaSub('new')">+ New Lead</button></div></div>
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="priyaDummyTest()">Test Priya (Dummy Chat)</button></div>
+<div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
 <div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
 <div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
@@ -263,6 +265,10 @@ document.getElementById('shopBody').innerHTML=
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
 <div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls.</div>
+<div style="border:1px solid #e7e1f8;border-radius:14px;padding:14px;margin:0 0 16px;background:#fbfaff"><b>WhatsApp Integration</b>
+<p style="color:#6b7280;font-size:13px;margin:8px 0">Shared inbox + Priya assistant status. Official number stays untouched and no WhatsApp number is displayed in the CRM.</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="priyaDummyTest()">Test Priya (Dummy Chat)</button></div>
+<div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin-top:10px">Tap WhatsApp Integrate / Status to check the server configuration.</div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
 <div><b>Admin Alert Number</b><input id="adminnum" placeholder="Admin alert number" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
@@ -306,12 +312,14 @@ shopRender();</script>
 <select id="metaRange" onchange="datePresetChange('metaRange','metaFrom','metaTo',renderMeta)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
 <input id="metaFrom" type="date" onchange="document.getElementById('metaRange').value='custom';renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <input id="metaTo" type="date" onchange="document.getElementById('metaRange').value='custom';renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<button class="btn" id="metaExcelBtn" onclick="downloadMetaExcel()">Download Excel</button>
 </div>
+<div id="metaExcelMsg" style="color:#374151;font-size:13px;margin:4px 0 8px">Admin downloads Meta campaigns Excel directly. Agents request admin approval first, then download once from Reports.</div>
 <div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
 <div id="metaSyncLabel" style="color:#6b7280;font-size:12.5px;margin:4px 0 10px">Auto-sync every 30 seconds</div>
 <div id="metaGraphs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px;margin:14px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th><th>Revenue</th><th>CPC</th><th>ROAS</th></tr></thead><tbody id="metaRows"></tbody></table></div>
-<p style="color:#6b7280;font-size:13px;margin-top:12px">Revenue is all-time converted CRM lead value (Order Confirmed + Delivered) by campaign. ROAS = Revenue / Spent. CPC = Spent / Clicks. Graphs and totals refresh automatically every 30 seconds. Click any campaign for full detail and performance verdict.</p></div></div>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Revenue is all-time converted CRM lead value (Order Confirmed + Delivered) by campaign. ROAS = Revenue / Spent. Avg CPC = Spent / Clicks. Graphs and totals refresh automatically every 30 seconds. Hoodie campaign impressions 605 and reach 531 are the verified 31 Dec check; clicks were not recorded then, so clicks/CPC show — until Graph insights sync returns a real count. Click any campaign for full detail and performance verdict.</p></div></div>
 <div class="card" id="newleads" style="display:none"><h3>New Leads</h3><div class="sub">Leads from outside Meta — added by agents or auto-added by the assistant, assigned to an agent</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0">
 <input id="nlName" placeholder="Customer name" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -645,7 +653,7 @@ function renderMeta(){
  var t={views:0,reach:0,clicks:0,spent:0,revenue:0,results:0};
  rows.forEach(function(c){t.views+=c.views;t.reach+=c.reach;t.clicks+=c.clicks;t.spent+=c.spent;t.revenue+=c.revenue;t.results+=(parseFloat(c.result)||0);});
  var avgCpc=t.clicks>0?t.spent/t.clicks:null,totalRoas=t.spent>0?t.revenue/t.spent:null;
- document.getElementById('metaTotals').innerHTML=[['Campaigns',rows.length],['Views',t.views.toLocaleString('en-IN')],['Reach',t.reach.toLocaleString('en-IN')],['Clicks',t.clicks.toLocaleString('en-IN')],['Spent','₹'+t.spent.toFixed(2)],['Revenue (all time)','₹'+t.revenue.toLocaleString('en-IN')],['Avg CPC',avgCpc===null?'—':'₹'+avgCpc.toFixed(2)],['ROAS',totalRoas===null?'—':totalRoas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:24px;font-weight:800">'+x[1]+'</div><div style="color:#6b7280;font-size:13px">'+x[0]+'</div></div>';}).join('');
+ document.getElementById('metaTotals').innerHTML=[['Campaigns',rows.length],['Views',t.views.toLocaleString('en-IN')],['Reach',t.reach.toLocaleString('en-IN')],['Clicks',t.clicks>0?t.clicks.toLocaleString('en-IN'):'—'],['Spent','₹'+t.spent.toFixed(2)],['Revenue (all time)','₹'+t.revenue.toLocaleString('en-IN')],['Avg CPC',avgCpc===null?'—':'₹'+avgCpc.toFixed(2)],['ROAS',totalRoas===null?'—':totalRoas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:24px;font-weight:800">'+x[1]+'</div><div style="color:#6b7280;font-size:13px">'+x[0]+'</div></div>';}).join('');
  var byRoas=metaPinRecent(rows.slice().sort(function(a,b){return (b.roas||0)-(a.roas||0)||b.date.localeCompare(a.date);}),rows);
  var byCpc=metaPinRecent(rows.slice().filter(function(c){return c.cpc!==null;}).sort(function(a,b){return a.cpc-b.cpc;}),rows);
  var byPerf=metaPinRecent(rows.slice().sort(function(a,b){return b.revenue-a.revenue||b.spent-a.spent||b.date.localeCompare(a.date);}),rows);
@@ -654,7 +662,7 @@ function renderMeta(){
  +metaBars('CPC by Campaign','Spent / Clicks — lower is better',byCpc,function(c){return c.cpc;},function(v){return v===null?'—':'₹'+v.toFixed(2);},'#2563eb')
  +metaBars('Performance by Campaign','Revenue bar · label Revenue / Spent',byPerf,function(c){return c.revenue;},function(v,c){return '₹'+Math.round(c.revenue).toLocaleString('en-IN')+' / ₹'+Math.round(c.spent).toLocaleString('en-IN');},'#7c3aed');
  globalThis._metaRows=rows;document.getElementById('metaRows').innerHTML=rows.map(function(c,idx){
-  return '<tr onclick="metaDetailRow('+idx+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.clicks)||0).toLocaleString('en-IN')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td><td>₹'+c.revenue.toLocaleString('en-IN')+'</td><td>'+(c.cpc===null?'—':'₹'+c.cpc.toFixed(2))+'</td><td>'+(c.roas===null?'—':c.roas.toFixed(2)+'x')+'</td></tr>';}).join('')||'<tr><td colspan="11" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
+  return '<tr onclick="metaDetailRow('+idx+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+((Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'—')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td><td>₹'+c.revenue.toLocaleString('en-IN')+'</td><td>'+(c.cpc===null?'—':'₹'+c.cpc.toFixed(2))+'</td><td>'+(c.roas===null?'—':c.roas.toFixed(2)+'x')+'</td></tr>';}).join('')||'<tr><td colspan="11" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
 }
 
 function metaDetailRow(i){var c=(globalThis._metaRows||[])[i];if(c)metaDetail(c);}
@@ -662,7 +670,7 @@ function metaDetail(i){var raw=(i&&typeof i==='object')?i:META_CAMPAIGNS[i];if(!
 var verdict=c.status==='PAYMENT ERROR'?'Payment error — campaign is switched ON but not delivering. Fix the payment method in Ads Manager.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well — low cost per result.':(c.spent>0&&c.res===0?'Spent with zero results — keep it paused.':'Paused / completed.'));
 var m=document.getElementById('metaModal');m.style.display='flex';
 document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(c.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(c.date)+' | '+esc(c.status)+' | Budget '+esc(c.budget)+'</div>'
-+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',(Number(c.views)||0).toLocaleString('en-IN')],['Reach',(Number(c.reach)||0).toLocaleString('en-IN')],['Clicks',(Number(c.clicks)||0).toLocaleString('en-IN')],['Spent','₹'+(Number(c.spent)||0).toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-'],['Revenue','₹'+c.revenue.toLocaleString('en-IN')],['CPC',c.cpc===null?'—':'₹'+c.cpc.toFixed(2)],['ROAS',c.roas===null?'—':c.roas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
++'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',(Number(c.views)||0).toLocaleString('en-IN')],['Reach',(Number(c.reach)||0).toLocaleString('en-IN')],['Clicks',(Number(c.clicks)||0)>0?(Number(c.clicks)).toLocaleString('en-IN'):'— (not recorded)'],['Spent','₹'+(Number(c.spent)||0).toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-'],['Revenue','₹'+c.revenue.toLocaleString('en-IN')],['CPC',c.cpc===null?'—':'₹'+c.cpc.toFixed(2)],['ROAS',c.roas===null?'—':c.roas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
 +'<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:12px;font-size:14px">'+verdict+'</p>'
 +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=4065868013678941&business_id=381426799044465">Open in Ads Manager (Pause / Activate)</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 
@@ -1988,7 +1996,7 @@ function repRequestRow(r){
  var admin=REP.role==='Admin';
  var html='<div style="border:1px solid #e7e1f8;border-radius:12px;padding:13px 15px;margin-bottom:10px;background:#fbfaff">'
   +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">'
-  +'<b style="font-size:14px">'+(admin?esc(r.agentName||r.agentEmail||'Agent')+' — ':'')+'My Leads export</b>'
+  +'<b style="font-size:14px">'+(admin?esc(r.agentName||r.agentEmail||'Agent')+' — ':'')+(r.reportType==='campaigns'?'Meta Campaigns export':'My Leads export')+'</b>'
   +repStatusPill(r.status)+'</div>'
   +'<div style="color:#374151;font-size:13px;margin-top:6px;line-height:1.7">'
   +'Date range: <b>'+esc(repRangeText(r))+'</b><br>'
@@ -2082,7 +2090,8 @@ function downloadReport(requestId){
   params={download:'1',type:document.getElementById('repType').value,
    preset:p.preset,from:p.from||'',to:p.to||''};
  }else{
-  params={download:'1',type:'leads',requestId:requestId||''};
+  var _req=(REP.requests||[]).find(function(r){return r.id===requestId;});
+  params={download:'1',type:(_req&&_req.reportType)||'leads',requestId:requestId||''};
  }
  var url='/api/reports?'+Object.keys(params).map(function(k){
   return encodeURIComponent(k)+'='+encodeURIComponent(params[k]);}).join('&');
@@ -2119,7 +2128,12 @@ async function autoSync30(){
     if(j&&j.inserted>0&&typeof alertSound==='function')alertSound();
     window._lastAutoSync={at:new Date().toISOString(),ok:!!(j&&j.ok!==false),inserted:(j&&j.inserted)||0,error:(j&&j.error)||null};
     var so=document.getElementById('syncOut');
-    if(so&&j&&j.ok===false)so.textContent='Auto-sync: Meta lead fetch is blocked'+(j.graph_error&&j.graph_error.code?' (Graph error '+j.graph_error.code+')':'')+'. '+(j.hint||'Check Leads Access for the Page, then Import Meta Form Leads.');
+     var cs=j&&j.campaign_sync;
+     var insErr=cs&&cs.insights_ok===false;
+     var sl=document.getElementById('metaSyncLabel');
+     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'');
+    if(so&&j&&j.ok===false)so.textContent='Auto-sync: Meta lead fetch is blocked'+(j.graph_error&&j.graph_error.code?' (Graph error '+j.graph_error.code+')':'')+'. '+(j.hint||'Check Leads Access for the Page, then Import Meta Form Leads.')+(insErr?' Insights: '+(cs.insights_hint||'sync failed.'):'');
+    else if(so&&insErr)so.textContent='Auto-sync: campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+'. '+(cs.insights_hint||'');
     else if(so&&j&&j.inserted>0)so.textContent='Auto-sync: '+j.inserted+' new Meta lead(s) imported.';
   }catch(e){window._lastAutoSync={at:new Date().toISOString(),ok:false,error:String(e)};}
   _autoSyncBusy=false;
@@ -2228,5 +2242,53 @@ async function sendCartOffer(id){
   loadAbandonedCarts();
 }
 setInterval(function(){if(window._crmView==='abandonedcart')loadAbandonedCarts();},60000);
+</script>
+
+<script>
+/* Meta Campaigns Excel: admin direct download; agent sends an approval
+   request (reason required) and downloads once from Reports after the
+   admin approves. Server enforces both paths in /api/reports. */
+async function downloadMetaExcel(){
+ var msg=document.getElementById('metaExcelMsg');
+ var role=(typeof REP!=='undefined'&&REP.role)||localStorage.getItem('pwc_role')||'';
+ if(role==='Admin'){
+  var a=document.createElement('a');
+  a.href='/api/reports?download=1&type=campaigns&preset=all&from=&to=';
+  a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+  if(msg)msg.textContent='Meta campaigns Excel download started.';
+  return;
+ }
+ var reason=prompt('Reason for Meta campaigns Excel export (admin sees this before approving):','');
+ if(reason===null)return;
+ if(reason.trim().length<5){if(msg)msg.textContent='Please write a reason (at least 5 characters) so the admin can approve.';return;}
+ if(msg)msg.textContent='Sending approval request to admin…';
+ var r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action:'request',reportType:'campaigns',reason:reason.trim(),preset:'all',from:'',to:''})});
+ var j=await r.json().catch(function(){return{};});
+ if(msg)msg.textContent=r.ok?'Request sent. After admin approval, download once from Reports (valid 24 hours).':(j.error||'Request could not be sent. Try again.');
+ if(r.ok&&typeof loadReports==='function')loadReports();
+}
+/* WhatsApp Integrate / Status + Priya dummy test. Status comes from the
+   server as configured/not-configured only — no number is ever shown,
+   the official number is untouched, and the dummy test sends nothing. */
+function whatsappStatusText(t){
+ document.querySelectorAll('.whatsappStatusBox').forEach(function(el){el.textContent=t;});
+}
+async function whatsappIntegrateStatus(){
+ whatsappStatusText('Checking WhatsApp integration on the server…');
+ try{
+  var r=await fetch('/api/health?whatsapp=1');
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok||!j.whatsapp){whatsappStatusText((j&&j.error)||'WhatsApp status could not be checked. Sign in and try again.');return;}
+  var w=j.whatsapp,c=w.configured||{};
+  whatsappStatusText((w.integrated?'WhatsApp shared inbox: Integrated. ':'WhatsApp shared inbox: Not fully configured yet. ')
+   +'Token '+(c.token?'set':'missing')+', phone number ID '+(c.phone_number_id?'set':'missing')
+   +', verify token '+(c.verify_token?'set':'missing')+', app secret '+(c.app_secret?'set':'missing')
+   +'. Priya dummy test is available below and sends nothing. Official number untouched; no number is displayed.');
+ }catch(e){whatsappStatusText('WhatsApp status could not be checked. Check connection and try again.');}
+}
+function priyaDummyTest(){
+ whatsappStatusText('Priya dummy test (nothing was sent): Customer: "Hoodie price?" · Priya: "Hello! I am Priya from Print Well Co. Hoodie price depends on quantity — how many pieces do you need?" This is a dummy preview only; real chats arrive in the shared inbox above.');
+}
 </script>
 </body></html>

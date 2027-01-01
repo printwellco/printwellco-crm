@@ -229,6 +229,47 @@ export async function resolvePageAccessToken(options = {}) {
   return { ...value };
 }
 
+// Campaign insights (impressions/reach/clicks/spend) from the ad account.
+// Uses the raw token (user/system-user token with ads_read); a Page token
+// cannot read ad insights. Account id: META_AD_ACCOUNT_ID env, else the
+// account already linked from the CRM Ads Manager button. Errors are
+// sanitized (never token/PII) and returned for the UI to surface.
+export function parseCampaignInsights(body, campaignName) {
+  const rows = Array.isArray(body && body.data) ? body.data : [];
+  const want = String(campaignName || '').trim().toLowerCase();
+  const row = rows.find(r => String(r.campaign_name || '').trim().toLowerCase() === want) || null;
+  if (!row) return null;
+  const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
+  return {
+    views: num(row.impressions), reach: num(row.reach),
+    clicks: num(row.clicks), spent: num(row.spend),
+  };
+}
+export async function fetchCampaignInsights(campaignName) {
+  const raw = process.env.PAGE_ACCESS_TOKEN || '';
+  if (!raw) return { ok: false, insights: null,
+    graph_error: { code: null, error_subcode: null, type: 'ConfigError',
+      message: 'PAGE_ACCESS_TOKEN is not configured on the server.', http_status: null },
+    hint: 'Set PAGE_ACCESS_TOKEN in Vercel, then insights sync on the next 30-second auto-sync.' };
+  const acct = String(process.env.META_AD_ACCOUNT_ID || '4065868013678941').replace(/^act_/, '');
+  if (!/^\d{5,25}$/.test(acct)) return { ok: false, insights: null,
+    graph_error: { code: null, error_subcode: null, type: 'ConfigError',
+      message: 'META_AD_ACCOUNT_ID is not a numeric ad account id.', http_status: null },
+    hint: 'Set META_AD_ACCOUNT_ID in Vercel to the numeric ad account id.' };
+  const path = '/act_' + acct + '/insights?level=campaign&date_preset=maximum&limit=100' +
+    '&fields=campaign_id,campaign_name,impressions,reach,clicks,spend';
+  const r = await graphGet(path, raw);
+  if (!r.ok) return { ok: false, insights: null, graph_error: r.error,
+    hint: 'Campaign insights could not be read (the token may need ads_read on the ad account). ' +
+      'Seeded 31 Dec values stay shown; fix token access and insights sync on the next 30-second auto-sync.' };
+  const insights = parseCampaignInsights(r.body, campaignName);
+  if (!insights) return { ok: false, insights: null,
+    graph_error: { code: null, error_subcode: null, type: 'NotFound',
+      message: 'Campaign not found in ad account insights.', http_status: 200 },
+    hint: 'Check the campaign name in Ads Manager matches the CRM campaign name exactly.' };
+  return { ok: true, insights, graph_error: null, hint: null };
+}
+
 export async function fetchGraphLeadDetailed(leadgenId, resolved) {
   const r0 = resolved || await resolvePageAccessToken();
   if (!r0.token) {

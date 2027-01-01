@@ -8,19 +8,24 @@
 -- ever created, so the Campaign Performance pivot and the Meta
 -- ROAS/CPC/Performance graphs hid it behind old high-spend campaigns.
 -- Cost per result = 403.85 / 16 = Rs 25.24 (computed in the UI).
--- Views/reach/clicks at pause were not recorded, so they are left
--- untouched (0 on first insert) rather than invented.
+-- Verified 31 Dec check: impressions 605, reach 531 (seeded below as
+-- floors, labelled in the UI). Clicks were not recorded then, so clicks
+-- stay unknown (0, shown as —) until Graph insights sync returns a real
+-- count — never invented.
 -- After this, api/meta-backfill.js keeps result synced on every hoodie
 -- lead import (CSV / manual / 30s auto-sync), deduped the same way.
 
 -- 1) Update the row if it already exists (exact name, case-insensitive,
---    or the shorter name without "— Lead Form"): raise spend/results to
---    the known floor only, never lower them, never touch views/clicks.
+--    or the shorter name without "— Lead Form"): raise spend/results and
+--    verified impressions/reach to the known floor only, never lower
+--    them, never touch clicks (unknown until Graph insights).
 update public.crm_campaigns
 set name = 'Print Well — Local Staff Hoodies — Lead Form',
     status = 'PAUSED',
     start_date = coalesce(start_date, '2026-12-31'),
     spent = greatest(coalesce(spent, 0), 403.85),
+    views = greatest(coalesce(views, 0), 605),
+    reach = greatest(coalesce(reach, 0), 531),
     result = greatest(
       coalesce(nullif(result::text, '')::numeric, 0), 16)::text
 where lower(trim(name)) in (
@@ -32,7 +37,7 @@ where lower(trim(name)) in (
 insert into public.crm_campaigns
   (name, status, start_date, views, reach, clicks, spent, budget, result)
 select 'Print Well — Local Staff Hoodies — Lead Form',
-       'PAUSED', '2026-12-31', 0, 0, 0, 403.85, 300, '16'
+       'PAUSED', '2026-12-31', 605, 531, 0, 403.85, 300, '16'
 where not exists (
   select 1 from public.crm_campaigns
   where lower(trim(name)) in (

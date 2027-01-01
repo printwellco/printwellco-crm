@@ -363,3 +363,42 @@ ok(html.includes("String(b.start_date||b.date||'').localeCompare(String(a.start_
   ok(out2.metaRows.innerHTML.includes('Local Staff Hoodies')&&out2.metaRows.innerHTML.includes('Leads synced'),
     'lead-only hoodie campaign synthesised before campaign row syncs');
 }
+
+// Meta campaigns fix (2027-01-02): seeded verified impressions/reach,
+// clicks unknown, Excel button, WhatsApp status, avg CPC/revenue/ROAS.
+ok(html.includes('id="metaExcelBtn"') && html.includes('downloadMetaExcel') &&
+   html.includes("type=campaigns") && html.includes("reportType:'campaigns'"),
+  'Meta Campaigns visible Download Excel: admin direct, agent approval request');
+ok((html.match(/WhatsApp Integrate \/ Status/g)||[]).length>=2 &&
+   html.includes('Test Priya (Dummy Chat)') && html.includes('priyaDummyTest') &&
+   html.includes('/api/health?whatsapp=1'),
+  'WhatsApp Integrate/Status + Priya dummy visible in Settings and Inbox');
+ok(html.includes('impressions 605 and reach 531 are the verified 31 Dec check') &&
+   html.includes('clicks were not recorded'),
+  'hoodie seed labelled verified 31 Dec, clicks unknown not invented');
+{
+  const start=html.indexOf('function metaRevenueByCampaign()');
+  const end=html.indexOf('\nfunction metaDetail',start);
+  const code=html.slice(start,end);
+  const els={};['metaSearch','metaStatus','metaSort','metaFrom','metaTo','metaTotals','metaGraphs','metaRows']
+    .forEach(id=>els[id]={value:id==='metaSort'?'date':'',innerHTML:'',textContent:''});
+  const fn=new Function('document','META_CAMPAIGNS','ALL_LEADS','esc','els',code+';renderMeta();return els;');
+  const hoodie={name:'Print Well — Local Staff Hoodies — Lead Form',date:'2026-12-31',
+    status:'PAUSED',views:605,reach:531,clicks:0,spent:403.85,result:16};
+  const out=fn({getElementById:id=>els[id]},[hoodie],
+    [{campaign:hoodie.name,status:'Delivered',value:807.7}],x=>String(x==null?'':x),els);
+  ok(out.metaRows.innerHTML.includes('605')&&out.metaRows.innerHTML.includes('531'),
+    'seeded impressions 605 reach 531 in table');
+  ok(out.metaTotals.innerHTML.includes('Avg CPC')&&out.metaTotals.innerHTML.includes('—'),
+    'avg CPC honest dash when clicks unknown');
+  ok(out.metaTotals.innerHTML.includes('Revenue (all time)')&&out.metaGraphs.innerHTML.includes('2.00x'),
+    'revenue/ROAS: 807.70/403.85 = 2.00x');
+  ok(out.metaGraphs.innerHTML.includes('CPC by Campaign'),'CPC graph present with unknown clicks');
+  // With real clicks, avg CPC = spent/clicks.
+  const els2={};['metaSearch','metaStatus','metaSort','metaFrom','metaTo','metaTotals','metaGraphs','metaRows']
+    .forEach(id=>els2[id]={value:id==='metaSort'?'date':'',innerHTML:'',textContent:''});
+  const out2=fn({getElementById:id=>els2[id]},
+    [{...hoodie,clicks:20,spent:400}],[],x=>String(x==null?'':x),els2);
+  ok(out2.metaTotals.innerHTML.includes('₹20.00'),'avg CPC spent/clicks 400/20=20');
+}
+console.log('META CAMPAIGNS FIX UI CHECKS PASSED');

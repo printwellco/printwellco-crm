@@ -1540,7 +1540,7 @@ r = await repCall(repPreviewCookie34, { action: 'download', reportType: 'leads',
 assert.equal(r.statusCode, 403, 'preview session cannot export');
 delete process.env.VERCEL_ENV; delete process.env.PREVIEW_TEMP_PASSWORD;
 delete process.env.PREVIEW_TEMP_LOGIN_UNTIL;
-// agent request: reason required, leads only, range frozen to concrete dates
+// agent request: reason required, leads/campaigns only, range frozen
 r = await repCall(agentCookie, { action: 'request', reportType: 'leads', preset: '7d', reason: '' });
 assert.equal(r.statusCode, 400, 'reason required');
 r = await repCall(agentCookie, { action: 'request', reportType: 'orders', preset: '7d', reason: 'need orders' });
@@ -1564,7 +1564,7 @@ assert.equal(r.statusCode, 201);
 const req2 = r.body.request;
 r = await repCall(agentCookie, null);
 assert.equal(r.body.requests.length, 1, 'agent list = own requests only');
-assert.deepEqual(r.body.types, ['leads']);
+assert.deepEqual(r.body.types, ['leads', 'campaigns'], 'agent types: own leads + campaigns (approval-gated)');
 r = await repCall(adminCookie, null);
 assert.equal(r.body.requests.length, 2, 'admin sees all requests');
 assert.ok(r.body.requests.some(x => x.reason === 'Weekly follow-up planning'), 'admin sees reason');
