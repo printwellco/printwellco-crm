@@ -1,4 +1,11 @@
+import crypto from 'node:crypto';
 import { whatsappEnv } from './_lib.js';
+function secretMatches(given, expected) {
+  if (!given || !expected) return false;
+  const a = crypto.createHash('sha256').update(String(given)).digest();
+  const b = crypto.createHash('sha256').update(String(expected)).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 import shopifySyncHandler from './_shopify-sync.js';
 export default async function handler(req, res) {
   // /api/shopify-sync rewrites here (see vercel.json): Hobby function cap.
@@ -8,8 +15,10 @@ export default async function handler(req, res) {
   // but the Hobby plan allows cron only once/day (daily safety net in vercel.json).
   // The real 2-minute cadence must come from an external scheduler calling this
   // endpoint with Authorization: Bearer <CRON_SECRET> or x-cron-secret header.
-  if (!process.env.CRON_SECRET) return res.status(503).json({error:'CRON_SECRET not configured'});
-  if (req.headers['x-cron-secret'] !== process.env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET) return res.status(401).json({error:'unauthorized'});
+  if (!process.env.CRON_SECRET || process.env.CRON_SECRET.length < 16) return res.status(503).json({error:'CRON_SECRET not configured'});
+  const bearer = String(req.headers.authorization || '');
+  const token = bearer.startsWith('Bearer ') ? bearer.slice(7) : '';
+  if (!secretMatches(token, process.env.CRON_SECRET) && !secretMatches(req.headers['x-cron-secret'], process.env.CRON_SECRET)) return res.status(401).json({error:'unauthorized'});
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({error:'database not configured'});
   const wa = whatsappEnv(); // WHATSAPP_PHONE_NUMBER_ID/PHONE_NUMBER_ID + WHATSAPP_TOKEN
   if (!wa.phoneNumberId || !wa.token) return res.status(503).json({error:'WhatsApp sending not configured'});
