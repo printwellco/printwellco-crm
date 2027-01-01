@@ -5,7 +5,10 @@
 // vercel.json rewrite to /api/audit?reports=1, dispatched in api/audit.js.
 //
 // Rules (server-enforced; hiding a button in the UI is not a rule):
-//  - Admin: download any report type directly, any date range. Admin also
+//  - Admin: download any report type directly, any date range, via POST
+//    (fetch/blob) or GET ?download=1&type=..&preset=.. (native browser
+//    download — blob downloads are unreliable on mobile Safari, which made
+//    the admin Download button look dead on phones). Admin also
 //    approves/rejects agent export requests (reason shown).
 //  - Agent: ONLY their own leads (agent = session.name, client agent/type/
 //    range params on download are ignored or rejected), and ONLY after an
@@ -280,21 +283,24 @@ function itemsText(raw) {
 }
 
 const DEFS = {
-  leads: { table: 'crm_leads', dateField: 'lead_date', title: 'Leads',
+  leads: { table: 'crm_leads', dateField: 'lead_date', dateOnly: true, title: 'Leads',
+    coreCols: 'id,lead_date,name,phone,source,status,agent,value',
     cols: 'id,lead_date,name,phone,email,source,platform,campaign,form,requirement,status,agent,value,address,notes',
     headers: ['Lead ID', 'Lead Date', 'Name', 'Phone', 'Email', 'Source', 'Platform',
       'Campaign', 'Form', 'Requirement', 'Status', 'Agent', 'Value (INR)', 'Address', 'Notes'],
     row: (l) => [l.id, String(l.lead_date || '').slice(0, 10), l.name, channelPhone(l.phone),
       l.email, l.source, l.platform, l.campaign, l.form, l.requirement,
       l.status || 'New', l.agent || 'Unassigned', num(l.value), l.address, l.notes] },
-  orders: { table: 'crm_orders', dateField: 'order_date', title: 'Orders',
+  orders: { table: 'crm_orders', dateField: 'order_date', dateOnly: true, title: 'Orders',
+    coreCols: 'id,order_no,order_date,customer,total,payment,fulfilment',
     cols: 'id,order_no,order_date,customer,phone,email,items,total,payment,fulfilment,address',
     headers: ['Order No', 'Order Date', 'Customer', 'Phone', 'Email', 'Items',
       'Total (INR)', 'Payment', 'Fulfilment', 'Address'],
     row: (o) => [o.order_no, String(o.order_date || '').slice(0, 10), o.customer,
       channelPhone(o.phone), o.email, itemsText(o.items), num(o.total),
       o.payment, o.fulfilment, o.address] },
-  campaigns: { table: 'crm_campaigns', dateField: 'start_date', title: 'Campaigns',
+  campaigns: { table: 'crm_campaigns', dateField: 'start_date', dateOnly: true, title: 'Campaigns',
+    coreCols: 'id,name,start_date,status,spent',
     cols: 'id,name,start_date,status,views,reach,clicks,result,spent,budget',
     headers: ['Campaign', 'Start Date', 'Status', 'Views', 'Reach', 'Clicks',
       'Results', 'Spent (INR)', 'Budget (INR)', 'Cost per Result (INR)'],
@@ -327,7 +333,7 @@ const DEFS = {
       m.body || m.text, m.created_at ? istDateTime(m.created_at) : ''] },
   users: { table: 'crm_users', dateField: null, title: 'Team Users',
     // Safe fields only: password material / auth ids are never selected.
-    cols: 'id,name,email,phone,role',
+    cols: 'id,name,email,phone,role', coreCols: 'id,name,email,role',
     headers: ['User ID', 'Name', 'Email', 'Phone', 'Role'],
     row: (u) => [u.id, u.name, u.email, u.phone, u.role] },
 };
@@ -349,6 +355,13 @@ async function fetchPaged(table, cols, filters, cap = MAX_ROWS) {
 }
 function dateFilters(def, range) {
   if (!def.dateField || !range.from) return [];
+  // Date/text columns (lead_date, order_date, start_date): compare plain
+  // IST calendar dates. A timestamp bound against a date/text column can
+  // error or mis-boundary in PostgREST and silently fail the download.
+  if (def.dateOnly) {
+    return [def.dateField + '=gte.' + encodeURIComponent(range.from),
+      def.dateField + '=lte.' + encodeURIComponent(range.to)];
+  }
   return [def.dateField + '=gte.' + encodeURIComponent(range.lowerISO),
     def.dateField + '=lt.' + encodeURIComponent(range.upperISO)];
 }
@@ -379,12 +392,16 @@ async function fetchReportRows(type, range, agentScopeName) {
 }
 
 async function buildAgentsSheet(range) {
-  const leadsDef = { table: 'crm_leads', dateField: 'lead_date' };
+  const leadsDef = { table: 'crm_leads', dateField: 'lead_date', dateOnly: true };
   const fuDef = { table: 'crm_followups', dateField: 'time' };
   const chatDef = { table: 'crm_chats', dateField: 'updated_at' };
   const [leads, fus, chats, users] = await Promise.all([
-    fetchPaged('crm_leads', 'id,agent,status,value', dateFilters(leadsDef, range)),
-    fetchPaged('crm_followups', 'id,agent,time,done', dateFilters(fuDef, range)),
+    fetchPaged('crm_leads', 'id,agent,status,value', dateFilters(leadsDef, range))
+      .then(async (r) => r.error
+        ? fetchPaged('crm_leads', 'id,agent,status', dateFilters(leadsDef, range)) : r),
+    fetchPaged('crm_followups', 'id,agent,time,done', dateFilters(fuDef, range))
+      .then(async (r) => r.error
+        ? fetchPaged('crm_followups', 'id,agent,time', dateFilters(fuDef, range)) : r),
     fetchPaged('crm_chats', 'id,agent', dateFilters(chatDef, range))
       .then(async (r) => {
         if (!r.error) return r;
@@ -407,8 +424,12 @@ async function buildAgentsSheet(range) {
   ]);
   for (const part of [leads, fus, chats, users]) if (part.error) return part;
   const map = new Map();
+  // Removed agents must not keep appearing: any assignment name that is not
+  // a current user is bucketed as Unassigned in this report.
+  const activeNames = new Set(users.rows.map(u => String(u.name || '').trim()));
   const get = (name) => {
-    const key = name || 'Unassigned';
+    const trimmed = String(name || '').trim();
+    const key = trimmed && activeNames.has(trimmed) ? trimmed : 'Unassigned';
     if (!map.has(key)) map.set(key, { agent: key, leads: 0, converted: 0, lost: 0,
       value: 0, fuDone: 0, fuPending: 0, fuOverdue: 0, chats: 0 });
     return map.get(key);
@@ -643,7 +664,16 @@ export default async function reportsHandler(req, res) {
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
 
   try {
-    if (req.method === 'GET') {
+    // Native browser download (mobile-safe): GET /api/reports?download=1&
+    // type=leads&preset=30d&from=..&to=.. (admin) or &requestId=.. (agent,
+    // one-time claim still enforced below). Same rules as POST download.
+    if (req.method === 'GET' && req.query && req.query.download) {
+      body = { action: 'download',
+        reportType: req.query.type || req.query.reportType || 'leads',
+        preset: req.query.preset || '30d',
+        from: req.query.from || '', to: req.query.to || '',
+        requestId: req.query.requestId || req.query.id || '' };
+    } else if (req.method === 'GET') {
       const out = await listRequests(session);
       if (out.error) return res.status(out.status).json({ error: out.error, setupRequired: !!out.setupRequired });
       return res.status(200).json({ role: session.role, name: session.name,
@@ -651,7 +681,9 @@ export default async function reportsHandler(req, res) {
         storage: out.storage, approvalValidHours: APPROVAL_TTL_MS / 3600000,
         requests: out.requests });
     }
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+    if (req.method !== 'POST' && !(req.method === 'GET' && body.action === 'download')) {
+      return res.status(405).json({ error: 'Method not allowed.' });
+    }
     const action = String(body.action || '');
 
     // ---- agent: request approval to export own leads

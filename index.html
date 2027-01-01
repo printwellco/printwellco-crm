@@ -228,7 +228,7 @@ renderList();if(chats.length)openChat(0);
 <div style="display:flex;justify-content:space-between;align-items:center"><h3 id="shopTitle" style="margin:0">Order</h3><button class="btn" onclick="document.getElementById('shopwin').style.display='none'">Close</button></div>
 <div id="shopBody" style="margin-top:14px;line-height:1.7;font-size:14px"></div></div></div>
 <script>let SHOP=[];let shopList=SHOP,shopPg=1;const SHOP_PER=20;
-function shopFilter(){const r=document.getElementById('shopRange').value,st=document.getElementById('shopStatus').value,q=document.getElementById('shopSearch').value.toLowerCase();
+function shopFilter(keepPage){const r=document.getElementById('shopRange').value,st=document.getElementById('shopStatus').value,q=document.getElementById('shopSearch').value.toLowerCase();
 const from=document.getElementById('shopFrom').value,to=document.getElementById('shopTo').value;const now=new Date();
 shopList=SHOP.filter(o=>{const d=new Date(o.date);
  if(r==='today'&&o.date!==new Date(Date.now()+19800000).toISOString().slice(0,10))return false;
@@ -239,12 +239,13 @@ shopList=SHOP.filter(o=>{const d=new Date(o.date);
  if(r==='custom'){if(from&&o.date<from)return false;if(to&&o.date>to)return false;}
  if(st&&o.pay!==st&&o.ship!==st)return false;
  if(q&&!(o.name+' '+o.customer+' '+JSON.stringify(o.items)).toLowerCase().includes(q))return false;
- return true;});shopPg=1;shopRender();}
+ return true;});shopList.sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''))||String(b.name||'').localeCompare(String(a.name||''),undefined,{numeric:true});});if(!keepPage)shopPg=1;shopRender();}
 function shopRender(){const pages=Math.max(1,Math.ceil(shopList.length/SHOP_PER));if(shopPg>pages)shopPg=pages;
 const rows=shopList.slice((shopPg-1)*SHOP_PER,shopPg*SHOP_PER);
 document.getElementById('shopRows').innerHTML=rows.map(o=>{const i=SHOP.indexOf(o);return '<tr style="border-top:1px solid #eee;cursor:pointer" onclick="shopDetail('+i+')"><td style="padding:9px">'+esc(o.name)+'</td><td>'+esc(o.date)+'</td><td>'+esc(o.customer)+'</td><td>₹'+(Number(o.amount)||0).toLocaleString('en-IN')+'</td><td>'+esc(o.pay)+'</td><td>'+esc(o.ship)+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:14px;color:#6b7280">No orders in this range.</td></tr>';
 const tot=shopList.reduce((a,o)=>a+(Number(o.amount)||0),0);
-document.getElementById('shopStats').innerHTML='<b>'+shopList.length+'</b> orders | Total value <b>₹'+tot.toLocaleString('en-IN')+'</b>';
+const latest=SHOP.length?SHOP.slice().sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''))||String(b.name||'').localeCompare(String(a.name||''),undefined,{numeric:true});})[0]:null;
+document.getElementById('shopStats').innerHTML='<b>'+shopList.length+'</b> orders | Total value <b>₹'+tot.toLocaleString('en-IN')+'</b>'+(latest?' | Latest order <b>'+esc(latest.name)+'</b> ('+esc(latest.date)+' · '+esc(latest.customer||'Customer')+')':'');
 document.getElementById('shopPageInfo').textContent='Page '+shopPg+' of '+pages+' ('+SHOP_PER+' per page)';}
 function shopPage(d){shopPg+=d;if(shopPg<1)shopPg=1;shopRender();}
 function shopDetail(i){const o=SHOP[i];if(!o)return;const money=v=>'₹'+(Number(v)||0).toLocaleString('en-IN');
@@ -345,10 +346,14 @@ const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'applicat
 const j=await r.json().catch(function(){return{}});
 alert(r.ok?('Password reset for '+u.name+'. Ask the agent to sign in and change it.'):((j&&j.error)||'Password could not be reset. Check connection.'));}
 async function removeAgent(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
-if(!confirm('Remove login for '+u.name+'?'))return;
+if(!confirm('Remove login for '+u.name+'? Their leads and chats will become Unassigned and pending follow-ups will move to you (admin).'))return;
 const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'DELETE'});
+const j=await r.json().catch(function(){return{};});
 if(!r.ok){alert('Only the admin can remove an agent login.');return;}
-if(typeof dbLoad==='function')await dbLoad();renderAgentList();}
+if(typeof dbLoad==='function')await dbLoad();renderAgentList();
+if(typeof refreshAll==='function')refreshAll(true);
+const c=j.reassigned||{};
+alert(u.name+' removed. Reassigned: '+(c.leads||0)+' lead(s) and '+(c.chats||0)+' chat(s) to Unassigned, '+(c.followups||0)+' pending follow-up(s) to admin.');}
 function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+esc((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+esc((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
@@ -379,7 +384,7 @@ function renderAgentsView(){const us=(typeof usersDB==='function'?usersDB():[]).
 const names=us.map(u=>u.name);if(!names.length){document.getElementById('agentCards').innerHTML='<p style="color:#6b7280">No agents yet. Add agent logins in Settings.</p>';document.getElementById('agentHistory').innerHTML='';return;}
 agentCardNames=names;
 document.getElementById('agentCards').innerHTML=names.map((n,i)=>{const cs=(chats||[]).filter(c=>c.agent===n);return '<div onclick="pickAgent('+i+')" style="border:1px solid #e2ddf5;border-radius:16px;padding:18px;cursor:pointer;background:#fbfaff"><b style="font-size:16px">'+esc(n)+'</b><div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>c.status==='Order confirm').length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View history</div></div>';}).join('');
-if(!selAgent)selAgent=names[0];renderAgentHistory();}
+if(!selAgent||names.indexOf(selAgent)<0)selAgent=names[0];renderAgentHistory();}
 function renderAgentHistory(){if(!selAgent)return;const cs=(chats||[]).filter(c=>c.agent===selAgent);
 document.getElementById('agentHistory').innerHTML='<h3 style="margin:0 0 10px">'+esc(selAgent)+' — Customer History</h3>'+(cs.length?cs.map(c=>{const i=chats.indexOf(c);return '<div onclick="openTranscript('+i+')" style="display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;cursor:pointer"><div style="flex:1"><b>'+esc(c.name)+'</b><div style="color:#6b7280;font-size:13px">'+esc(c.need||'-')+' | '+esc(c.value||'-')+'</div></div><span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">'+esc(c.status||'Open')+'</span><span style="color:#6b7280;font-size:13px">'+esc(c.time||'')+'</span></div>';}).join(''):'<p style="color:#6b7280">No customer chats for this agent in selected range.</p>');}
 function openTranscript(i){const c=chats[i];if(!c)return;document.getElementById('transTitle').textContent=(c.name||'')+' — Full Transcript';
@@ -541,7 +546,7 @@ document.addEventListener('DOMContentLoaded',()=>showView('dashboard'));
 <script>
 async function dbLoad(){try{
  const u=await (await fetch('/api/db?table=crm_users')).json();
- if(Array.isArray(u)&&u.length)localStorage.setItem('pwc_users',JSON.stringify(u));
+ if(Array.isArray(u))localStorage.setItem('pwc_users',JSON.stringify(u));
  const f=await (await fetch('/api/db?table=crm_followups')).json();
  if(Array.isArray(f))localStorage.setItem('pwc_fu',JSON.stringify(f.map(x=>({id:x.id,name:x.name,note:x.note,agent:x.agent,time:x.time||x.due_at,done:x.done}))));
  if(typeof renderAgentList==='function')renderAgentList();
@@ -708,7 +713,7 @@ function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l
  document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer (not a phone number)':'Instagram customer (not a phone number)'):(l.phone||''))+' | '+esc(l.source||'')+'</div><div style="margin-top:14px">'
  +fld('Requirement','requirement','edit_requirement',l.requirement)
  +fld('Status (New / In Conversation / Order Confirmed / Delivered / Lost)','status','edit_status',l.status)
- +fld('Assigned Agent','agent','assign_agent',l.agent)
+ +'<label style="font-size:13px;font-weight:600">Assigned Agent</label><select id="le_agent" '+(can('assign_agent')?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px"><option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('')+'</select>'
  +fld('Order Value (₹)','value','edit_value',l.value)
  +fld('Notes','notes','edit_notes',l.notes)
  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveLeadEdit('+id+')">Save</button>'
@@ -720,7 +725,8 @@ function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l
 async function saveLeadEdit(id){var body={};
  [['requirement','edit_requirement'],['status','edit_status'],['agent','assign_agent'],['notes','edit_notes']].forEach(function(f){if(can(f[1]))body[f[0]]=document.getElementById('le_'+f[0]).value;});
  if(can('edit_value'))body.value=parseFloat(document.getElementById('le_value').value)||0;
- await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){var j=await r.json().catch(function(){return{};});alert(j.error||'Lead could not be saved. Try again.');return;}
  document.getElementById('metaModal').style.display='none';loadLeadsDB();}
 function renderRights(){var box=document.getElementById('rightsBox');if(!box)return;
  var us=[];try{us=JSON.parse(localStorage.getItem('pwc_users')||'[]');}catch(e){}
@@ -740,8 +746,9 @@ async function loadDBAll(){try{
  if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
  if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
- return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.name||x.customer_name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
- if(typeof shopFilter==='function')shopFilter();}
+ return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.customer_name||x.name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
+ SHOP.sort(function(a,b){return String(b.date||'').localeCompare(String(a.date||''))||String(b.name||'').localeCompare(String(a.name||''),undefined,{numeric:true});});
+ if(typeof shopFilter==='function')shopFilter(true);}
 }catch(e){}}
 document.addEventListener('DOMContentLoaded',function(){loadDBAll();});
 </script>
@@ -761,7 +768,7 @@ function metaSub2(which){
  if(which==='all')renderAllLeads(); if(which==='new')renderNewLeads();
 }
 metaSub=metaSub2;
-function agentNames(){try{return JSON.parse(localStorage.getItem('pwc_users')||'[]').map(function(u){return u.name;});}catch(e){return[];}}
+function agentNames(){try{var seen={},out=[];JSON.parse(localStorage.getItem('pwc_users')||'[]').forEach(function(u){var n=String(u.name||'').trim();if(n&&!seen[n]){seen[n]=1;out.push(n);}});return out;}catch(e){return[];}}
 function renderAllLeads(){var el=document.getElementById('allRows');if(!el)return;
  var q=(document.getElementById('allSearch').value||'').toLowerCase();
  var rows=ALL_LEADS.filter(function(l){return !q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')+' '+(l.status||'New')).toLowerCase().includes(q);});
@@ -770,7 +777,7 @@ function renderAllLeads(){var el=document.getElementById('allRows');if(!el)retur
   var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
   return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No leads.</td></tr>';}
-async function assignLead(id,agent){await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:agent})});loadLeadsDB();}
+async function assignLead(id,agent){var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:agent})});if(!r.ok){var j=await r.json().catch(function(){return{};});alert(j.error||'Assignment could not be saved.');}loadLeadsDB();}
 document.addEventListener('DOMContentLoaded',function(){
  var nl=document.getElementById('newleads');var host=document.getElementById('metaCampaignsPanel');
  if(nl&&host){var wrap=document.createElement('div');wrap.id='metaNewPanel';wrap.style.display='none';
@@ -838,7 +845,7 @@ async function syncDashboard(){try{
   var dOrders=document.getElementById('deltaOrders');if(dOrders)dOrders.textContent=liveOrders.length+' orders (excl. voided/refunded)';}
  if(Array.isArray(chatsDb)){document.getElementById('kpiChats').textContent=chatsDb.filter(function(c){return c.status!=='Closed';}).length;
   var dChats=document.getElementById('deltaChats');if(dChats)dChats.textContent=chatsDb.filter(function(c){return c.status==='Closed';}).length+' closed chats';}
- if(Array.isArray(users)&&users.length){localStorage.setItem('pwc_users',JSON.stringify(users));
+ if(Array.isArray(users)){localStorage.setItem('pwc_users',JSON.stringify(users));
   if(typeof renderAgents==='function')renderAgents();if(typeof renderRights==='function')renderRights();}
 }catch(e){}}
 function alertsOn(){return localStorage.getItem('pwc_alerts')!=='off';}
@@ -883,7 +890,8 @@ var _sa2=showAlert;showAlert=function(m){alertSound();_sa2(m);};
 async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can edit follow-ups.');return;}
  var fus=await (await fetch('/api/db?table=crm_followups')).json();var f=fus.find(function(x){return x.id===id;});if(!f)return;
  var note=prompt('Follow-up note',f.note||'');if(note===null)return;
- var agent=prompt('Assigned agent',f.agent||'');if(agent===null)return;
+ var agent=prompt('Assigned agent (current team: '+agentNames().join(', ')+' — blank = admin)',f.agent||'');if(agent===null)return;
+ agent=agent.trim();if(agent&&agentNames().indexOf(agent)<0){alert(agent+' is not a current team member. Follow-up was not changed.');return;}
  var time=prompt('Follow-up time IST (YYYY-MM-DDTHH:MM)',fuLocalInput(f.time));if(time===null)return;
  await fetch('/api/db?table=crm_followups&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({note:note,agent:agent,time:fuLocalToISO(time)})});if(typeof clearFuAlert==='function')clearFuAlert(id);renderFuTab();syncDashboard();}
@@ -2057,36 +2065,27 @@ async function decideReport(id,action){
  await loadReports();
  repMsg(action==='approve'?'Approved. The agent can now download once within 24 hours.':'Request rejected.');
 }
-async function downloadReport(requestId){
- var body;
+function downloadReport(requestId){
+ var params;
  if(REP.role==='Admin'){
   var p=repPayload();
   if(p.preset==='custom'&&(!p.from||!p.to||p.from>p.to)){repMsg('Custom range needs a valid From and To date.',true);return;}
-  body={action:'download',reportType:document.getElementById('repType').value,
-   preset:p.preset,from:p.from,to:p.to};
+  params={download:'1',type:document.getElementById('repType').value,
+   preset:p.preset,from:p.from||'',to:p.to||''};
  }else{
-  body={action:'download',reportType:'leads',requestId:requestId};
+  params={download:'1',type:'leads',requestId:requestId||''};
  }
- repMsg('Preparing Excel file…');
- var r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify(body)});
- if(!r.ok){
-  var j=await r.json().catch(function(){return{};});
-  repMsg(j.error||'Download failed. Try again.',true);
-  await loadReports();return;
- }
- var blob=await r.blob();
- var disp=r.headers.get('Content-Disposition')||'';
- var m=disp.match(/filename="([^"]+)"/);
+ var url='/api/reports?'+Object.keys(params).map(function(k){
+  return encodeURIComponent(k)+'='+encodeURIComponent(params[k]);}).join('&');
+ /* Native browser download: fetch+blob+a.click() is blocked/unreliable on
+    mobile Safari after an async wait, so the button looked dead on phones.
+    A real link click in the tap handler downloads on desktop and mobile;
+    the server still enforces admin/approval/one-time rules. */
  var a=document.createElement('a');
- a.href=URL.createObjectURL(blob);
- a.download=m?m[1]:'printwellco-report.xlsx';
+ a.href=url;a.target='_blank';a.rel='noopener';
  document.body.appendChild(a);a.click();a.remove();
- setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
- var rows=r.headers.get('X-Report-Rows');
- repMsg('Excel downloaded'+(rows?' ('+rows+' rows)':'')+'.'
-  +(r.headers.get('X-Report-Truncated')==='1'?' Note: report was capped at 5000 rows — narrow the date range for the rest.':''));
- await loadReports();
+ repMsg('Excel download started. If a new tab shows an error instead, read it and try again.');
+ setTimeout(function(){loadReports();},2000);
 }
 var _svReports=showView;
 showView=function(v,el){_svReports(v,el);if(v==='reports')loadReports();};

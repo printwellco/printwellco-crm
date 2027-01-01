@@ -33,6 +33,12 @@
 //    leads may credit an agent for a WhatsApp echo (api/webhook.js), so an
 //    agent cannot plant/repoint a lead at another customer to steal credit
 //    or chat visibility. Admin may edit identity; field names are audited.
+//  - Removed agents: deleting a crm_users agent reassigns their leads and
+//    chats to Unassigned ('') and pending follow-ups to the admin, so a
+//    removed name never keeps showing as assigned. Work orphaned by an
+//    earlier removal (before this rule) is cleaned the same way on the
+//    next admin user-list load. Admin assignment to a name that is not a
+//    current user is rejected (400).
 //  - Writes are rate-limited per user; every write/delete is audit-logged.
 import { sb, supaAuth, authMode, readSession, sanitizeRows, hashPassword,
   dbConfig, rateLimited, tooMany, audit } from './_lib.js';
@@ -113,6 +119,79 @@ async function markDoneAllowed(fu) {
     Date.parse(row.created_at) >= createdMs);
 }
 
+// ---- Removed-agent reassignment -------------------------------------------
+// Assignment is by agent NAME string on leads/chats/follow-ups, so deleting
+// the login alone left the removed name showing everywhere. Leads/chats go
+// to Unassigned (admin reassigns from the ⚠ Unassigned filter); pending
+// follow-ups go to the admin so reminders are never orphaned. Done
+// follow-ups and message history keep the old name (history, not assignment).
+async function reassignRemovedAgent(name, adminName) {
+  const enc = encodeURIComponent(name);
+  const counts = { leads: 0, chats: 0, followups: 0 };
+  const jobs = [
+    ['leads', 'crm_leads?agent=eq.' + enc, { agent: '' }],
+    ['chats', 'crm_chats?agent=eq.' + enc, { agent: '' }],
+    ['followups', 'crm_followups?agent=eq.' + enc + '&done=eq.false',
+      { agent: adminName || '' }],
+  ];
+  for (const [key, path, body] of jobs) {
+    const r = await sb(path, { method: 'PATCH', body: JSON.stringify(body) });
+    if (r.ok && Array.isArray(r.body)) counts[key] = r.body.length;
+  }
+  return counts;
+}
+async function activeUserNames() {
+  const r = await sb('crm_users?select=name,role&order=id.asc&limit=200');
+  if (!r.ok || !Array.isArray(r.body)) return null;
+  return r.body.map(u => String(u.name || '').trim()).filter(Boolean);
+}
+// Self-heal for agents removed before reassignment existed: any lead/chat/
+// pending-follow-up agent name that is not a current user is reassigned.
+// Throttled per warm instance; the first admin load after deploy cleans up.
+let _orphanCheckAt = 0;
+async function cleanupOrphanAssignments(req, session) {
+  const now = Date.now();
+  if (now - _orphanCheckAt < 60000) return;
+  _orphanCheckAt = now;
+  const names = await activeUserNames();
+  if (!names || !names.length) return; // never wipe assignments on a bad read
+  const active = new Set(names);
+  const orphans = new Set();
+  for (const path of ['crm_leads?select=agent&limit=1000',
+                      'crm_chats?select=agent&limit=1000',
+                      'crm_followups?select=agent&done=eq.false&limit=1000']) {
+    const r = await sb(path);
+    if (!r.ok || !Array.isArray(r.body)) return;
+    for (const row of r.body) {
+      const a = String(row.agent || '').trim();
+      if (a && !active.has(a)) orphans.add(a);
+    }
+  }
+  for (const name of orphans) {
+    const counts = await reassignRemovedAgent(name, session.name);
+    await audit(req, session, 'reassign_removed_agent', 'crm_users', null,
+      { removed_agent: name, ...counts });
+  }
+}
+// Admin may only assign to a current user (or Unassigned ''). Returns an
+// error string, or null when the assignment is allowed / not applicable.
+async function assignmentError(table, row) {
+  if (!['crm_leads', 'crm_chats', 'crm_followups'].includes(table)) return null;
+  if (!row || !('agent' in row)) return null;
+  const agent = String(row.agent || '').trim();
+  row.agent = agent;
+  if (!agent) return null;
+  const names = await activeUserNames();
+  // Empty/unreadable team list = bad read (admin session implies at least
+  // the admin row exists): do not block work on it. A readable list that
+  // simply lacks the name is the removed-agent case and is rejected.
+  if (!names || !names.length) return null;
+  if (!names.includes(agent)) {
+    return agent + ' is not a current team member. Assign to an active agent or Unassigned.';
+  }
+  return null;
+}
+
 export default async function handler(req, res) {
   // POST /api/send-message rewrites here (see vercel.json): Hobby function cap.
   if (req.query && req.query.send === 'message') return sendMessageHandler(req, res);
@@ -170,6 +249,9 @@ export default async function handler(req, res) {
         path = table + '?agent=eq.' + encodeURIComponent(session.name) + '&select=*&order=id.desc&limit=1000';
       }
       const r = await sb(path);
+      if (table === 'crm_users' && isAdmin && r.ok) {
+        try { await cleanupOrphanAssignments(req, session); } catch { /* list still returns */ }
+      }
       return res.status(r.status).json(sanitizeRows(table, newest(r.body)));
     }
 
@@ -213,6 +295,10 @@ export default async function handler(req, res) {
           const d = last10(row.phone) || last10(row.name);
           if (d.length === 10) row.phone = '+91' + d; else delete row.phone;
         }
+      }
+      if (isAdmin) {
+        const aErr = await assignmentError(table, row);
+        if (aErr) return res.status(400).json({ error: aErr });
       }
       if (table === 'crm_users') {
         const pass = String((req.body || {}).pass || (req.body || {}).password || '');
@@ -268,6 +354,10 @@ export default async function handler(req, res) {
           delete row.phone;
         }
       }
+      if (isAdmin) {
+        const aErr = await assignmentError(table, row);
+        if (aErr) return res.status(400).json({ error: aErr });
+      }
       if (table === 'crm_users' && row.email) row.email = String(row.email).trim().toLowerCase();
       if (table === 'crm_followups' && 'done' in row) row.done = normalizeDone(row.done);
       if (table === 'crm_followups' && row.done === true &&
@@ -291,9 +381,20 @@ export default async function handler(req, res) {
         return res.status(403).json({ error: 'Only the admin can delete records.' });
       }
       if (!id) return res.status(400).json({ error: 'Id is required.' });
+      let reassigned = null;
+      if (table === 'crm_users') {
+        const victim = await fetchRow(table, id);
+        if (victim && victim.role !== 'Admin' && victim.name) {
+          reassigned = await reassignRemovedAgent(
+            String(victim.name).trim(), session.name);
+          await audit(req, session, 'reassign_removed_agent', table, id,
+            { removed_agent: String(victim.name).trim(), ...reassigned });
+        }
+      }
       const r = await sb(table + '?id=eq.' + id, { method: 'DELETE' });
       if (r.ok) await audit(req, session, 'delete', table, id);
-      return res.status(r.ok ? 200 : r.status).json({ ok: r.ok });
+      return res.status(r.ok ? 200 : r.status).json(
+        reassigned ? { ok: r.ok, reassigned } : { ok: r.ok });
     }
 
     return res.status(405).json({ error: 'Method not allowed.' });

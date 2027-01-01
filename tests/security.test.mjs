@@ -1512,6 +1512,7 @@ function reportsRoute(c) {
       if (['select', 'order', 'limit', 'offset'].includes(k)) continue;
       if (v.startsWith('eq.')) rows = rows.filter(x => String(x[k] ?? '') === v.slice(3));
       else if (v.startsWith('gte.')) rows = rows.filter(x => String(x[k] ?? '') >= v.slice(4));
+      else if (v.startsWith('lte.')) rows = rows.filter(x => String(x[k] ?? '') <= v.slice(4));
       else if (v.startsWith('lt.')) rows = rows.filter(x => String(x[k] ?? '') < v.slice(3));
     }
     const off = Number(params.get('offset') || 0), lim = Number(params.get('limit') || 1000);
@@ -1614,10 +1615,12 @@ calls = [];
 r = await repCall(adminCookie, { action: 'download', reportType: 'leads', preset: 'custom', from: istDay(-7), to: istDay(0) });
 assert.equal(r.statusCode, 200);
 const leadQuery = calls.find(c => c.url.includes('crm_leads?')).url;
-assert.ok(leadQuery.includes('lead_date=gte.' + encodeURIComponent(new Date(istDay(-7) + 'T00:00:00+05:30').toISOString())),
-  'custom range IST lower bound sent to DB');
-assert.ok(leadQuery.includes('lead_date=lt.' + encodeURIComponent(new Date(istDay(1) + 'T00:00:00+05:30').toISOString())),
-  'custom range IST exclusive upper bound sent to DB');
+// lead_date is a date/text column: bounds are plain IST calendar dates
+// (a timestamp bound can error/mis-boundary against date/text in PostgREST).
+assert.ok(leadQuery.includes('lead_date=gte.' + istDay(-7)),
+  'custom range IST lower date bound sent to DB');
+assert.ok(leadQuery.includes('lead_date=lte.' + istDay(0)),
+  'custom range IST upper date bound sent to DB');
 // audit: every step logged, no phone numbers in audit detail
 const auditActions = auditRows.map(x => x.action);
 for (const a of ['export_requested', 'export_approved', 'export_rejected', 'export_downloaded', 'export_denied'])
@@ -1888,4 +1891,153 @@ delete process.env.CRON_SECRET;
 console.log('PASS 36 sync repair: canonical order_no, name summary, Meta cron auto/status scope');
 
 
-console.log('ALL ACCEPTANCE TESTS PASSED (36 groups)');
+// 37) Bugfix round: removed-agent reassignment + assignment guard,
+//     native GET Excel download for every report type/preset with
+//     missing-optional-column fallback, date-only report bounds.
+{
+  // Stateful mini-DB: Jasmeet already removed from users, still assigned.
+  const db37 = {
+    crm_users: [
+      { id: 1, name: 'Tarun', email: 'printsubkuch@gmail.com', role: 'Admin' },
+      { id: 3, name: 'OtherAgent', email: 'other@example.com', role: 'Agent' }],
+    crm_leads: [{ id: 11, name: 'L1', agent: 'Jasmeet' },
+                { id: 12, name: 'L2', agent: 'OtherAgent' }],
+    crm_chats: [{ id: 21, name: 'C1', phone: '+919876543210', agent: 'Jasmeet' }],
+    crm_followups: [{ id: 31, name: 'F1', agent: 'Jasmeet', done: false },
+                    { id: 32, name: 'F2', agent: 'Jasmeet', done: true }],
+  };
+  route = (c) => {
+    const [path, qs] = c.url.split('?');
+    const table = path.split('/rest/v1/')[1];
+    const params = new URLSearchParams(qs || '');
+    if (table === 'crm_audit_log') return { ok: true, status: 201, body: [{ id: 1 }] };
+    const rows = db37[table] || [];
+    const match = (row) => [...params].every(([k, v]) =>
+      ['select', 'order', 'limit', 'offset'].includes(k) ||
+      (v.startsWith('eq.') && String(row[k] ?? '') === v.slice(3)));
+    if (c.method === 'GET') return { ok: true, status: 200, body: rows.filter(match) };
+    if (c.method === 'PATCH') {
+      const hit = rows.filter(match);
+      hit.forEach(row => Object.assign(row, c.body));
+      return { ok: true, status: 200, body: hit };
+    }
+    if (c.method === 'DELETE') {
+      db37[table] = rows.filter(row => !match(row));
+      return { ok: true, status: 200, body: [] };
+    }
+    if (c.method === 'POST') { rows.push({ id: 99, ...c.body }); return { ok: true, status: 201, body: [{ id: 99 }] }; }
+    return { ok: true, status: 200, body: [] };
+  };
+  // Orphan self-heal on first admin user-list load (Jasmeet already gone).
+  r = mockRes();
+  await dbHandler({ method: 'GET', query: { table: 'crm_users' },
+    headers: { cookie: adminCookie } }, r);
+  assert.equal(r.statusCode, 200);
+  assert.equal(db37.crm_leads[0].agent, '', 'orphan lead -> Unassigned');
+  assert.equal(db37.crm_leads[1].agent, 'OtherAgent', 'active agent untouched');
+  assert.equal(db37.crm_chats[0].agent, '', 'orphan chat -> Unassigned');
+  assert.equal(db37.crm_followups[0].agent, 'Tarun', 'pending follow-up -> admin');
+  assert.equal(db37.crm_followups[1].agent, 'Jasmeet', 'done follow-up is history');
+  // Assignment guard: removed name rejected, active + Unassigned allowed.
+  r = mockRes();
+  await dbHandler({ method: 'PATCH', query: { table: 'crm_leads', id: '11' },
+    headers: { cookie: adminCookie }, body: { agent: 'Jasmeet' } }, r);
+  assert.equal(r.statusCode, 400, 'assign to removed agent rejected');
+  assert.match(r.body.error, /not a current team member/);
+  r = mockRes();
+  await dbHandler({ method: 'PATCH', query: { table: 'crm_leads', id: '11' },
+    headers: { cookie: adminCookie }, body: { agent: 'OtherAgent' } }, r);
+  assert.equal(r.statusCode, 200, 'assign to active agent ok');
+  r = mockRes();
+  await dbHandler({ method: 'PATCH', query: { table: 'crm_followups', id: '31' },
+    headers: { cookie: adminCookie }, body: { agent: 'Jasmeet' } }, r);
+  assert.equal(r.statusCode, 400, 'follow-up assign to removed agent rejected');
+  // Deleting an agent reassigns their work in the same call.
+  db37.crm_leads[1].agent = 'OtherAgent';
+  db37.crm_chats.push({ id: 22, name: 'C2', phone: '+919876543211', agent: 'OtherAgent' });
+  db37.crm_followups.push({ id: 33, name: 'F3', agent: 'OtherAgent', done: false });
+  r = mockRes();
+  await dbHandler({ method: 'DELETE', query: { table: 'crm_users', id: '3' },
+    headers: { cookie: adminCookie } }, r);
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual(r.body.reassigned, { leads: 2, chats: 1, followups: 1 });
+  assert.ok(!db37.crm_users.some(u => u.name === 'OtherAgent'), 'user deleted');
+  assert.ok(db37.crm_leads.every(l => l.agent === ''), 'all leads unassigned after removal');
+  assert.equal(db37.crm_followups.find(f => f.id === 33).agent, 'Tarun');
+
+  // Native GET Excel download: every type, several presets, and a DB that
+  // rejects optional columns (core-column fallback must still download).
+  const optionalCols = ['platform', 'campaign', 'form', 'requirement', 'address',
+    'notes', 'budget', 'result', 'views', 'reach', 'clicks', 'direction',
+    'updated_at', 'created_at', 'phone'];
+  route = (c) => {
+    const [path, qs] = c.url.split('?');
+    const table = path.split('/rest/v1/')[1];
+    const params = new URLSearchParams(qs || '');
+    if (table === 'crm_audit_log') {
+      return c.method === 'POST'
+        ? { ok: true, status: 201, body: [{ id: 1, created_at: new Date().toISOString() }] }
+        : { ok: true, status: 200, body: [] };
+    }
+    if (table === 'crm_export_requests') {
+      return { ok: false, status: 404, body: { code: 'PGRST205',
+        message: "Could not find the table 'public.crm_export_requests' in the schema cache" } };
+    }
+    const select = params.get('select') || '';
+    // users.phone / leads.phone etc are optional here; core selects avoid them
+    // except leads/followups/chats/messages core keeps phone (real column).
+    const bad = optionalCols.filter(col =>
+      select.split(',').includes(col) &&
+      !(col === 'phone' && ['crm_leads', 'crm_followups', 'crm_chats', 'crm_messages'].includes(table)));
+    if (bad.length) return { ok: false, status: 400,
+      body: { code: '42703', message: 'column ' + bad[0] + ' does not exist' } };
+    return reportsRoute(c);
+  };
+  // All types x 30d/custom; leads+orders x every preset (download rate
+  // limit is 60/10min per user and group 34 already used part of it).
+  for (const type of ['leads', 'orders', 'campaigns', 'followups', 'agents',
+                      'chats', 'messages', 'users']) {
+    for (const preset of (type === 'leads' || type === 'orders'
+      ? ['today', '7d', '30d', '6m', '1y', 'all'] : ['30d'])) {
+      r = mockRes();
+      await reportsHandler({ method: 'GET',
+        query: { reports: '1', download: '1', type, preset },
+        headers: { cookie: adminCookie } }, r);
+      assert.equal(r.statusCode, 200, 'GET download ' + type + ' ' + preset);
+      assert.ok(Buffer.isBuffer(r.body) && r.body.slice(0, 2).toString() === 'PK',
+        'xlsx bytes ' + type + ' ' + preset);
+      assert.match(r.headers['Content-Disposition'], /\.xlsx"/);
+    }
+    r = mockRes();
+    await reportsHandler({ method: 'GET',
+      query: { reports: '1', download: '1', type, preset: 'custom',
+        from: istDay(-10), to: istDay(0) },
+      headers: { cookie: adminCookie } }, r);
+    assert.equal(r.statusCode, 200, 'GET download custom ' + type);
+  }
+  // Date-only bounds are plain IST dates, never timestamps.
+  calls = [];
+  r = mockRes();
+  await reportsHandler({ method: 'GET',
+    query: { reports: '1', download: '1', type: 'orders', preset: '30d' },
+    headers: { cookie: adminCookie } }, r);
+  assert.equal(r.statusCode, 200);
+  const orderCall = calls.find(c => c.url.includes('crm_orders?'));
+  assert.ok(orderCall.url.includes('order_date=gte.' + istDay(-29)), orderCall.url);
+  assert.ok(orderCall.url.includes('order_date=lte.' + istDay(0)), orderCall.url);
+  // Agent GET download without approval still denied; unauth 401.
+  r = mockRes();
+  await reportsHandler({ method: 'GET',
+    query: { reports: '1', download: '1', type: 'leads', preset: 'all' },
+    headers: { cookie: agentCookie } }, r);
+  assert.equal(r.statusCode, 403, 'agent GET download needs approval');
+  r = mockRes();
+  await reportsHandler({ method: 'GET',
+    query: { reports: '1', download: '1', type: 'leads', preset: 'all' },
+    headers: {} }, r);
+  assert.equal(r.statusCode, 401, 'unauth GET download 401');
+  console.log('PASS 37 removed-agent reassign/guard + native Excel download all types/presets');
+}
+
+
+console.log('ALL ACCEPTANCE TESTS PASSED (37 groups)');

@@ -271,7 +271,8 @@ ok(html.includes('decideReport') && html.includes('Export Approval Requests') &&
    html.includes('My Export Requests') && html.includes('Download Excel (one-time)'),
   'admin approve/reject list + agent one-time download UI');
 ok(html.includes("fetch('/api/reports'") && html.includes("action:'request'") &&
-   html.includes("action:'download'"), 'reports UI calls /api/reports');
+   html.includes("download:'1'") && html.includes("'/api/reports?'"),
+  'reports UI: request via POST, download via native GET link (mobile-safe)');
 ok(!html.includes('/Settings|Reports|Agents|Shopify/'),
   'agents see Reports nav (server scopes export to own leads)');
 for (const id of ['repRange','repFrom','repTo','leadRange','nlRange','nlFrom','nlTo',
@@ -295,6 +296,12 @@ ok(!/\b\d{10}\b/.test(repBlock), 'no hard-coded 10-digit number in reports UI bl
 ok(repBlock.includes('esc(r.reason') && repBlock.includes('esc(r.agentName'),
   'approval list escapes agent name and reason (stored XSS)');
 
+ok(html.includes('Latest order') && html.includes('shopFilter(true)') &&
+   html.includes('numeric:true'), 'shopify newest-first sort + latest order label + page kept on refresh');
+ok(html.includes('will become Unassigned') && html.includes('j.reassigned') &&
+   html.includes('names.indexOf(selAgent)<0'),
+  'removed agent: reassignment message + stale agent card reset');
+ok(html.includes('le_agent'), 'lead edit agent is a current-team select, not free text');
 console.log('ALL UI TESTS PASSED (' + n + ' checks)');
 
 // Meta campaign ROAS/CPC/performance graphs (2027-01-02)
