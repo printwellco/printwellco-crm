@@ -712,4 +712,103 @@ assert.equal(credit.msgAgent, 'OtherAgent',
 delete process.env.WHATSAPP_APP_SECRET;
 console.log('PASS 24 echo credit only from Meta/admin leads; lead identity immutable for agents');
 
-console.log('ALL ACCEPTANCE TESTS PASSED (24 groups)');
+
+// 25) Temporary preview viewer login: preview-env + expiry only, read-only
+delete process.env.AUTH_MODE;
+process.env.VERCEL_ENV = 'preview';
+process.env.PREVIEW_TEMP_PASSWORD = 'preview-test-password-123';
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 3600e3).toISOString();
+stored = { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin', pass_hash: null };
+route = () => ({ ok: true, status: 200, body: [stored] });
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.25' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'preview-test-password-123' } }, r);
+assert.equal(r.statusCode, 200, 'preview temp login works before auth migration');
+assert.equal(r.body.user.preview, true);
+const previewCookie = r.headers['Set-Cookie'].split(';')[0];
+assert.equal(readSession({ headers: { cookie: previewCookie } }).preview, true);
+// Read allowed, every write blocked
+route = () => ({ ok: true, status: 200, body: [] });
+r = mockRes();
+await dbHandler({ method: 'GET', query: { table: 'crm_leads' }, headers: { cookie: previewCookie } }, r);
+assert.equal(r.statusCode, 200, 'preview can read dashboard data');
+for (const method of ['POST', 'PATCH', 'DELETE']) {
+  r = mockRes();
+  await dbHandler({ method, query: { table: 'crm_leads', id: '1' },
+    headers: { cookie: previewCookie }, body: { name: 'X' } }, r);
+  assert.equal(r.statusCode, 403, 'preview ' + method + ' blocked');
+}
+r = mockRes();
+await authHandler({ method: 'POST', headers: { cookie: previewCookie },
+  body: { action: 'change-password', currentPassword: 'preview-test-password-123', newPassword: 'newpassword123' } }, r);
+assert.equal(r.statusCode, 403, 'preview cannot change password');
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: previewCookie }, body: { form_id: '1' } }, r);
+assert.equal(r.statusCode, 403, 'preview cannot run admin backfill');
+// Production env: same password must NOT work
+process.env.VERCEL_ENV = 'production';
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.26' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'preview-test-password-123' } }, r);
+assert.equal(r.statusCode, 401, 'temp password dead in production');
+// Expired window: must NOT work even in preview
+process.env.VERCEL_ENV = 'preview';
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() - 1000).toISOString();
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.27' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'preview-test-password-123' } }, r);
+assert.equal(r.statusCode, 401, 'expired temp password rejected');
+delete process.env.VERCEL_ENV;
+delete process.env.PREVIEW_TEMP_PASSWORD;
+delete process.env.PREVIEW_TEMP_LOGIN_UNTIL;
+console.log('PASS 25 preview temp login preview-only + expiry + read-only');
+
+
+// 25b) Reviewer P1 fixes: session env-bound, agent/far-future rejected, webhook preview fail-closed
+process.env.VERCEL_ENV = 'preview';
+process.env.PREVIEW_TEMP_PASSWORD = 'preview-test-password-123';
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 3600e3).toISOString();
+stored = { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin', pass_hash: null };
+route = () => ({ ok: true, status: 200, body: [stored] });
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.28' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'preview-test-password-123' } }, r);
+assert.equal(r.statusCode, 200);
+const pc2 = r.headers['Set-Cookie'].split(';')[0];
+assert.ok(readSession({ headers: { cookie: pc2 } }), 'preview session valid inside window');
+process.env.VERCEL_ENV = 'production';
+assert.equal(readSession({ headers: { cookie: pc2 } }), null, 'preview cookie dead in production');
+process.env.VERCEL_ENV = 'preview';
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() - 1000).toISOString();
+assert.equal(readSession({ headers: { cookie: pc2 } }), null, 'preview session dies at expiry');
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 3600e3).toISOString();
+delete process.env.PREVIEW_TEMP_PASSWORD;
+assert.equal(readSession({ headers: { cookie: pc2 } }), null, 'removing env revokes preview session');
+process.env.PREVIEW_TEMP_PASSWORD = 'preview-test-password-123';
+// Agent row cannot use temp password
+stored = { id: 2, email: 'jasmeet@example.com', name: 'Jasmeet', role: 'Agent', pass_hash: null };
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.29' },
+  body: { action: 'login', email: 'jasmeet@example.com', password: 'preview-test-password-123' } }, r);
+assert.equal(r.statusCode, 401, 'agent cannot use preview temp password');
+// Far-future UNTIL typo rejected (48h cap)
+stored = { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin', pass_hash: null };
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 30 * 24 * 3600e3).toISOString();
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.30' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'preview-test-password-123' } }, r);
+assert.equal(r.statusCode, 401, 'far-future UNTIL rejected');
+// Webhook unsigned in preview: fail closed, nothing recorded
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 3600e3).toISOString();
+delete process.env.WHATSAPP_APP_SECRET;
+calls = [];
+r = mockRes();
+await webhookHandler(webhookReq({ entry: [{ changes: [{ value: { messages: [{ from: '919999999999', id: 'wamid.X', text: { body: 'hi' } }] } }] }] }, 'whatever'), r);
+assert.equal(r.statusCode, 503, 'preview webhook fail-closed without secret');
+assert.equal(calls.length, 0, 'nothing recorded from preview webhook');
+delete process.env.VERCEL_ENV;
+delete process.env.PREVIEW_TEMP_PASSWORD;
+delete process.env.PREVIEW_TEMP_LOGIN_UNTIL;
+console.log('PASS 25b preview session env-bound + agent/far-future/webhook fail-closed');
+
+console.log('ALL ACCEPTANCE TESTS PASSED (25 groups)');

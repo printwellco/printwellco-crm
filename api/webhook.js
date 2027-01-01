@@ -215,6 +215,9 @@ export default async function handler(req,res){
   // Signature enforced when WHATSAPP_APP_SECRET is set in Vercel (set it, then
   // forged webhook posts are rejected). Unset = legacy behaviour, no breakage.
   const secret=process.env.WHATSAPP_APP_SECRET;
+  // Preview deployments share the real DB via service-role: never accept
+  // unsigned webhook posts there (forged echoes would pollute real data).
+  if(!secret&&process.env.VERCEL_ENV==='preview')return res.status(503).json({error:'webhook disabled in preview'});
   if(secret){const expected='sha256='+crypto.createHmac('sha256',secret).update(raw).digest('hex');
    const given=String(req.headers['x-hub-signature-256']||'');
    const a=Buffer.from(given),b=Buffer.from(expected);

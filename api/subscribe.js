@@ -7,7 +7,7 @@ import { readSession, rateLimited, tooMany, audit } from './_lib.js';
 
 export default async function handler(req, res) {
   const session = readSession(req);
-  if (!session || session.role !== 'Admin') return res.status(403).json({ error: 'Admin access required.' });
+  if (!session || session.role !== 'Admin' || session.preview) return res.status(403).json({ error: 'Admin access required.' });
   const token = process.env.PAGE_ACCESS_TOKEN;
   if (!token) return res.status(503).json({ error: 'PAGE_ACCESS_TOKEN is not configured on the server.' });
   if (rateLimited(req, 'subscribe:' + session.uid, 5, 60 * 60 * 1000)) return tooMany(res);

@@ -84,20 +84,47 @@ function sessionSecret() {
   const s = process.env.SESSION_SECRET;
   return s && s.length >= 32 ? s : null;
 }
-export function issueSession(res, user) {
+// Temporary PREVIEW-only viewer login (owner checking a preview deployment
+// before the auth migration has run). Fail-closed unless ALL hold:
+// VERCEL_ENV=preview, PREVIEW_TEMP_PASSWORD set in Preview env only (>=12
+// chars, typed by the owner into Vercel — never in chat/code), and
+// PREVIEW_TEMP_LOGIN_UNTIL is a future timestamp. The session it issues is
+// flagged preview:true and every write/admin-action endpoint rejects it
+// (read-only). Remove both env vars after the preview check; production
+// never gets them, and this returns false there regardless.
+export function previewTempPasswordMatches(password) {
+  if (process.env.VERCEL_ENV !== 'preview') return false;
+  const expected = process.env.PREVIEW_TEMP_PASSWORD || '';
+  const until = Date.parse(process.env.PREVIEW_TEMP_LOGIN_UNTIL || '');
+  // Window capped at 48h so a far-future typo cannot leave this live.
+  if (expected.length < 12 || !Number.isFinite(until) ||
+      until <= Date.now() || until > Date.now() + 48 * 3600e3) return false;
+  const a = crypto.createHash('sha256').update(String(password || '')).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+export function issueSession(res, user, options = {}) {
   const secret = sessionSecret();
   if (!secret) return false;
   const now = Math.floor(Date.now() / 1000);
+  let ttlSec = SESSION_TTL_MS / 1000;
+  if (options.preview) {
+    const until = Date.parse(process.env.PREVIEW_TEMP_LOGIN_UNTIL || '');
+    if (!Number.isFinite(until) || until <= Date.now()) return false;
+    ttlSec = Math.min(ttlSec, Math.floor((until - Date.now()) / 1000));
+    if (ttlSec <= 0) return false;
+  }
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = b64url(JSON.stringify({
     iss: 'printwellco-crm', aud: 'printwellco-crm',
     sub: String(user.id), uid: user.id, email: user.email,
     name: user.name, role: user.role,
-    iat: now, exp: now + SESSION_TTL_MS / 1000,
+    ...(options.preview ? { preview: true } : {}),
+    iat: now, exp: now + ttlSec,
   }));
   const sig = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
   res.setHeader('Set-Cookie',
-    `${SESSION_COOKIE}=${header}.${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_TTL_MS / 1000}`);
+    `${SESSION_COOKIE}=${header}.${payload}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${ttlSec}`);
   return true;
 }
 export function clearSession(res) {
@@ -127,7 +154,16 @@ export function readSession(req) {
   const cookie = String((req.headers && req.headers.cookie) || '');
   const match = cookie.split(';').map(s => s.trim()).find(s => s.startsWith(SESSION_COOKIE + '='));
   if (!match) return null;
-  return verifyJwt(match.slice(SESSION_COOKIE.length + 1));
+  const session = verifyJwt(match.slice(SESSION_COOKIE.length + 1));
+  if (session && session.preview) {
+    // Preview sessions die with the window / outside preview, even if the
+    // JWT itself has not expired and even if env vars are later removed.
+    const until = Date.parse(process.env.PREVIEW_TEMP_LOGIN_UNTIL || '');
+    if (process.env.VERCEL_ENV !== 'preview' ||
+        !process.env.PREVIEW_TEMP_PASSWORD ||
+        !Number.isFinite(until) || until <= Date.now()) return null;
+  }
+  return session;
 }
 
 // ---- Rate limiting (per serverless instance; pair with Vercel WAF in prod).

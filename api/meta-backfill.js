@@ -10,7 +10,7 @@ import { fetchGraphLead, importMetaLead } from './_lead.js';
 export default async function handler(req, res) {
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Not signed in.' });
-  if (session.role !== 'Admin') return res.status(403).json({ error: 'Admin access required.' });
+  if ((session.role !== 'Admin' || session.preview)) return res.status(403).json({ error: 'Admin access required.' });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
   if (rateLimited(req, 'meta-backfill:' + session.uid, 10, 60 * 60 * 1000)) return tooMany(res);
   if (!process.env.PAGE_ACCESS_TOKEN) {

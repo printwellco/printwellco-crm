@@ -10,7 +10,8 @@
 // Legacy mode: scrypt hash in crm_users (migration window only, then dropped).
 // Either way the browser only gets an httpOnly HS256 JWT session cookie.
 import { sb, supaAuth, authMode, verifyPassword, hashPassword, issueSession, clearSession,
-  readSession, sanitizeUser, dbConfig, rateLimited, tooMany, audit } from './_lib.js';
+  readSession, sanitizeUser, dbConfig, rateLimited, tooMany, audit,
+  previewTempPasswordMatches } from './_lib.js';
 
 async function findUser(email) {
   const r = await sb('crm_users?email=eq.' + encodeURIComponent(email) + '&select=*');
@@ -23,7 +24,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const s = readSession(req);
       if (!s) return res.status(401).json({ error: 'Not signed in.' });
-      return res.status(200).json({ user: { id: s.uid, email: s.email, name: s.name, role: s.role } });
+      return res.status(200).json({ user: { id: s.uid, email: s.email, name: s.name, role: s.role, preview: !!s.preview } });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
     const { action } = req.body || {};
@@ -42,7 +43,10 @@ export default async function handler(req, res) {
       if (rateLimited(req, 'login:' + email, 10, 15 * 60 * 1000)) return tooMany(res);
       const user = await findUser(email);
       let ok = false;
-      if (user && authMode() === 'supabase') {
+      let preview = false;
+      if (user && user.role === 'Admin' && previewTempPasswordMatches(password)) {
+        ok = true; preview = true; // preview-only read-only viewer session
+      } else if (user && authMode() === 'supabase') {
         const r = await supaAuth('token?grant_type=password', {
           method: 'POST', body: JSON.stringify({ email, password }),
         });
@@ -58,16 +62,17 @@ export default async function handler(req, res) {
         await audit(req, null, 'login_failed', 'crm_users', user && user.id, { email_domain: email.split('@')[1] || '' });
         return res.status(401).json({ error: 'Incorrect email or password.' });
       }
-      if (!issueSession(res, user)) {
+      if (!issueSession(res, user, { preview })) {
         return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
       }
-      await audit(req, { email: user.email, role: user.role }, 'login', 'crm_users', user.id, { mode: authMode() });
-      return res.status(200).json({ user: sanitizeUser(user) });
+      await audit(req, { email: user.email, role: user.role }, 'login', 'crm_users', user.id, { mode: preview ? 'preview-temp' : authMode() });
+      return res.status(200).json({ user: { ...sanitizeUser(user), preview } });
     }
 
     if (action === 'change-password') {
       const s = readSession(req);
       if (!s) return res.status(401).json({ error: 'Not signed in.' });
+      if (s.preview) return res.status(403).json({ error: 'Preview login is read-only.' });
       if (rateLimited(req, 'change-password:' + s.uid, 10, 15 * 60 * 1000)) return tooMany(res);
       const current = String(req.body.currentPassword || '');
       const next = String(req.body.newPassword || '');
@@ -103,6 +108,7 @@ export default async function handler(req, res) {
     if (action === 'admin-reset-password') {
       const s = readSession(req);
       if (!s) return res.status(401).json({ error: 'Not signed in.' });
+      if (s.preview) return res.status(403).json({ error: 'Preview login is read-only.' });
       if (s.role !== 'Admin') {
         await audit(req, s, 'admin_reset_denied', 'crm_users', req.body.userId);
         return res.status(403).json({ error: 'Admin access required.' });

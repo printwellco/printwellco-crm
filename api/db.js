@@ -124,6 +124,11 @@ export default async function handler(req, res) {
       return res.status(r.status).json(sanitizeRows(table, r.body));
     }
 
+    // Temporary preview viewer session: reads only, never writes real data.
+    if (session.preview) {
+      await audit(req, session, 'write_denied_preview', table, id);
+      return res.status(403).json({ error: 'Preview login is read-only.' });
+    }
     // All mutations below: rate-limit per signed-in user.
     if (rateLimited(req, 'db-write:' + session.uid, 300, 60 * 1000)) return tooMany(res);
 
