@@ -380,29 +380,9 @@ document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font
 document.getElementById('transwin').style.display='grid';}
 document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
 </script>
-<div class="kpis">
-<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta" id="deltaLeads" style="color:#1d4ed8">—</div></div>
-<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta" id="deltaChats" style="color:#92400e">—</div></div>
-<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta" id="deltaFu" style="color:#1d4ed8">—</div></div>
-<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta" id="deltaOrders">—</div></div>
-</div>
-<div class="grid">
-<div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
-<div class="pipe" id="pipeBox">
-<div class="stage"><b>0</b><span>NEW LEAD</span></div>
-<div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
-<div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
-<div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
-<div class="stage"><b>0</b><span>DELIVERED</span></div>
-</div>
-</div>
-<div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
-<div id="salesTeam"><p style="color:#6b7280">Loading team…</p></div>
-</div>
-</div>
 <!-- Analytics dashboard: pivot tables + graphs, colour-coded. Real DB data only, no demo rows. -->
 <style>
-#analytics{margin-top:16px}
+#analytics{margin:0 0 20px}
 .an-range{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 16px}
 .an-range button{border:1px solid #ddd2f7;background:#f7f5ff;color:#4c1d95;border-radius:99px;padding:8px 16px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .an-range button.on{background:#5b21b6;color:#fff;border-color:#5b21b6}
@@ -410,17 +390,24 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 .an-kpi{border-radius:14px;padding:14px 16px;border:1px solid #eee9fb;border-top:5px solid #5b21b6;background:#fbfaff}
 .an-kpi b{font-size:24px;display:block}.an-kpi span{font-size:12px;color:#6b6486;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .an-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.an-topgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}
+@media(max-width:1150px){.an-topgrid{grid-template-columns:1fr 1fr}.an-top-revenue{grid-column:1/-1}}
 @media(max-width:900px){.an-grid{grid-template-columns:1fr}}
+@media(max-width:700px){.an-topgrid{grid-template-columns:1fr}.an-top-revenue{grid-column:auto}}
 .an-box{border:1px solid #eee9fb;border-radius:16px;padding:16px;background:#fff;min-width:0}
+.an-box.an-top{border-top:5px solid #5b21b6}.an-box.an-top-source{border-top-color:#f59e0b}.an-box.an-top-revenue{border-top-color:#059669}
+.an-topgrid.no-revenue{grid-template-columns:1fr 1fr}
+@media(max-width:700px){.an-topgrid.no-revenue{grid-template-columns:1fr}}
 .an-box h4{margin:0 0 2px;font-size:15px}.an-box .sub{color:#6b6486;font-size:12.5px;margin-bottom:12px}
 .an-bars{display:flex;align-items:flex-end;gap:4px;height:150px;border-bottom:2px solid #eee9fb;padding-top:18px}
-.an-bar{flex:1;min-width:8px;border-radius:6px 6px 0 0;position:relative;background:linear-gradient(180deg,#8b5cf6,#5b21b6)}
+.an-bar{flex:1;min-width:0;border-radius:6px 6px 0 0;position:relative;background:linear-gradient(180deg,#8b5cf6,#5b21b6)}
 .an-bar i{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10.5px;font-weight:700;color:#4c1d95;white-space:nowrap}
-.an-x{display:flex;gap:4px;margin-top:6px}.an-x span{flex:1;min-width:8px;text-align:center;font-size:9.5px;color:#6b6486;overflow:hidden;white-space:nowrap}
+.an-x{display:flex;gap:4px;margin-top:6px}.an-x span{flex:1;min-width:0;text-align:center;font-size:9.5px;color:#6b6486;overflow:hidden;white-space:nowrap}
 .an-hbar{display:grid;grid-template-columns:128px 1fr 52px;gap:10px;align-items:center;margin:9px 0;font-size:13px}
 .an-hbar .track{background:#f1ebff;border-radius:99px;height:16px;overflow:hidden}
 .an-hbar .fill{height:100%;border-radius:99px;min-width:2px}
 .an-hbar b{text-align:right}
+@media(max-width:700px){.an-hbar{grid-template-columns:96px 1fr 44px;gap:8px}}
 .an-donutwrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .an-donut{width:150px;height:150px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center}
 .an-donut .hole{width:92px;height:92px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center;font-weight:800;font-size:19px;line-height:1.15}
@@ -452,18 +439,40 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 <button data-days="30" onclick="anSetRange(30,this)">Last 30 days</button>
 <button data-days="0" class="on" onclick="anSetRange(0,this)">All time</button>
 <span id="anUpdated" style="align-self:center;color:#6b6486;font-size:12.5px"></span></div>
+<div class="an-topgrid" id="anTopGraphs">
+<div class="an-box an-top"><h4>Leads Trend</h4><div class="sub" id="anTrendSub">New leads per day</div><div id="anTrend"></div></div>
+<div class="an-box an-top an-top-source"><h4>Leads by Source</h4><div class="sub">Where leads are coming from</div><div id="anSource"></div></div>
+<div class="an-box an-top an-top-revenue" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day, per month in All time (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
+</div>
 <div class="an-kpis" id="anKpis"></div>
 <div class="an-grid">
-<div class="an-box"><h4>Leads Trend</h4><div class="sub" id="anTrendSub">New leads per day</div><div id="anTrend"></div></div>
 <div class="an-box"><h4>Lead Pipeline</h4><div class="sub">Every lead by stage — blue is new, green is confirmed, red needs attention</div><div id="anFunnel"></div></div>
-<div class="an-box"><h4>Leads by Source</h4><div class="sub">Where leads are coming from</div><div id="anSource"></div></div>
 <div class="an-box"><h4>Follow-up Health</h4><div class="sub">Done, pending, due today and overdue</div><div id="anFu"></div></div>
-<div class="an-box" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day, per month in All time (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
-<div class="an-box"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
+<div class="an-box" style="grid-column:1/-1"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
 </div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered.</div><div class="an-scroll" id="anPivotAgent"></div></div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Source × Performance</h4><div class="sub">Which source brings orders, not just leads</div><div class="an-scroll" id="anPivotSource"></div></div>
 <div class="an-box" id="anCampaignBox"><h4>Pivot — Campaign Performance</h4><div class="sub">Spend, clicks, results and cost per result by campaign</div><div class="an-scroll" id="anPivotCampaign"></div></div>
+</div>
+<div class="kpis">
+<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta" id="deltaLeads" style="color:#1d4ed8">—</div></div>
+<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta" id="deltaChats" style="color:#92400e">—</div></div>
+<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta" id="deltaFu" style="color:#1d4ed8">—</div></div>
+<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta" id="deltaOrders">—</div></div>
+</div>
+<div class="grid">
+<div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
+<div class="pipe" id="pipeBox">
+<div class="stage"><b>0</b><span>NEW LEAD</span></div>
+<div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
+<div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
+<div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
+<div class="stage"><b>0</b><span>DELIVERED</span></div>
+</div>
+</div>
+<div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
+<div id="salesTeam"><p style="color:#6b7280">Loading team…</p></div>
+</div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Recent Leads</h3><div class="sub">Latest leads from Meta and WhatsApp</div>
 <table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
@@ -1467,11 +1476,11 @@ function anRender(){
   /* Revenue (admin only) */
   var revBox=document.getElementById('anRevenueBox');
   if(orders){
-    revBox.style.display='';
+    revBox.style.display='';var tg=document.getElementById('anTopGraphs');if(tg)tg.classList.remove('no-revenue');
     document.getElementById('anRevenue').innerHTML=anBars(
       anTrend(orders,function(o){return o.order_date||o.created_at;},days===1?7:days,today,function(o){return Number(o.total)||0;}),
       '#059669',function(v){return v>=1000?'₹'+Math.round(v/1000)+'k':'₹'+v;});
-  }else{revBox.style.display='none';}
+  }else{revBox.style.display='none';var tg2=document.getElementById('anTopGraphs');if(tg2)tg2.classList.add('no-revenue');}
 
   /* Agent leaderboard + pivot */
   var piv=anPivotAgent(leads);
