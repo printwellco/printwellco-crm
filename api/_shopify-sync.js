@@ -59,7 +59,7 @@ function nameFrom(v) {
   }
   return '';
 }
-function cleanOrder(raw) {
+export function cleanOrder(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   // Name mapping fix (Tarun 2 Jan: recent order showed, customer name blank):
   // sync callers may send the name as name/customer_name/billing/shipping or
@@ -123,6 +123,48 @@ async function allOrders() {
   }
 }
 
+
+// Shared upsert (sync caller + Shopify webhook receiver): dedupe by
+// canonical order_no, PATCH existing (renaming any old -index suffix),
+// INSERT new, audit every write. Returns counts or {error,...counts}.
+export async function upsertOrders(req, cleaned, source) {
+  const rows = await allOrders();
+  if (!rows) return { error: 'database query failed' };
+  const existing = new Map();
+  for (const row of rows) {
+    const stored = String(row.order_no);
+    const canon = canonicalOrderNo(stored);
+    if (!existing.has(canon) || stored === canon) existing.set(canon, stored);
+  }
+  const seen = new Set();
+  let inserted = 0, updated = 0, skipped = 0;
+  for (const o of cleaned) {
+    if (seen.has(o.order_no)) { skipped++; continue; }
+    seen.add(o.order_no);
+    if (existing.has(o.order_no)) {
+      const stored = existing.get(o.order_no);
+      const patch = { ...o };
+      if (stored === o.order_no) delete patch.order_no;
+      if (!Object.keys(patch).length) { skipped++; continue; }
+      const r = await sb('crm_orders?order_no=eq.' + encodeURIComponent(stored),
+        { method: 'PATCH', body: JSON.stringify(patch) });
+      if (!r.ok) return { error: 'database update failed', inserted, updated, skipped };
+      updated++;
+      await audit(req, { email: source, role: 'System' }, 'update', 'crm_orders',
+        Array.isArray(r.body) && r.body[0] && r.body[0].id,
+        { fields: Object.keys(patch), source });
+    } else {
+      const r = await sb('crm_orders', { method: 'POST', body: JSON.stringify(o) });
+      if (!r.ok) return { error: 'database insert failed', inserted, updated, skipped };
+      inserted++; existing.set(o.order_no, o.order_no);
+      await audit(req, { email: source, role: 'System' }, 'create', 'crm_orders',
+        Array.isArray(r.body) && r.body[0] && r.body[0].id,
+        { fields: Object.keys(o), source });
+    }
+  }
+  return { inserted, updated, skipped, total: rows.length + inserted };
+}
+
 export default async function handler(req, res) {
   if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
   if (!authorized(req)) return res.status(401).json({ error: 'unauthorized' });
@@ -157,46 +199,9 @@ export default async function handler(req, res) {
         if (!o) return res.status(400).json({ error: 'Invalid order in request.' });
         cleaned.push(o);
       }
-      const rows = await allOrders();
-      if (!rows) return res.status(502).json({ error: 'database query failed' });
-      // Match by canonical number, but PATCH the row as stored (it may
-      // still carry the old -index suffix); the patch renames it to the
-      // canonical number so the CRM shows '#SE1029', never '#SE1029-0'.
-      // If both plain and suffixed rows somehow exist, prefer the plain
-      // one and leave the suffixed duplicate untouched (no delete here).
-      const existing = new Map();
-      for (const row of rows) {
-        const stored = String(row.order_no);
-        const canon = canonicalOrderNo(stored);
-        if (!existing.has(canon) || stored === canon) existing.set(canon, stored);
-      }
-      const seen = new Set();
-      let inserted = 0, updated = 0, skipped = 0;
-      for (const o of cleaned) {
-        if (seen.has(o.order_no)) { skipped++; continue; } // in-batch duplicate
-        seen.add(o.order_no);
-        if (existing.has(o.order_no)) {
-          const stored = existing.get(o.order_no);
-          const patch = { ...o };
-          if (stored === o.order_no) delete patch.order_no; // else rename suffix -> canonical
-          if (!Object.keys(patch).length) { skipped++; continue; }
-          const r = await sb('crm_orders?order_no=eq.' + encodeURIComponent(stored),
-            { method: 'PATCH', body: JSON.stringify(patch) });
-          if (!r.ok) return res.status(502).json({ error: 'database update failed', inserted, updated, skipped });
-          updated++;
-          await audit(req, { email: 'shopify-sync', role: 'System' }, 'update', 'crm_orders',
-            Array.isArray(r.body) && r.body[0] && r.body[0].id,
-            { fields: Object.keys(patch), source: 'shopify-sync' });
-        } else {
-          const r = await sb('crm_orders', { method: 'POST', body: JSON.stringify(o) });
-          if (!r.ok) return res.status(502).json({ error: 'database insert failed', inserted, updated, skipped });
-          inserted++; existing.set(o.order_no, o.order_no);
-          await audit(req, { email: 'shopify-sync', role: 'System' }, 'create', 'crm_orders',
-            Array.isArray(r.body) && r.body[0] && r.body[0].id,
-            { fields: Object.keys(o), source: 'shopify-sync' });
-        }
-      }
-      return res.status(200).json({ inserted, updated, skipped, total: rows.length + inserted });
+      const result = await upsertOrders(req, cleaned, 'shopify-sync');
+      if (result.error) return res.status(502).json(result);
+      return res.status(200).json(result);
     }
 
     return res.status(405).json({ error: 'Method not allowed.' });

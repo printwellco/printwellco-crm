@@ -18,7 +18,7 @@
 //    AND agent = the follow-up's own agent, to that customer's exact
 //    identity (phone, or fb:<PSID>/ig:<IGSID>), at/after follow-up creation
 //    (else HTTP 409). Historical replies, another agent's reply, inbound
-//    customer messages and Kiara bot replies (sender='kiara') never unlock it.
+//    customer messages and Priya bot replies (sender='priya') never unlock it.
 //    Admin may override (owner account); every override is audit-logged.
 //  - Follow-up identity is immutable for agents: PATCH strips name/phone/agent
 //    (renaming a follow-up to a phone with an old outbound reply was a bypass).
@@ -43,6 +43,7 @@
 import { sb, supaAuth, authMode, readSession, sanitizeRows, hashPassword,
   dbConfig, rateLimited, tooMany, audit } from './_lib.js';
 import sendMessageHandler from './_send-message.js';
+import crypto from 'node:crypto';
 
 const TABLES = {
   crm_users:     { adminOnlyWrite: true,  fields: ['name', 'email', 'phone', 'role', 'rights'] },
@@ -247,6 +248,42 @@ function sanitizeAssignRights(row) {
   row.rights = JSON.stringify(rights); // canonical form (edit-rights already string)
 }
 
+
+// ---- Real-time sync probe (2 Jan 2027) -----------------------------------
+// GET /api/db?sync=probe -> tiny signature per table (count + hash of
+// id/status fields only, NO customer data). The signed-in CRM polls this
+// every 5 seconds and runs the full refresh only when a signature
+// changes, so a new Meta lead / Shopify order / chat / follow-up shows
+// within ~5s without re-downloading every table every 5s. Scope matches
+// the table GETs exactly: agents only ever hash their own rows, orders
+// and campaigns stay admin-only (null for agents).
+async function syncProbe(req, res, session, isAdmin) {
+  if (rateLimited(req, 'db-probe:' + session.uid, 60, 60 * 1000)) return tooMany(res);
+  const scope = isAdmin ? '' : '&agent=eq.' + encodeURIComponent(session.name);
+  const jobs = {
+    leads: 'crm_leads?select=id,status,agent,value&order=id.desc&limit=1000' + scope,
+    followups: 'crm_followups?select=id,done,time,agent&order=id.desc&limit=1000' + scope,
+    chats: 'crm_chats?select=id,status,agent,last_message&order=id.desc&limit=1000' + scope,
+    orders: isAdmin ? 'crm_orders?select=id,order_no,payment,fulfilment,total&order=id.desc&limit=1000' : null,
+    campaigns: isAdmin ? 'crm_campaigns?select=id,views,clicks,spent,result&order=id.desc&limit=1000' : null,
+  };
+  const keys = Object.keys(jobs).filter(k => jobs[k]);
+  const results = await Promise.all(keys.map(k => sb(jobs[k])));
+  const out = { ok: true, at: new Date().toISOString(), tables: {} };
+  for (let i = 0; i < keys.length; i++) {
+    const r = results[i];
+    if (!r.ok || !Array.isArray(r.body)) {
+      return res.status(502).json({ error: 'database query failed' });
+    }
+    out.tables[keys[i]] = {
+      count: r.body.length,
+      sig: crypto.createHash('sha256').update(JSON.stringify(r.body)).digest('hex').slice(0, 16),
+    };
+  }
+  for (const k of Object.keys(jobs)) if (!jobs[k]) out.tables[k] = null;
+  return res.status(200).json(out);
+}
+
 export default async function handler(req, res) {
   // POST /api/send-message rewrites here (see vercel.json): Hobby function cap.
   if (req.query && req.query.send === 'message') return sendMessageHandler(req, res);
@@ -254,6 +291,11 @@ export default async function handler(req, res) {
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Not signed in.' });
   const isAdmin = session.role === 'Admin';
+
+  if (req.method === 'GET' && req.query && req.query.sync === 'probe') {
+    try { return await syncProbe(req, res, session, isAdmin); }
+    catch { return res.status(502).json({ error: 'database query failed' }); }
+  }
 
   const table = req.query.table;
   if (!TABLES[table]) return res.status(400).json({ error: 'Unknown table.' });
@@ -272,7 +314,7 @@ export default async function handler(req, res) {
       const newest = (rows) => Array.isArray(rows) ? rows.slice().reverse() : rows;
       if (scoped && table === 'crm_messages') {
         // Agent sees the full thread of chats assigned to them: customer,
-        // Kiara (sender='kiara', agent='') and echo rows included. Scope is
+        // Priya (sender='priya', agent='') and echo rows included. Scope is
         // by assigned chat identity, never by message agent alone. Own
         // agent rows are merged too (chat reassigned since). Nothing from
         // another agent's chats is ever queried.

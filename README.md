@@ -29,3 +29,27 @@ Supabase env redeploy.
 - Deploy: run `sql/005_reports_export.sql` in Supabase (after a verified
   backup; optional but recommended), then deploy as usual. No new env vars,
   no new dependencies.
+
+## Real-time sync (2 Jan 2027)
+
+- CRM screen: signed-in visible tab polls `GET /api/db?sync=probe`
+  every ~5 seconds (tiny per-table signature, no customer data;
+  agent-scoped, orders/campaigns admin-only). Full refresh runs only
+  when a signature changes, so new leads/orders/chats/follow-ups show
+  within ~5 seconds. Hidden tab pauses; errors/429 back off to 60s.
+- Meta leads: leadgen webhook is primary (signature-verified, dedupe
+  by `source_lead_id`, auto-assign). Fallback: 30-second auto-sync
+  pulls the hoodie form from Graph (server throttle 25s, rate-limited)
+  — Graph is deliberately NOT called every 5 seconds.
+- Shopify orders: webhook receiver `POST /api/shopify-webhook`
+  (rewrite to the raw-body leadgen function, no new Vercel function;
+  HMAC-SHA256 verified, fail-closed, dedupe by canonical `order_no`).
+  One-time registration: Shopify admin -> Settings -> Notifications
+  -> Webhooks -> Create webhook for Order creation / Order updated /
+  Order payment, JSON, URL
+  `https://printwellco-crm.vercel.app/api/shopify-webhook`; copy the
+  signing secret Shopify shows into Vercel env
+  `SHOPIFY_WEBHOOK_SECRET` (Production) and redeploy. Until then the
+  receiver returns 503 and orders arrive via the `/api/shopify-sync`
+  caller (CRON_SECRET) — that caller must point at
+  `/api/shopify-sync`, not the old `/api/db` (401 since security fix).

@@ -5,6 +5,7 @@
 // Fail closed: without META_APP_SECRET nothing is imported.
 import crypto from 'node:crypto';
 import { fetchGraphLead, importMetaLead } from './_lead.js';
+import shopifyWebhookHandler from './_shopify-webhook.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -30,6 +31,12 @@ function signatureOk(raw, header) {
 }
 
 export default async function handler(req, res) {
+  // /api/shopify-webhook rewrites here (see vercel.json): this is the
+  // raw-body function, which Shopify HMAC verification requires.
+  if (req.query && req.query.source === 'shopify') {
+    const raw = await readRaw(req);
+    return shopifyWebhookHandler(req, res, raw);
+  }
   if (req.method === 'GET') {
     const verifyToken = process.env.VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN;
     if (verifyToken && req.query['hub.verify_token'] === verifyToken) {
