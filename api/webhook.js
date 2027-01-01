@@ -1,4 +1,17 @@
-// Print Well Co — Priya pipeline v13
+// Print Well Co — Priya pipeline v13 + CRM message ingestion (best-effort).
+// Every WhatsApp event is also recorded in crm_chats/crm_messages so the CRM
+// chat view and the Mark Done gate have a real writer:
+//   inbound customer message  -> sender='customer', agent=assigned agent
+//   Priya bot reply (API send)-> sender='priya',    agent='' (never unlocks Mark Done)
+//   agent reply echo          -> sender='agent',    agent=assigned agent
+//     (WhatsApp coexistence 'smb_message_echoes': replies typed in the shared
+//      WhatsApp Business inbox; the echo carries no agent identity, so the
+//      customer's assigned agent is credited — see REPORT blockers.)
+// Recording NEVER breaks Priya: every DB step is isolated, time-boxed, and a
+// failure only skips the CRM row. Dedupe: wa_message_id UNIQUE (sql/004) with
+// ignore-duplicates; before 004 runs, inserts fall back to core columns.
+import crypto from 'node:crypto';
+import { sb, dbConfig } from './_lib.js';
 // Stage 1 Samajhne wala | Stage 2 Training wala | Stage 3 Chhota/Human/Verify | Stage 4 Final reply
 const CATALOG_URL='https://www.printwellco.in/products.json?limit=250';
 const sessions={}; let catalogCache={at:0,products:[]};
@@ -129,14 +142,109 @@ function replyFor(raw, products, name, from){
  const draft=trainingReply(u,sess,products,name); // 2 training se jawab
  return humanizeVerify(draft,u,sess);            // 3 chhota/human/verify -> 4 final
 }
-async function sendWhatsApp(to,body){const token=process.env.WHATSAPP_TOKEN,phoneId=process.env.PHONE_NUMBER_ID;if(!token||!phoneId)return;
- await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to,type:'text',text:{body}})});}
+async function sendWhatsApp(to,body){const token=process.env.WHATSAPP_TOKEN,phoneId=process.env.PHONE_NUMBER_ID;if(!token||!phoneId)return null;
+ try{const r=await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to,type:'text',text:{body}})});
+  const d=await r.json().catch(()=>null);return (d&&d.messages&&d.messages[0]&&d.messages[0].id)||null;}catch{return null;}}
+// ---------- CRM INGESTION (best-effort, never throws) ----------
+const last10=(v)=>String(v||'').replace(/\D/g,'').slice(-10);
+function withTimeout(promise,ms){return Promise.race([promise,new Promise(r=>setTimeout(()=>r(null),ms))]);}
+async function assignedAgent(digits){
+ // Existing chat first (agents cannot write chats, so this cannot be gamed).
+ // Lead fallback ONLY for Meta/admin-created leads: an agent-created lead
+ // (created_by='agent', source forced 'Manual' in api/db.js) must never make
+ // its creator the credited agent for that phone — otherwise an agent could
+ // plant a lead with another customer's number and steal echo credit plus
+ // agent-scoped chat/message visibility. Agent lead identity (phone/source/
+ // source_lead_id) is also immutable in api/db.js, and created_by is
+ // server-set only, so eligibility cannot be forged. Legacy Meta leads
+ // (source='Meta' + source_lead_id, pre-created_by) still qualify; legacy
+ // manual leads with no creator marker fail closed (no credit).
+ try{const r=await withTimeout(sb('crm_chats?select=agent,phone&phone=ilike.*'+digits+'*&order=id.desc&limit=5'),3000);
+  const chat=Array.isArray(r&&r.body)?r.body.find(x=>last10(x.phone)===digits&&x.agent):null;
+  if(chat)return chat.agent;}catch{}
+ try{const r=await withTimeout(sb('crm_leads?select=agent,phone,source,source_lead_id,created_by&phone=ilike.*'+digits+'*&order=id.desc&limit=20'),3000);
+  const eligible=(x)=>x.created_by==='meta'||x.created_by==='admin'||
+   (x.source==='Meta'&&!!String(x.source_lead_id||'').trim());
+  const row=Array.isArray(r&&r.body)?r.body.find(x=>last10(x.phone)===digits&&x.agent&&eligible(x)):null;
+  if(row)return row.agent;}catch{}
+ return '';
+}
+async function upsertChat(digits,name,agent,lastMessage,nowIso){
+ try{
+  const r=await withTimeout(sb('crm_chats?select=id,phone,agent&phone=ilike.*'+digits+'*&limit=5'),3000);
+  const chat=Array.isArray(r&&r.body)?r.body.find(x=>last10(x.phone)===digits):null;
+  if(chat){
+   const patch={last_message:lastMessage,updated_at:nowIso};
+   if(!chat.agent&&agent)patch.agent=agent;
+   if(name)patch.name=name;
+   const u=await withTimeout(sb('crm_chats?id=eq.'+chat.id,{method:'PATCH',body:JSON.stringify(patch)}),3000);
+   if(u&&u.ok)return chat.id;
+   return chat.id;
+  }
+  const row={name:name||('+91'+digits),phone:'+91'+digits,agent:agent||'',status:'Open',last_message:lastMessage,updated_at:nowIso};
+  let ins=await withTimeout(sb('crm_chats',{method:'POST',body:JSON.stringify(row)}),3000);
+  if(!ins||!ins.ok){ // pre-004 / missing optional columns: core fields only
+   ins=await withTimeout(sb('crm_chats',{method:'POST',body:JSON.stringify({name:row.name,phone:row.phone,agent:row.agent,status:row.status})}),3000);}
+  return ins&&Array.isArray(ins.body)&&ins.body[0]?ins.body[0].id:null;
+ }catch{return null;}
+}
+async function recordMessage({digits,name,sender,agent,body,waId,tsSec}){
+ if(!dbConfig()||digits.length<10)return;
+ try{
+  const createdAt=tsSec?new Date(Number(tsSec)*1000).toISOString():new Date().toISOString();
+  const chatId=await upsertChat(digits,name,agent,body,createdAt);
+  const core={phone:'+91'+digits,sender,body,agent:agent||''};
+  const ext={...core,text:body,direction:sender==='customer'?'inbound':'outbound',
+   created_at:createdAt,...(chatId?{chat_id:chatId}:{}),...(waId?{wa_message_id:String(waId)}:{})};
+  // Extended insert dedupes on wa_message_id (unique index, sql/004).
+  const path=waId?'crm_messages?on_conflict=wa_message_id':'crm_messages';
+  const headers=waId?{Prefer:'return=representation,resolution=ignore-duplicates'}:undefined;
+  let ins=await withTimeout(sb(path,{method:'POST',headers,body:JSON.stringify(ext)}),3000);
+  if(!ins||!ins.ok){ // schema not migrated yet: core columns only, still recorded
+   ins=await withTimeout(sb('crm_messages',{method:'POST',body:JSON.stringify(core)}),3000);}
+ }catch{/* CRM recording must never break Priya */}
+}
+function msgText(m){return (m.text&&m.text.body)||(m.type==='image'?'[image]':m.type==='document'?'[document]':m.type==='audio'?'[audio]':m.type==='video'?'[video]':'['+(m.type||'message')+']');}
+export const config={api:{bodyParser:false}};
+function readRaw(req){return new Promise((resolve,reject)=>{const c=[];req.on('data',x=>c.push(x));req.on('end',()=>resolve(Buffer.concat(c)));req.on('error',reject);});}
 export default async function handler(req,res){
  if(req.method==='GET'){const mode=req.query['hub.mode'],token=req.query['hub.verify_token'],challenge=req.query['hub.challenge'];
   if(mode==='subscribe'&&token===process.env.VERIFY_TOKEN)return res.status(200).send(challenge);return res.status(403).send('Forbidden');}
- if(req.method==='POST'){try{const change=req.body?.entry?.[0]?.changes?.[0]?.value;const msg=change?.messages?.[0];
-  if(msg){const name=change?.contacts?.[0]?.profile?.name||'';const text=msg.text?.body||(msg.type==='image'?'photo bhej di hai':'');
-   const products=await getCatalog();await sendWhatsApp(msg.from,replyFor(text,products,name,msg.from));}}catch(e){}
+ if(req.method==='POST'){try{
+  const raw=await readRaw(req);
+  // Signature enforced when WHATSAPP_APP_SECRET is set in Vercel (set it, then
+  // forged webhook posts are rejected). Unset = legacy behaviour, no breakage.
+  const secret=process.env.WHATSAPP_APP_SECRET;
+  // Preview deployments share the real DB via service-role: never accept
+  // unsigned webhook posts there (forged echoes would pollute real data).
+  if(!secret&&process.env.VERCEL_ENV==='preview')return res.status(503).json({error:'webhook disabled in preview'});
+  if(secret){const expected='sha256='+crypto.createHmac('sha256',secret).update(raw).digest('hex');
+   const given=String(req.headers['x-hub-signature-256']||'');
+   const a=Buffer.from(given),b=Buffer.from(expected);
+   if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({error:'bad signature'});}
+  let parsed={};try{parsed=JSON.parse(raw.toString('utf8'));}catch{}
+  const changes=(parsed?.entry||[]).flatMap(e=>e.changes||[]);
+  let replied=false; // Priya behaviour unchanged: one reply per webhook post
+  for(const change of changes){
+   const value=change?.value||{};
+   // Agent replies typed in the shared inbox (coexistence echoes).
+   for(const echo of value.message_echoes||[]){
+    const digits=last10(echo.to);const agent=await assignedAgent(digits);
+    await recordMessage({digits,name:'',sender:'agent',agent,body:msgText(echo),waId:echo.id,tsSec:echo.timestamp});
+   }
+   const name=value?.contacts?.[0]?.profile?.name||'';
+   for(const msg of value.messages||[]){
+    const digits=last10(msg.from);const agent=await assignedAgent(digits);
+    await recordMessage({digits,name,sender:'customer',agent,body:msgText(msg),waId:msg.id,tsSec:msg.timestamp});
+    if(!replied){replied=true;
+     const text=msg.text?.body||(msg.type==='image'?'photo bhej di hai':'');
+     const products=await getCatalog();
+     const reply=replyFor(text,products,name,msg.from);
+     const waId=await sendWhatsApp(msg.from,reply);
+     await recordMessage({digits,name,sender:'priya',agent:'',body:reply,waId,tsSec:null});
+    }
+   }
+  }}catch(e){}
   return res.status(200).json({received:true});}
  return res.status(405).send('Method not allowed');
 }

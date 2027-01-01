@@ -1,30 +1,59 @@
+// Meta Lead Ads webhook.
+// GET: verification handshake (VERIFY_TOKEN env).
+// POST: X-Hub-Signature-256 verified with META_APP_SECRET on the raw body,
+// then each leadgen_id is fetched from Graph and imported with dedupe.
+// Fail closed: without META_APP_SECRET nothing is imported.
+import crypto from 'node:crypto';
+import { fetchGraphLead, importMetaLead } from './_lead.js';
+
+export const config = { api: { bodyParser: false } };
+
+function readRaw(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function signatureOk(raw, header) {
+  const secret = process.env.META_APP_SECRET;
+  if (!secret || !header) return false;
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');
+  const a = Buffer.from(String(header)), b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export default async function handler(req, res) {
   if (req.method === 'GET') {
-    if (req.query['hub.verify_token'] === process.env.VERIFY_TOKEN)
+    if (process.env.VERIFY_TOKEN && req.query['hub.verify_token'] === process.env.VERIFY_TOKEN) {
       return res.status(200).send(req.query['hub.challenge']);
+    }
     return res.status(403).send('bad token');
   }
-  try {
-    const entries = (req.body && req.body.entry) || [];
-    for (const e of entries) for (const ch of (e.changes || [])) {
-      if (ch.field !== 'leadgen') continue;
-      const leadId = ch.value && ch.value.leadgen_id;
-      if (!leadId || !process.env.PAGE_ACCESS_TOKEN) continue;
-      const acc = await (await fetch('https://graph.facebook.com/v21.0/me/accounts?access_token=' + process.env.PAGE_ACCESS_TOKEN)).json();
-      const pg = (acc.data || []).find(x => x.id === '1654046221477905');
-      const tok = pg ? pg.access_token : process.env.PAGE_ACCESS_TOKEN;
-      const r = await fetch('https://graph.facebook.com/v21.0/' + leadId + '?access_token=' + tok);
-      const lead = await r.json();
-      const f = {};
-      (lead.field_data || []).forEach(x => f[x.name] = (x.values || [])[0] || '');
-      await fetch(process.env.SUPABASE_URL + '/rest/v1/crm_leads', {
-        method: 'POST',
-        headers: { apikey: process.env.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + process.env.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: f.full_name || f.name || '', phone: f.phone_number || '', email: f.email || '',
-          platform: lead.platform || '', campaign: lead.campaign_name || '', form: lead.form_id || '',
-          address: f.street_address || '', source: 'Meta', status: 'New', agent: 'Jasmeet', lead_date: new Date().toISOString().slice(0, 10) })
-      });
+  if (req.method !== 'POST') return res.status(405).json({ error: 'method' });
+
+  const raw = await readRaw(req);
+  if (!signatureOk(raw, req.headers['x-hub-signature-256'])) {
+    return res.status(401).json({ error: 'bad signature' });
+  }
+  let body = {};
+  try { body = JSON.parse(raw.toString('utf8')); } catch { return res.status(400).json({ error: 'bad json' }); }
+
+  const results = [];
+  for (const entry of body.entry || []) {
+    for (const change of entry.changes || []) {
+      if (change.field !== 'leadgen') continue;
+      const leadId = change.value && change.value.leadgen_id;
+      if (!leadId) continue;
+      const lead = await fetchGraphLead(leadId);
+      if (!lead) { results.push({ leadgen_id: String(leadId), ok: false, error: 'graph fetch failed' }); continue; }
+      const r = await importMetaLead(lead);
+      results.push({ leadgen_id: String(leadId), ...r });
     }
-  } catch (e) {}
-  return res.status(200).json({ ok: true });
+  }
+  // Always 200 after a valid signature so Meta does not retry-storm;
+  // failures are visible in the response log and fixed via admin backfill.
+  return res.status(200).json({ ok: true, results });
 }

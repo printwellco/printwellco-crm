@@ -1,1 +1,1 @@
-{"rewrites":[{"source":"/webhook","destination":"/api/webhook"}]}
+{"$schema":"https://openapi.vercel.sh/vercel.json","crons":[{"path":"/api/reminders","schedule":"30 5 * * *"}]}
