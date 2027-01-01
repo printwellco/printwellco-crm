@@ -53,14 +53,7 @@ function cleanOrder(raw) {
       if (!Number.isFinite(n) || n < 0) return null;
       out.total = n;
     } else if (f === 'items' && Array.isArray(v)) {
-      // Fit whole items within the cap; a sliced JSON string would be
-      // invalid and the order detail would silently show no items.
-      const fitted = [];
-      for (const item of v) {
-        if (JSON.stringify([...fitted, item]).length > 8000) break;
-        fitted.push(item);
-      }
-      out.items = JSON.stringify(fitted);
+      out.items = JSON.stringify(v).slice(0, 8000);
     } else if (typeof v === 'string' || typeof v === 'number') {
       out[f] = String(v).slice(0, MAX_LEN);
     } else {
