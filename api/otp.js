@@ -101,7 +101,7 @@ export default async function handler(req, res) {
         const up = await sb('crm_users?id=eq.' + user.id, {
           method: 'PATCH',
           body: JSON.stringify({
-            pass_hash: hashPassword(newpass),
+            pass_hash: hashPassword(newpass), pass: null,
             reset_token_hash: null, reset_expires_at: null,
           }),
         });

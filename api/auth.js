@@ -9,6 +9,7 @@
 // AUTH_MODE=supabase: password checked by Supabase Auth; role/name from crm_users.
 // Legacy mode: scrypt hash in crm_users (migration window only, then dropped).
 // Either way the browser only gets an httpOnly HS256 JWT session cookie.
+import crypto from 'node:crypto';
 import { sb, supaAuth, authMode, verifyPassword, hashPassword, issueSession, clearSession,
   readSession, sanitizeUser, dbConfig, rateLimited, tooMany, audit,
   previewTempPasswordMatches } from './_lib.js';
@@ -56,6 +57,22 @@ export default async function handler(req, res) {
           String(r.body.user.email || '').toLowerCase() === email;
       } else if (user) {
         ok = !!user.pass_hash && verifyPassword(password, user.pass_hash);
+        // One-time migration window: SQL added pass_hash before the hash
+        // script ran, so existing rows still have only the legacy plain
+        // password. Accept it once (timing-safe), then immediately replace
+        // it with a scrypt hash and clear the plain value. After SQL 002
+        // drops the plain column this branch can never match.
+        if (!ok && !user.pass_hash && typeof user.pass === 'string' && user.pass) {
+          const a = Buffer.from(password); const b = Buffer.from(user.pass);
+          ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+          if (ok) {
+            const up = await sb('crm_users?id=eq.' + encodeURIComponent(user.id) + '&pass_hash=is.null', {
+              method: 'PATCH', headers: { Prefer: 'return=representation' },
+              body: JSON.stringify({ pass_hash: hashPassword(password), pass: null }),
+            });
+            if (!up.ok || !Array.isArray(up.body) || !up.body.length) ok = false;
+          }
+        }
       }
       // One generic error: do not reveal whether the email exists.
       if (!ok) {
@@ -97,7 +114,7 @@ export default async function handler(req, res) {
           return res.status(401).json({ error: 'Current password is incorrect.' });
         }
         const up = await sb('crm_users?id=eq.' + encodeURIComponent(user.id), {
-          method: 'PATCH', body: JSON.stringify({ pass_hash: hashPassword(next) }),
+          method: 'PATCH', body: JSON.stringify({ pass_hash: hashPassword(next), pass: null }),
         });
         if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
       }
@@ -148,7 +165,7 @@ export default async function handler(req, res) {
         const up = await sb('crm_users?id=eq.' + encodeURIComponent(target.id), {
           method: 'PATCH',
           body: JSON.stringify({
-            pass_hash: hashPassword(next),
+            pass_hash: hashPassword(next), pass: null,
             reset_token_hash: null, reset_expires_at: null,
           }),
         });

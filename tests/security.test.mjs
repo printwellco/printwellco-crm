@@ -146,19 +146,27 @@ assert.equal(calls.find(c => c.url.includes('crm_leads')).body.agent, 'Jasmeet')
 console.log('PASS 8 agent POST lead forced to own name');
 
 // 9) Legacy login: plain row rejected, hashed row accepted, hash never returned
-let stored = { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin', pass_hash: null };
-route = () => ({ ok: true, status: 200, body: [stored] });
+let stored = { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin', pass_hash: null, pass: 'secret123' };
+calls = [];
+route = (c) => c.method === 'PATCH' ? { ok: true, status: 200, body: [stored] } : { ok: true, status: 200, body: [stored] };
+r = mockRes();
+await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.1' },
+  body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'wrong123' } }, r);
+assert.equal(r.statusCode, 401, 'wrong legacy plain password rejected');
 r = mockRes();
 await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.1' },
   body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'secret123' } }, r);
-assert.equal(r.statusCode, 401);
+assert.equal(r.statusCode, 200, 'existing password accepted once for hash migration');
+const migPatch = calls.find(c => c.method === 'PATCH' && c.url.includes('crm_users'));
+assert.ok(migPatch && migPatch.body.pass === null && verifyPassword('secret123', migPatch.body.pass_hash),
+  'legacy plain password replaced by scrypt hash and cleared');
 stored = { ...stored, pass_hash: hashPassword('secret123') };
 r = mockRes();
 await authHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.1' },
   body: { action: 'login', email: 'printsubkuch@gmail.com', password: 'secret123' } }, r);
 assert.equal(r.statusCode, 200);
 assert.ok(!('pass_hash' in r.body.user));
-console.log('PASS 9 legacy login plain rejected / hashed accepted');
+console.log('PASS 9 legacy password migrates to hash on first login / hashed accepted');
 
 // 10) Login rate limit: 11th attempt from same IP+email in window -> 429
 route = () => ({ ok: true, status: 200, body: [] });
