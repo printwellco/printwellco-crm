@@ -757,18 +757,29 @@ async function addNewLead(){if(!can('add_lead')){alert('You do not have permissi
 function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l)return;
  var m=document.getElementById('metaModal');m.style.display='flex';
  function fld(label,key,right,val){return '<label style="font-size:13px;font-weight:600">'+label+'</label><input id="le_'+key+'" value="'+esc(val||'')+'" '+(can(right)?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px">';}
- document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer (not a phone number)':'Instagram customer (not a phone number)'):(l.phone||''))+' | '+esc(l.source||'')+'</div><div style="margin-top:14px">'
+ var grid=[['Phone',/^(fb|ig):/.test(String(l.phone||''))?'Channel customer (not a phone number)':(l.phone||'-')],['Email',l.email||'-'],['Source',l.source||'-'],['Platform',l.platform||'-'],['Campaign',l.campaign||'-'],['Form',l.form||'-'],['Lead Date',l.lead_date||'-'],['Address',l.address||'-'],['Assigned Agent',l.agent||'Unassigned'],['Status',l.status||'New']];
+ document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">Full lead detail</div>'
+ +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0">'+grid.map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px;word-break:break-word"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
+ +'<div style="background:#fbfaff;border:1px solid #e7e1f8;border-radius:10px;padding:12px;margin-bottom:12px;white-space:pre-wrap;word-break:break-word"><b>Form Answers / Requirement</b><div style="margin-top:6px;font-size:14px">'+esc(l.requirement||'No form answers recorded for this lead.')+'</div></div><div>'
  +fld('Requirement','requirement','edit_requirement',l.requirement)
  +fld('Status (New / In Conversation / Order Confirmed / Delivered / Lost)','status','edit_status',l.status)
  +'<label style="font-size:13px;font-weight:600">Assigned Agent</label><select id="le_agent" '+(can('assign_agent')?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px"><option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('')+'</select>'
  +fld('Order Value (₹)','value','edit_value',l.value)
- +fld('Notes','notes','edit_notes',l.notes)
+ +'<label style="font-size:13px;font-weight:600">Notes / Activity</label><textarea id="le_notes" rows="4" '+(can('edit_notes')?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px;box-sizing:border-box">'+esc(l.notes||'')+'</textarea>'
+ +'<label style="font-size:13px;font-weight:600">Add Agent Note</label><div style="display:flex;gap:8px;margin:4px 0 12px"><input id="le_agentnote" placeholder="Write a note for this lead" style="flex:1;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;min-width:0"><button class="btn" onclick="addLeadNote('+id+')">Save Note</button></div>'
  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveLeadEdit('+id+')">Save</button>'
  +(/^(fb|ig):/.test(String(l.phone||''))?'<span style="color:#6b7280;font-size:13px;align-self:center">'+(String(l.phone).indexOf('fb:')===0?'Facebook':'Instagram')+' customer — reply from the Inbox (not a phone number).</span>':'<a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+String(l.phone).replace(/[^0-9]/g,'')+'">WhatsApp</a>')
  +'</div><label style="font-size:13px;font-weight:600">Follow-up Reminder</label><div style="display:flex;gap:8px;margin:4px 0 12px"><input id="le_followup" type="datetime-local" style="flex:1;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><button class="btn" onclick="addLeadFollowup('+id+')">Set Follow-up</button></div>'
  +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
  +(localStorage.getItem('pwc_role')==='Admin'?'<button class="btn" style="background:#dc2626;color:#fff" onclick="deleteLead('+id+')">Delete Lead (Admin)</button>':'')
  +'<button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
+async function addLeadNote(id){var l=ALL_LEADS.find(function(x){return x.id===id;});var inp=document.getElementById('le_agentnote');var note=(inp?inp.value:'').trim();if(!l||!note){alert('Write a note first.');return;}
+ var stamp=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+ var entry='['+stamp+'] Note: '+note+' — by '+(localStorage.getItem('pwc_user')||'Team');
+ var notes=(l.notes?String(l.notes).replace(/\s+$/,'')+'\n':'')+entry;
+ var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:notes})});
+ if(!r.ok){var j=await r.json().catch(function(){return{};});alert(j.error||'Note could not be saved. Try again.');return;}
+ l.notes=notes;var nf=document.getElementById('le_notes');if(nf)nf.value=notes;if(inp)inp.value='';alert('Note saved.');}
 async function saveLeadEdit(id){var body={};
  [['requirement','edit_requirement'],['status','edit_status'],['agent','assign_agent'],['notes','edit_notes']].forEach(function(f){if(can(f[1]))body[f[0]]=document.getElementById('le_'+f[0]).value;});
  if(can('edit_value'))body.value=parseFloat(document.getElementById('le_value').value)||0;
@@ -1336,7 +1347,9 @@ window.logCall=async function(id){
 
 /* ---------- Meta lead detail + order detail + chat panel: normalised phone actions ---------- */
 var _leadDetail=leadDetail;
-leadDetail=function(i){_leadDetail(i);var l=META_LEADS[i];if(!l)return;
+leadDetail=function(i){var l=META_LEADS[i];if(!l)return;
+ if(l.id&&ALL_LEADS.some(function(x){return x.id===l.id;})){leadEdit(l.id);return;} // full form detail + notes + agent note
+ _leadDetail(i);
  var body=document.getElementById('metaModalBody');
  var links=body.querySelectorAll('a.btn');
  links.forEach(function(a){if(isChannelId(l.phone)){if(/wa\.me/.test(a.href)||/^tel:/.test(a.getAttribute('href')||''))a.remove();return;}
@@ -2358,10 +2371,14 @@ async function whatsappIntegrateStatus(){
   var j=await r.json().catch(function(){return{};});
   if(!r.ok||!j.whatsapp){whatsappStatusText((j&&j.error)||'WhatsApp status could not be checked. Sign in and try again.');return;}
   var w=j.whatsapp,c=w.configured||{};
-  whatsappStatusText((w.integrated?'WhatsApp shared inbox: Integrated. ':'WhatsApp shared inbox: Not fully configured yet. ')
-   +'Token '+(c.token?'set':'missing')+', phone number ID '+(c.phone_number_id?'set':'missing')
+  whatsappStatusText('Kiara: '+((w.kiara==='on'||w.kiara_24h)?'ON 24x7':'OFF — check server')+'. '
+   +(w.integrated?'WhatsApp shared inbox: Integrated. ':'WhatsApp shared inbox: Not fully configured yet. ')
+   +'Token '+(c.token?'set':'missing')+(w.token_valid===true?' (valid)':w.token_valid===false?' (EXPIRED/INVALID — Graph error '+(w.token_error||'?')+', generate a permanent system-user token)':' (validity unchecked)')
+   +', phone number ID '+(c.phone_number_id?'set':'missing')
    +', verify token '+(c.verify_token?'set':'missing')+', app secret '+(c.app_secret?'set':'missing')
-   +'. Kiara dummy test is available below and sends nothing. Official number untouched; no number is displayed.');
+   +(w.needs_human_chats!=null?'. Chats waiting for human: '+w.needs_human_chats:'')
+   +(w.last_customer_message_at?'. Last customer message: '+w.last_customer_message_at:'')
+   +'. Official number untouched; no number is displayed.');
  }catch(e){whatsappStatusText('WhatsApp status could not be checked. Check connection and try again.');}
 }
 function kiaraDummyTest(){

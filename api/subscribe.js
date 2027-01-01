@@ -14,15 +14,29 @@ export default async function handler(req, res) {
   if (rateLimited(req, 'subscribe:' + session.uid, 5, 60 * 60 * 1000)) return tooMany(res);
   const ids = String(process.env.WHATSAPP_ACCOUNT_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
   if (!ids.length) return res.status(503).json({ error: 'WHATSAPP_ACCOUNT_IDS is not configured on the server.' });
+  // Kiara needs BOTH fields on the WABA subscription: 'messages' (customer
+  // inbound) and 'smb_message_echoes' (agent replies typed in the shared
+  // inbox, for CRM recording + Mark Done). The old call sent no
+  // subscribed_fields, so whatever Meta defaulted to was assumed — a
+  // missing 'messages' field looks exactly like "Kiara is off" while the
+  // webhook itself is healthy. Body {check:true} reads the current
+  // subscription instead of changing it.
+  const checkOnly = !!(req.body && req.body.check);
   const out = {};
   for (const id of ids) {
     try {
-      const r = await fetch('https://graph.facebook.com/v21.0/' + id + '/subscribed_apps', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token },
-      });
+      const r = checkOnly
+        ? await fetch('https://graph.facebook.com/v21.0/' + id + '/subscribed_apps', {
+            headers: { Authorization: 'Bearer ' + token },
+          })
+        : await fetch('https://graph.facebook.com/v21.0/' + id + '/subscribed_apps', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'subscribed_fields=' + encodeURIComponent('messages,smb_message_echoes'),
+          });
       out[id] = { status: r.status, body: await r.json() };
     } catch (e) { out[id] = { error: 'request failed' }; }
   }
-  await audit(req, session, 'subscribe_whatsapp', null, null, { accounts: ids.length });
+  await audit(req, session, checkOnly ? 'check_whatsapp_subscription' : 'subscribe_whatsapp', null, null, { accounts: ids.length });
   return res.status(200).json(out);
 }

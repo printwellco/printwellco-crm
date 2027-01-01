@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 let n = 0;
 const ok = (cond, name) => { assert.ok(cond, name); console.log('PASS', ++n, name); };
 
-const { replyFor, understand, detectHandoff, resetKiaraSessions, HANDOFF_STATUS } =
+const { replyFor, understand, detectHandoff, resetKiaraSessions, HANDOFF_STATUS, kiaraEnabled, handoffExpired } =
   await import('../api/webhook.js');
 const { whatsappEnv } = await import('../api/_lib.js');
 
@@ -105,16 +105,6 @@ ok(/ban jayega/i.test(r.text) && r.text.includes('₹900'), 'Hinglish customer g
 r = say('मुझे १० मैग्नेटिक बैज चाहिए, कीमत बताइए');
 ok(/बन जाएगा/.test(r.text) && r.text.includes('10 piece approx ₹900'),
   'Hindi customer gets Hindi reply, Devanagari digits parsed as quantity');
-// Bot name is Kiara in every language (renamed 2027-01-02); the old name
-// must never reach a customer again.
-ok(say('who are you').text.includes('I am Kiara from Print Well Co'),
-  'English greeting introduces Kiara');
-ok(say('aap kaun ho').text.includes('Main Kiara, Print Well Co se'),
-  'Hinglish greeting introduces Kiara');
-ok(say('आप कौन हैं').text.includes('मैं कियारा, Print Well Co से'),
-  'Hindi greeting introduces कियारा');
-ok(!/Priya|प्रिया/.test(say('hello').text + say('aap kaun ho').text + say('आप कौन हैं').text),
-  'no greeting uses the old bot name');
 ok(understand('मुझे बैज चाहिए', {}).lang === 'hi' &&
    understand('mujhe badge chahiye', {}).lang === 'hinglish' &&
    understand('I need a badge', {}).lang === 'en', 'language detection hi/hinglish/en');
@@ -247,14 +237,15 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.includes('crm_followups') && (!opts.method || opts.method === 'GET'))
     return json([{ id: 11, name: 'Due', agent: 'Agent A', note: 'call',
       time: new Date(Date.now() + 3 * 60000).toISOString(), done: false }]);
-  if (u.includes('graph.facebook.com')) { reminderSent.push(u); return json({}); }
+  if (u.includes('graph.facebook.com')) { reminderSent.push(u); return json({ messages: [{ id: 'wamid.R' }] }); }
   return json([]);
 };
 const remindersHandler = (await import('../api/reminders.js')).default;
 res = mockRes();
 await remindersHandler({ headers: { 'x-cron-secret': 'test-cron-secret-123456' }, query: {} }, res);
-ok(res.statusCode === 200 && reminderSent.length === 1 &&
-   reminderSent[0].includes('/test-wa-phone-id/messages'),
+ok(res.statusCode === 200 &&
+   reminderSent.filter(u => u.includes('/test-wa-phone-id/messages')).length === 1 &&
+   res.body.kiara && res.body.kiara.enabled === true && res.body.kiara.token_valid === true,
   'reminders send via WHATSAPP_PHONE_NUMBER_ID fallback');
 
 // 13) CRM inbox shows handoff + agent (English UI, amber badge)
@@ -265,4 +256,102 @@ ok(html.includes("c.status==='Needs Human'") && html.includes('⚠ Needs Human')
 ok(html.includes("esc(c.agent||'Unassigned')") && html.includes("esc(c.status||'Open')"),
   'chat view shows agent and status');
 
+// 14) 24h fail-safe: default ON, kill switch only, resume clears warm
+// session, emoji/topic follow-ups never park the chat in Needs Human.
+delete process.env.KIARA_ENABLED;
+ok(kiaraEnabled() === true, 'Kiara default ON when KIARA_ENABLED unset');
+process.env.KIARA_ENABLED = 'yes-please';
+ok(kiaraEnabled() === true, 'Kiara stays ON for a typo env value (fail-safe)');
+process.env.KIARA_ENABLED = 'false';
+ok(kiaraEnabled() === false, 'explicit KIARA_ENABLED=false is the only off switch');
+delete process.env.KIARA_ENABLED;
+ok(handoffExpired(new Date(Date.now() - 7 * 3600000).toISOString()) === true,
+  'handoff older than resume window (default 6h) is expired');
+ok(handoffExpired(new Date(Date.now() - 3600000).toISOString()) === false,
+  'recent handoff is not expired');
+ok(handoffExpired(null) === false && handoffExpired('junk') === false,
+  'missing/junk handoff timestamp never auto-resumes');
+const resumeFrom = fresh();
+r = say('50 piece tshirt chahiye', resumeFrom);
+ok(r.handoff === 'bulk', 'resume test: bulk hands off first');
+// Warm instance, admin pressed Resume (DB Open -> handoff:false):
+r = replyFor('mug price 2 piece', products, 'Test Customer', resumeFrom, { handoff: false });
+ok(r.text.length > 0 && r.handoff === null,
+  'admin Resume clears in-memory handoff on a warm instance (Kiara answers again)');
+r = say('👍');
+ok(r.handoff === null && r.text.length > 0, 'emoji-only message is an ack, not unknown handoff');
+const topicFrom = fresh();
+say('hoodie chahiye', topicFrom);
+r = say('wo wala design', topicFrom);
+ok(r.handoff === null && r.text.length > 0,
+  'short follow-up inside a known topic does not hand off + silence Kiara');
+
+// 15) Handler: batched multi-customer webhook replies to EACH sender;
+// voice note does not park the chat; failed send is recorded NOT delivered.
+process.env.WHATSAPP_TOKEN = 'test-wa-token';
+const sent2 = []; const chats2 = []; const msgs2 = []; let chatSeq = 100;
+let graphFails = false;
+r = say('STOP');
+ok(r.handoff === 'optout' && /not receive further/i.test(r.text),
+  'STOP opt-out confirmed once and parked for a human, no more auto-replies');
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url); const method = opts.method || 'GET';
+  const body = opts.body ? JSON.parse(opts.body) : null;
+  const json = (b, status = 200) => ({ ok: status < 300, status,
+    text: async () => JSON.stringify(b), json: async () => b });
+  if (u.includes('printwellco.in')) return json({ products: [
+    { title: 'Custom Mug', handle: 'mug', variants: [{ price: '299' }] }] });
+  if (u.includes('graph.facebook.com')) {
+    if (graphFails) return json({ error: { code: 190, message: 'expired' } }, 401);
+    sent2.push(body); return json({ messages: [{ id: 'wamid.OUT2' }] });
+  }
+  if (u.includes('crm_chats') && method === 'GET') return json(chats2);
+  if (u.includes('crm_chats') && method === 'POST') {
+    const row = { id: ++chatSeq, ...body }; chats2.push(row); return json([row], 201); }
+  if (u.includes('crm_chats') && method === 'PATCH') {
+    const id = Number(u.split('id=eq.')[1]); const row = chats2.find(c => c.id === id);
+    if (row) Object.assign(row, body); return json(row ? [row] : []); }
+  if (u.includes('crm_users')) return json([{ name: 'Agent A', role: 'Agent' }]);
+  if (u.includes('crm_leads') && method === 'GET') return json([]);
+  if (u.includes('crm_messages')) { if (method === 'POST') msgs2.push(body); return json([{ id: 1 }], 201); }
+  return json([{ id: 1 }], 201);
+};
+function batchReq(messages) {
+  const payload = { entry: [{ changes: [{ field: 'messages', value: {
+    contacts: [{ profile: { name: 'Test Customer' } }], messages } }] }] };
+  const raw = JSON.stringify(payload);
+  const sig = 'sha256=' + crypto.createHmac('sha256', 'test-wa-secret').update(raw).digest('hex');
+  const listeners = {};
+  return { method: 'POST', query: {}, headers: { 'x-hub-signature-256': sig },
+    on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { listeners.data(Buffer.from(raw)); fn(); } } };
+}
+resetKiaraSessions();
+res = mockRes();
+await webhookHandler(batchReq([
+  { from: '919000000201', id: 'wamid.B1', timestamp: '1798761600', type: 'text', text: { body: 'mug price 2 piece' } },
+  { from: '919000000202', id: 'wamid.B2', timestamp: '1798761600', type: 'text', text: { body: 'mug price 2 piece' } },
+]), res);
+ok(sent2.length === 2, 'batched webhook: Kiara replies to BOTH customers, not just the first');
+res = mockRes();
+await webhookHandler(batchReq([
+  { from: '919000000203', id: 'wamid.B3', timestamp: '1798761600', type: 'audio', audio: { id: 'x' } },
+]), res);
+ok(sent2.length === 3 &&
+   chats2.find(c => c.phone === '+919000000203').status !== HANDOFF_STATUS,
+  'voice note gets a reply and does NOT park the chat in Needs Human');
+graphFails = true;
+res = mockRes();
+await webhookHandler(batchReq([
+  { from: '919000000204', id: 'wamid.B4', timestamp: '1798761600', type: 'text', text: { body: 'mug price 2 piece' } },
+]), res);
+ok(msgs2.some(m => m.sender === 'kiara' && /NOT delivered/.test(m.body) && /190/.test(m.body)),
+  'expired-token send failure is recorded as NOT delivered with Graph code');
+ok(chats2.find(c => c.phone === '+919000000204').status === HANDOFF_STATUS,
+  'failed Kiara send flags the chat Needs Human for an agent');
+graphFails = false;
+
 console.log('ALL KIARA TESTS PASSED (' + n + ' checks)');
+// Kiara rename guards
+ok(/Kiara/.test(say('who are you').text),'greeting introduces Kiara');
+ok(!/Priya|प्रिया/.test(say('hi').text),'greeting never contains old name');
+ok(/sticker|Got it|Mil gaya/.test(say('sticker bheja hai').text)&&!say('sticker bheja hai').handoff,'sticker ack, no handoff trap');

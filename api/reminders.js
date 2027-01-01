@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { whatsappEnv } from './_lib.js';
+import { whatsappEnv, kiaraEnabled, handoffResumeMs } from './_lib.js';
 function secretMatches(given, expected) {
   if (!given || !expected) return false;
   const a = crypto.createHash('sha256').update(String(given)).digest();
@@ -120,5 +120,35 @@ export default async function handler(req, res) {
   // feature disabled) never breaks reminders. Tick every minute for 30/35.
   let cart = null;
   try { cart = await runCartTick(); } catch { cart = { skipped_reason: 'error' }; }
-  return res.status(200).json({ sent, escalated, cart });
+
+  // Kiara self-heal on the same scheduler tick (no new Vercel function —
+  // Hobby cap is full; external scheduler calls this every ~2 min, Vercel
+  // cron daily is only the safety net):
+  //  1) Auto-resume 'Needs Human' chats idle past the resume window, so a
+  //     handoff nobody picked up never leaves Kiara off for that customer.
+  //  2) Token validity probe: an expired token (Graph 190) is logged every
+  //     tick instead of failing silently until a customer complains.
+  // Best-effort: self-heal failure never breaks reminders.
+  let kiara = { enabled: kiaraEnabled(), resumed: 0, token_valid: null };
+  try {
+    const cutoff = new Date(now - handoffResumeMs()).toISOString();
+    const stale = await sbList('crm_chats?select=id&status=eq.Needs%20Human&updated_at=lt.' +
+      encodeURIComponent(cutoff) + '&limit=100');
+    if (stale.rows && stale.rows.length) {
+      const pr = await fetch(base + '/rest/v1/crm_chats?status=eq.Needs%20Human&updated_at=lt.' +
+        encodeURIComponent(cutoff), { method: 'PATCH', headers: H,
+        body: JSON.stringify({ status: 'Open' }) });
+      if (pr.ok) kiara.resumed = stale.rows.length;
+      else console.error('kiara self-heal: resume patch failed', 'status', pr.status);
+    }
+    const tr = await fetch('https://graph.facebook.com/v21.0/' + wa.phoneNumberId +
+      '?fields=quality_rating', { headers: { Authorization: 'Bearer ' + wa.token } });
+    kiara.token_valid = tr.ok;
+    if (!tr.ok) {
+      const d = await tr.json().catch(() => null);
+      kiara.token_error = String((d && d.error && d.error.code) || ('http_' + tr.status));
+      console.error('kiara self-heal: WhatsApp token invalid, graph error', kiara.token_error);
+    }
+  } catch { kiara.error = 'self-heal failed'; }
+  return res.status(200).json({ sent, escalated, cart, kiara });
 }

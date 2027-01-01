@@ -20,14 +20,21 @@
 // session still stops Kiara on this instance, and persistence is retried on
 // the customer's next message.
 import crypto from 'node:crypto';
-import { sb, dbConfig, whatsappEnv } from './_lib.js';
+import { sb, dbConfig, whatsappEnv, kiaraEnabled, handoffResumeMs } from './_lib.js';
+export { kiaraEnabled, handoffResumeMs };
 export const HANDOFF_STATUS = 'Needs Human';
+// Kiara ON-by-default + handoff auto-resume window: see _lib.js
+// (kiaraEnabled / handoffResumeMs). Handoff clock = last outbound reply.
+export function handoffExpired(updatedAt,nowMs=Date.now()){
+ const t=Date.parse(updatedAt||'');
+ return Number.isFinite(t)&&(nowMs-t)>=handoffResumeMs();
+}
 import { pickAgent, fetchGraphLead, importMetaLead } from './_lead.js';
 // Stage 1 Samajhne wala | Stage 2 Training wala | Stage 3 Chhota/Human/Verify | Stage 4 Final reply
 const CATALOG_URL='https://www.printwellco.in/products.json?limit=250';
 const sessions={}; let catalogCache={at:0,products:[]};
 async function getCatalog(){ if(Date.now()-catalogCache.at<600000&&catalogCache.products.length) return catalogCache.products;
- try{ const r=await fetch(CATALOG_URL); const d=await r.json();
+ try{ const r=await fetch(CATALOG_URL,{signal:AbortSignal.timeout(5000)}); const d=await r.json();
   const products=(d.products||[]).map(p=>({title:p.title,price:p.variants&&p.variants[0]?Number(p.variants[0].price):null,url:'https://www.printwellco.in/products/'+p.handle})).filter(p=>p.price);
   catalogCache={at:Date.now(),products}; return products; }catch{ return catalogCache.products; } }
 
@@ -70,7 +77,10 @@ export function understand(raw, sess){
  // Thanks ONLY as a closing: a thanks that also asks something (category or
  // a question) must get that question answered, not a goodbye.
  u.thanks=/^\s*(thank|thanks|shukriya|dhanyavaad|धन्यवाद|bye)\b/.test(t)&&raw.length<40&&!u.category&&!u.ask&&!u.designAsk;
- u.ack=/^(ok|okay|haan|ha|yes|theek hai|thik hai|sure|ji|ठीक है|हाँ)(\s+ji)?[.! ]*$/.test(t.trim())&&raw.length<25;
+ u.ack=/^(ok|okay|haan|ha|yes|theek hai|thik hai|sure|ji|hmm+|acha|accha|achha|ठीक है|हाँ|अच्छा)(\s+ji)?[.! ]*$/.test(t.trim())&&raw.length<25;
+ // Emoji/punctuation-only (👍 🙏 ?) is an acknowledgement, never an
+ // 'unknown' handoff that silences Kiara for the whole chat.
+ if(!u.ack&&raw.trim()&&!/[\p{L}\p{N}]/u.test(raw))u.ack=true;
  u.bareNumber=/^\s*\d{1,4}\s*(ps|pcs|piece|pieces)?\s*$/i.test(raw);
  return u;
 }
@@ -99,7 +109,24 @@ function trainingReply(u, sess, products, name){
  const priceLine=(p,q)=>p.title+' — ₹'+p.price+' per piece'+(q?', '+q+' piece approx ₹'+(p.price*q):'');
  // Human already handling this chat (persisted 'Needs Human' or in-memory):
  // Kiara stays silent — no repeated "team check kar rahi hai" on every msg.
+ // Opt-out first, even during a handoff: STOP/unsubscribe gets one
+ // confirmation, then the chat is parked for a human (status Needs Human)
+ // so no auto-reply or follow-up template goes to this customer again
+ // until an admin deliberately resumes. WhatsApp policy requirement.
+ if(/^\s*(stop|unsubscribe|band karo|message mat karo|msg mat karo)\b/i.test(u.raw))
+  return {handoff:'optout',text:L(u,
+   'Done 👍 You will not receive further messages from us. If you ever need custom printing, just message here again.',
+   'ठीक है 👍 अब आपको हमारी तरफ से message नहीं आएगा। कभी कस्टम प्रिंटिंग चाहिए हो तो यहीं message कर दीजिएगा।',
+   'Theek hai ji 👍 Ab aapko hamari taraf se message nahi aayega. Kabhi custom printing chahiye ho to yahin message kar dijiyega.')};
  if(sess.human) return {text:'',silent:true,handoff:sess.humanReason||'human'};
+ // Media without a caption (voice note/photo/document/video/location):
+ // acknowledge + ask for detail in text. Never an 'unknown' handoff —
+ // customers send voice notes all day and Kiara must not go silent.
+ if(/^(voice note|photo|document|video|location|sticker|contact|order|message) (bheja hai|bhej di hai|bheji hai)$/.test(u.raw.trim()))
+  return {text:L(u,
+   'Got it 👍 Please also type what you need and how many pieces, so I can share the correct price. Our team will check the file/photo you sent.',
+   'मिल गया 👍 कृपया type करके भी बता दीजिए क्या चाहिए और कितने piece, ताकि सही price बता सकूँ। आपने जो भेजा है वो टीम check करेगी।',
+   'Mil gaya ji 👍 Type karke bhi bata dijiye kya chahiye aur kitne piece, taaki sahi price bata sakoon. Aapne jo bheja hai wo team check karegi.')} ;
  // sawaal pehle, category baad me — jo poocha wahi jawab
  if(u.ask==='who') return {text:L(u,
   `Hello${first}! I am Kiara from Print Well Co 😊 We do custom printing and gifting — T-shirts, hoodies, mugs, trophies, badges, LED boards and more. Tell me, what would you like to make?`,
@@ -206,6 +233,12 @@ function trainingReply(u, sess, products, name){
   'The rate depends on the item and quantity 😊 Tell me what you would like to make and how many pieces, I will clearly share both the per-piece price and the total.',
   'Rate चीज़ और quantity पर depend करता है 😊 बताइए क्या बनाना है और कितने piece, मैं per piece और total दोनों clear बता दूँगी।',
   'Rate cheez aur quantity par depend karta hai ji 😊 Bataiye kya banana hai aur kitne piece, main per piece aur total dono clear bata dungi.')};
+ // Short follow-up inside a known topic is context, not 'unknown':
+ // keep the conversation moving instead of handing off + going silent.
+ if(sess.topic) return {text:L(u,
+  'Noted 👍 Please share the quantity and colour, and your logo/photo if you have it — I will take it forward from there 😊',
+  'नोट कर लिया 👍 आप quantity और color बता दीजिए, लोगो/फोटो हो तो वो भी भेज दीजिए — मैं आगे बढ़ाती हूँ 😊',
+  'Ji, note kar liya 👍 Aap quantity aur color bata dijiye, logo/photo ho to wo bhi bhej dijiye — main aage badhati hoon 😊')};
  // Unknown: Kiara does not guess. One acknowledgement, human takes over.
  return {handoff:'unknown',text:L(u,
   'I have noted this 👍 I have passed it to our team so you get the correct answer — an agent will reply here. Please share a little more detail meanwhile: what exactly you need, how many pieces, and by when.',
@@ -243,7 +276,13 @@ function humanizeVerify(draft, u, sess){
 // cold start / new instance still honours an earlier handoff.
 export function replyFor(raw, products, name, from, opts={}){
  const sess=sessions[from]||(sessions[from]={history:[],topic:null,lastProduct:null,qty:null,lastReply:null,lastRaw:null,human:false,humanReason:null});
- if(opts.handoff&&!sess.human){sess.human=true;sess.humanReason=opts.reason||'human';}
+ // opts.handoff is tri-state: true = persisted 'Needs Human' (stay silent),
+ // false = DB says Open (admin pressed Resume Assistant, or handoff
+ // auto-expired — MUST clear the in-memory flag too, otherwise a warm
+ // instance stays silent forever even after Resume), undefined = DB
+ // unreachable (keep in-memory state; a brand-new chat defaults to ON).
+ if(opts.handoff===true&&!sess.human){sess.human=true;sess.humanReason=opts.reason||'human';}
+ if(opts.handoff===false&&sess.human){sess.human=false;sess.humanReason=null;sess.lastReply=null;sess.followUpFor=null;}
  sess.history.push(raw); if(sess.history.length>20)sess.history.shift();
  const u=understand(raw,sess);                 // 1 samjho
  // A repeated question never gets the same reply verbatim: humanizeVerify
@@ -265,12 +304,23 @@ export function replyFor(raw, products, name, from, opts={}){
  return {text,handoff};
 }
 // Test-only: clear in-memory sessions to simulate a cold start.
+export const resetPriyaSessions = (...a) => resetKiaraSessions(...a); // legacy alias
 export function resetKiaraSessions(){for(const k of Object.keys(sessions))delete sessions[k];}
-// Legacy export name kept for backward compatibility (pre-Kiara rename).
-export const resetPriyaSessions = resetKiaraSessions;
-async function sendWhatsApp(to,body){const {token,phoneNumberId:phoneId}=whatsappEnv();if(!token||!phoneId)return null;
- try{const r=await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to,type:'text',text:{body}})});
-  const d=await r.json().catch(()=>null);return (d&&d.messages&&d.messages[0]&&d.messages[0].id)||null;}catch{return null;}}
+// Returns {id} on Meta acceptance or {id:null,errorCode} on failure.
+// Failure is NEVER silent: the Graph error code is logged (190 = token
+// expired/invalid, 131047 = 24h window closed, 131030 = recipient not on
+// the test number's allow-list, 131051 = unsupported type) and the caller
+// records the reply as NOT delivered + flags the chat for a human, instead
+// of showing a Kiara reply in the CRM that the customer never received.
+export async function sendWhatsApp(to,body){const {token,phoneNumberId:phoneId}=whatsappEnv();
+ if(!token||!phoneId){console.error('kiara: WhatsApp send skipped, token/phoneNumberId not configured');return {id:null,errorCode:'not_configured'};}
+ try{const r=await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},signal:AbortSignal.timeout(8000),body:JSON.stringify({messaging_product:'whatsapp',to,type:'text',text:{body}})});
+  const d=await r.json().catch(()=>null);
+  const id=(d&&d.messages&&d.messages[0]&&d.messages[0].id)||null;
+  if(id)return {id};
+  const code=(d&&d.error&&(d.error.code||d.error.error_subcode))||('http_'+r.status);
+  console.error('kiara: WhatsApp send failed, graph error',String(code));
+  return {id:null,errorCode:String(code)};}catch(e){console.error('kiara: WhatsApp send failed, network/timeout');return {id:null,errorCode:'network'};}}
 // ---------- CRM INGESTION (best-effort, never throws) ----------
 const last10=(v)=>String(v||'').replace(/\D/g,'').slice(-10);
 function withTimeout(promise,ms){return Promise.race([promise,new Promise(r=>setTimeout(()=>r(null),ms))]);}
@@ -278,13 +328,18 @@ function withTimeout(promise,ms){return Promise.race([promise,new Promise(r=>set
 // status. Status comes ONLY from the existing crm_chats row (agents cannot
 // write chats), never from the customer payload.
 async function chatContext(digits){
- let status='';
- try{const r=await withTimeout(sb('crm_chats?select=agent,phone,status&phone=ilike.*'+digits+'*&order=id.desc&limit=5'),3000);
-  const rows=Array.isArray(r&&r.body)?r.body.filter(x=>last10(x.phone)===digits):[];
-  const chat=rows.find(x=>x.agent)||rows[0]||null;
-  if(chat){status=chat.status||'';if(chat.agent)return {agent:await nonAdminAgent(chat.agent),status};}}catch{}
+ let status='';let statusKnown=false;let updatedAt=null;
+ try{const r=await withTimeout(sb('crm_chats?select=agent,phone,status,updated_at&phone=ilike.*'+digits+'*&order=id.desc&limit=5'),3000);
+  if(r&&r.ok&&Array.isArray(r.body)){statusKnown=true;
+   const rows=r.body.filter(x=>last10(x.phone)===digits);
+   // A 'Needs Human' row wins over a duplicate Open row: duplicates must
+   // not resurrect Kiara into a chat a human is handling (or vice versa
+   // hide the handoff from the inbox).
+   const chat=rows.find(x=>x.status===HANDOFF_STATUS)||rows.find(x=>x.agent)||rows[0]||null;
+   if(chat){status=chat.status||'';updatedAt=chat.updated_at||null;
+    if(chat.agent)return {agent:await nonAdminAgent(chat.agent),status,statusKnown,updatedAt};}}}catch{}
  const agent=await nonAdminAgent(await assignedAgentFromLead(digits));
- return {agent,status};
+ return {agent,status,statusKnown,updatedAt};
 }
 async function nonAdminAgent(name){
  if(!name)return '';
@@ -293,6 +348,16 @@ async function nonAdminAgent(name){
   return (u&&u.role==='Admin')?'':name;}catch{return name;}
 }
 async function assignedAgent(digits){return nonAdminAgent((await chatContext(digits)).agent);}
+// Last outbound (Kiara ack or agent reply) time for a chat. The handoff
+// auto-resume clock runs from THIS, not from crm_chats.updated_at: a
+// customer repeatedly asking 'hello?' must not reset the clock and keep
+// Kiara silent forever, while an agent actively replying must keep it.
+async function lastOutboundAt(digits){
+ try{const r=await withTimeout(sb('crm_messages?select=sender,created_at&phone=eq.'+
+   encodeURIComponent('+91'+digits)+'&sender=in.(kiara,priya,agent)&order=created_at.desc&limit=1'),3000);
+  const row=Array.isArray(r&&r.body)?r.body[0]:null;
+  return row?row.created_at||null:null;}catch{return null;}
+}
 async function assignedAgentFromLead(digits){
  // Existing chat is checked first in chatContext (agents cannot write
  // chats, so this cannot be gamed). Lead fallback ONLY for Meta/admin-created leads: an agent-created lead
@@ -465,7 +530,10 @@ export default async function handler(req,res){
   let parsed={};try{parsed=JSON.parse(raw.toString('utf8'));}catch{}
   const entries=parsed?.entry||[];
   const changes=entries.flatMap(e=>e.changes||[]);
-  let replied=false; // Kiara behaviour unchanged: one reply per webhook post
+  // One reply per SENDER per webhook post (Meta batches several customers
+  // into one post; the old single global flag silently ignored every
+  // customer after the first — Kiara looked 'off' to them).
+  const repliedTo=new Set();
   for(const change of changes){
    const value=change?.value||{};
    // Lead Ads events arriving on this callback too (same app subscription).
@@ -474,34 +542,78 @@ export default async function handler(req,res){
     if(lead)await importMetaLead(lead);
     continue;
    }
+   // Delivery statuses: a failed delivery (expired token, closed 24h
+   // window, test-number allow-list) must be visible in logs, not silent.
+   for(const st of value.statuses||[]){
+    if(st.status==='failed')console.error('kiara: WhatsApp delivery failed, graph error',
+     String((st.errors&&st.errors[0]&&st.errors[0].code)||'unknown'));
+   }
    // Agent replies typed in the shared inbox (coexistence echoes).
    for(const echo of value.message_echoes||[]){
     const digits=last10(echo.to);const agent=await assignedAgent(digits);
     await recordMessage({digits,name:'',sender:'agent',agent,body:msgText(echo),waId:echo.id,tsSec:echo.timestamp});
    }
-   const name=value?.contacts?.[0]?.profile?.name||'';
-   for(const msg of value.messages||[]){
+   const contactName=(from)=>{const c=(value.contacts||[]).find(x=>x.wa_id===from)||(value.contacts||[])[0];
+    return (c&&c.profile&&c.profile.name)||'';};
+   const allMsgs=value.messages||[];
+   const lastIdx={};allMsgs.forEach((m,ix)=>{if(m.type!=='reaction')lastIdx[m.from]=ix;});
+   for(let mix=0;mix<allMsgs.length;mix++){const msg=allMsgs[mix];
+    const name=contactName(msg.from);
     const digits=last10(msg.from);
+    // Capture handoff state BEFORE recording the inbound (recording bumps
+    // crm_chats.updated_at, which is the inactivity clock for auto-resume).
     const ctx=await chatContext(digits);
     let agent=ctx.agent;
-    if(!agent){try{agent=await pickAgent(msgText(msg));}catch{agent='';}}
+    if(!agent){try{agent=await pickAgent();}catch{agent='';}}
     await recordMessage({digits,name,sender:'customer',agent,body:msgText(msg),waId:msg.id,tsSec:msg.timestamp});
     await ensureLead({identity:'+91'+digits,name,source:'WhatsApp',platform:'WhatsApp',
      requirement:msgText(msg),agent});
-    if(!replied){replied=true;
-     const text=msg.text?.body||(msg.type==='image'?'photo bhej di hai':'');
-     const products=await getCatalog();
-     // Seed from persisted status: 'Needs Human' survives cold starts.
-     const reply=replyFor(text,products,name,msg.from,{handoff:ctx.status===HANDOFF_STATUS});
-     if(reply.text){
-      const waId=await sendWhatsApp(msg.from,reply.text);
-      await recordMessage({digits,name,sender:'kiara',agent:'',body:reply.text,waId,tsSec:null,
-       chatStatus:reply.handoff?HANDOFF_STATUS:undefined});
-     }else if(reply.handoff&&ctx.status!==HANDOFF_STATUS){
-      // Silent handoff (e.g. persistence failed earlier): retry persisting
-      // the status so the agent inbox shows it; send nothing to customer.
-      await upsertChat(digits,name,agent,msgText(msg),new Date().toISOString(),HANDOFF_STATUS);
+    if(msg.type==='reaction')continue; // a reaction needs no reply/handoff, never blocks the real message
+    if(repliedTo.has(msg.from))continue;
+    if(lastIdx[msg.from]!==mix)continue; // batched same-sender: reply to the last message, not the first
+    repliedTo.add(msg.from);
+    if(!kiaraEnabled()){console.error('kiara: auto-reply skipped, KIARA_ENABLED kill switch is off');continue;}
+    // Every message type gets a sensible text for Kiara — previously only
+    // text/image were mapped, so a voice note/document/sticker arrived as
+    // '' -> 'unknown' handoff -> Kiara silent for the rest of the chat.
+    const text=msg.text?.body
+     ||(msg.interactive&&((msg.interactive.button_reply&&msg.interactive.button_reply.title)||(msg.interactive.list_reply&&msg.interactive.list_reply.title)))
+     ||(msg.button&&msg.button.text)
+     ||(msg.type==='image'?'photo bhej di hai':msg.type==='audio'?'voice note bheja hai'
+        :msg.type==='document'?'document bheja hai':msg.type==='video'?'video bheja hai'
+        :msg.type==='location'?'location bheji hai':msg.type==='sticker'?'sticker bheja hai'
+        :msg.type==='contacts'?'contact bheja hai':msg.type==='order'?'order bheja hai'
+        :'message bheja hai');
+    const products=await getCatalog();
+    // Handoff state: persisted 'Needs Human' survives cold starts, BUT
+    // auto-resumes after KIARA_HANDOFF_RESUME_HOURS of inactivity so Kiara
+    // is never off forever; DB Open (admin Resume) clears in-memory too;
+    // DB unreachable keeps in-memory state and new chats default ON.
+    let handoffOpt;
+    if(ctx.statusKnown){
+     const lastOut=ctx.status===HANDOFF_STATUS?await lastOutboundAt(digits):null;
+     const expired=ctx.status===HANDOFF_STATUS&&handoffExpired(lastOut||ctx.updatedAt);
+     if(expired)console.error('kiara: handoff auto-resumed after inactivity');
+     handoffOpt=(ctx.status===HANDOFF_STATUS&&!expired);
+    }
+    const reply=replyFor(text,products,name,msg.from,{handoff:handoffOpt});
+    if(reply.text){
+     const sent=await sendWhatsApp(msg.from,reply.text);
+     if(sent.id){
+      await recordMessage({digits,name,sender:'kiara',agent:'',body:reply.text,waId:sent.id,tsSec:null,
+       chatStatus:reply.handoff==='optout'?'Closed':reply.handoff?HANDOFF_STATUS:undefined});
+     }else{
+      // Not delivered: say so in the CRM (never fake a sent reply) and
+      // flag Needs Human so an agent/admin sees it; auto-resume retries
+      // Kiara later once the cause (e.g. token) is fixed.
+      await recordMessage({digits,name,sender:'kiara',agent:'',
+       body:'[Kiara reply NOT delivered — WhatsApp error '+sent.errorCode+'] '+reply.text,
+       waId:null,tsSec:null,chatStatus:HANDOFF_STATUS});
      }
+    }else if(reply.handoff&&ctx.status!==HANDOFF_STATUS){
+     // Silent handoff (e.g. persistence failed earlier): retry persisting
+     // the status so the agent inbox shows it; send nothing to customer.
+     await upsertChat(digits,name,agent,msgText(msg),new Date().toISOString(),reply.handoff==='optout'?'Closed':HANDOFF_STATUS);
     }
    }
   }
@@ -524,14 +636,16 @@ export default async function handler(req,res){
     if(isEcho){
      await recordIdentityMessage({identity,name:'',sender:'agent',agent,body,waId,tsMs:ev.timestamp});
     }else{
-     if(!agent){try{agent=await pickAgent(body);}catch{agent='';}}
+     if(!agent){try{agent=await pickAgent();}catch{agent='';}}
      const name=await profileName(customerId,channel);
      await recordIdentityMessage({identity,name,sender:'customer',agent,body,waId,tsMs:ev.timestamp});
      await ensureLead({identity,name,source:channel,platform:channel,requirement:body,agent});
     }
    }
   }
-  }catch(e){}
+  }catch(e){console.error('kiara: webhook processing error',String(e&&e.message||e).slice(0,200));}
+  // Always 200 after a valid signature: non-200 makes Meta retry then
+  // disable the webhook subscription, which turns Kiara fully off.
   return res.status(200).json({received:true});}
  return res.status(405).send('Method not allowed');
 }

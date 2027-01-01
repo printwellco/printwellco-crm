@@ -35,6 +35,24 @@ export function whatsappEnv() {
   };
 }
 
+// Kiara is ON by default, 24x7. No enabled/test_mode flag can silently
+// turn her off: only an explicit KIARA_ENABLED=false|0|off kill switch
+// stops auto-replies (recording + lead creation still run). Unset/typo =
+// ON — fail-safe towards answering the customer.
+export function kiaraEnabled() {
+  const v = String(process.env.KIARA_ENABLED ?? process.env.PRIYA_ENABLED ?? '').trim().toLowerCase();
+  return v !== 'false' && v !== '0' && v !== 'off';
+}
+// A 'Needs Human' handoff auto-resumes after this much outbound inactivity
+// (no Kiara/agent reply), so a night handoff never leaves Kiara silent
+// forever. Default 6h, env KIARA_HANDOFF_RESUME_HOURS tunable 1..72.
+export const priyaEnabled = kiaraEnabled; // legacy alias
+export function handoffResumeMs() {
+  const h = Number(process.env.KIARA_HANDOFF_RESUME_HOURS ?? process.env.PRIYA_HANDOFF_RESUME_HOURS);
+  const hours = (Number.isFinite(h) && h >= 1 && h <= 72) ? h : 6;
+  return hours * 60 * 60 * 1000;
+}
+
 export async function sb(path, options = {}) {
   const cfg = dbConfig();
   if (!cfg) throw new Error('db not configured');

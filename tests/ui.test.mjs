@@ -486,4 +486,11 @@ ok(html.includes('.camp-clickable{cursor:pointer}') &&
   out.metaPivotDetailRow(99);
   ok(out.els.metaModalBody.innerHTML===body,'out-of-range pivot index is a safe no-op');
 }
+{
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  ok(html.includes('Full lead detail')&&html.includes('Form Answers / Requirement'),'lead click shows full form detail');
+  ok(html.includes('Add Agent Note')&&html.includes('addLeadNote'),'agent can add a note on lead detail');
+  ok(html.includes("leadEdit(l.id);return;"),'Meta lead click opens full detail with notes');
+  ok(html.includes('Kiara: ')&&html.includes('token_valid'),'health UI shows Kiara on/off and token validity');
+}
 console.log('CAMPAIGN CLICKABLE CHECKS PASSED');
