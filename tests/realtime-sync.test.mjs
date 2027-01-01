@@ -137,11 +137,11 @@ ok(r.body.tables.leads.count === 2 && r.body.tables.leads.sig !== sigBefore,
   'probe signature changes when a new lead arrives');
 r = mockRes(); calls = [];
 await dbHandler({ method: 'GET', query: { sync: 'probe' }, headers: { cookie: agentCookie } }, r);
-ok(r.statusCode === 200 && r.body.tables.orders === null &&
+ok(r.statusCode === 200 && r.body.tables.orders &&
    r.body.tables.campaigns === null &&
-   calls.every(c => !c.url.includes('crm_orders') && !c.url.includes('crm_campaigns')) &&
+   calls.every(c => !c.url.includes('crm_campaigns')) &&
    calls.some(c => c.url.includes('crm_leads') && c.url.includes('agent=eq.Jasmeet')),
-  'probe agent: own rows only, orders/campaigns never queried');
+  'probe agent: own rows + read-only orders, campaigns never queried');
 ok(!JSON.stringify(r.body).includes('Asha'), 'probe returns no customer data');
 
 // 5) Client poll wiring + backoff math + function cap.

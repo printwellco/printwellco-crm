@@ -42,9 +42,29 @@
 //   - Scheduler: external cron calls action=tick every minute with
 //     CRON_SECRET (Vercel Hobby cron is once/day, safety net only).
 //     The reminders endpoint also runs one tick per call, best-effort.
+//   - Quiet hours 21:00-09:00 IST (Tarun, 2027-01-02): a tick that
+//     STARTS at night is a complete no-op — no +30 customer message,
+//     no +35 assignment/lead/follow-up creation, no agent WhatsApp
+//     alert, no expiry/claim/repair writes. Carts stay pending
+//     untouched and are picked up at/after 09:00 IST; the existing
+//     >6h grace rule then marks a stale +30 message skipped_late
+//     instead of sending a wrong late-night/early-morning message.
+//     A tick that CROSSES 21:00 IST mid-run also stops: zero sends,
+//     and every internal write step (converted/skipped_late patch,
+//     assignment claim, chat/lead/follow-up creation, repair
+//     recreation, expiry/stale-claim patch) re-checks the clock
+//     first and stops at the next step boundary; the morning tick /
+//     repair pass then completes it exactly once (claims and
+//     source_lead_id/marker dedupe make that safe). Only two writes
+//     may still land after 21:00 on a crossing tick, both deliberate:
+//     releasing a just-taken send claim back to pending (so the
+//     morning re-decides instead of a stale claim marking it failed)
+//     and bookkeeping for a send Meta already accepted before 21:00.
+//     A request already in flight at 21:00:00 can likewise complete.
+//     The agent-triggered offer is never sent at night (note saved).
 import crypto from 'node:crypto';
 import { sb, dbConfig, audit, rateLimited, tooMany, readSession,
-  whatsappEnv, maskPhone } from './_lib.js';
+  whatsappEnv, maskPhone, isQuietHoursIST } from './_lib.js';
 import { pickAgent, normalizePhone } from './_lead.js';
 
 export const MESSAGE_DELAY_MS = 30 * 60 * 1000;  // abandon + 30 min
@@ -363,8 +383,12 @@ async function patchCart(id, patch, extraFilter) {
 }
 
 // ---------- +30 min: Kiara message ----------
-async function processMessage(cart, cfg, nowMs, counts) {
+async function processMessage(cart, cfg, nowMs, counts, clock = () => nowMs) {
   const orderNo = await convertedOrder(cart);
+  // Crossed 21:00 IST during the order lookup: write nothing (no
+  // converted / skipped_late patch) and send nothing; the morning
+  // tick re-decides this cart from the same pending state.
+  if (isQuietHoursIST(clock())) return;
   if (orderNo) {
     await patchCart(cart.id, { status: 'converted', message_status: 'cancelled',
       followup_status: 'cancelled', converted_order_no: orderNo });
@@ -376,6 +400,9 @@ async function processMessage(cart, cfg, nowMs, counts) {
     if (claimed && claimed.length) counts.skipped++;
     return;
   }
+  // Quiet hours: defer untouched (still pending). At/after 09:00 IST
+  // the grace check above decides send vs skipped_late.
+  if (isQuietHoursIST(clock())) return;
   // Atomic claim: only the run that flips pending -> claimed may send.
   // Status filter stops a cart converted/cancelled after the tick read it
   // from being messaged (assigned is allowed: +35 may win a race at +35).
@@ -388,6 +415,11 @@ async function processMessage(cart, cfg, nowMs, counts) {
     lastInboundMs, nowMs, cfg, templateName: cfg.template_name,
     freeformConfigured: !!String(cfg.freeform_message || '').trim(), stopped });
   if (decision.action === 'skip') {
+    if (isQuietHoursIST(clock())) {
+      await patchCart(cart.id, { message_status: 'pending' },
+        '&message_status=eq.claimed');
+      return;
+    }
     await patchCart(cart.id, { message_status: decision.reason });
     counts.skipped++; return;
   }
@@ -401,6 +433,14 @@ async function processMessage(cart, cfg, nowMs, counts) {
     payload = { type: 'template', template: { name: cfg.template_name,
       language: { code: cfg.template_language || 'en' },
       components: [{ type: 'body', parameters: templateParams(cfg, cart) }] } };
+  }
+  // Last-line quiet-hours guard (tick crossed 21:00 IST mid-send):
+  // release the claim back to pending so the morning tick re-decides
+  // under the grace rule instead of a stale claim marking it failed.
+  if (isQuietHoursIST(clock())) {
+    await patchCart(cart.id, { message_status: 'pending' },
+      '&message_status=eq.claimed');
+    return;
   }
   const waId = await sendWhatsApp(cart.phone, payload);
   if (!waId) { // Meta rejected / not configured: mark failed, no blind resend
@@ -417,8 +457,16 @@ async function processMessage(cart, cfg, nowMs, counts) {
 }
 
 // ---------- +35 min: agent assignment + lead + follow-up + alert ----------
-async function processAssign(cart, cfg, nowMs, counts) {
+async function processAssign(cart, cfg, nowMs, counts, clock = () => nowMs) {
+  // Quiet hours: no assignment, lead or follow-up creation at night.
+  // The cart stays unassigned and is assigned at/after 09:00 IST,
+  // when the agent alert + follow-up reminder can actually go out.
+  if (isQuietHoursIST(clock())) return;
   const orderNo = await convertedOrder(cart);
+  // Crossed 21:00 IST mid-assignment: stop before any internal write
+  // (converted patch, assignment claim, chat, lead, follow-up). The
+  // cart stays unassigned and is assigned at/after 09:00 IST.
+  if (isQuietHoursIST(clock())) return;
   if (orderNo) {
     await patchCart(cart.id, { status: 'converted', followup_status: 'cancelled',
       converted_order_no: orderNo,
@@ -426,6 +474,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
     counts.converted++; return;
   }
   const agent = await pickAgent(JSON.stringify(cart.items || cart.item || ''));
+  if (isQuietHoursIST(clock())) return; // crossed during agent pick
   if (!agent) {
     await patchCart(cart.id, { followup_status: 'no_agent' });
     counts.failed++; return;
@@ -439,6 +488,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
     '&agent=is.null&status=in.(pending,message_sent)');
   if (!claimed || !claimed.length) return;
   const assigned = { ...cart, agent };
+  if (isQuietHoursIST(clock())) return; // claim stands; repair at 09:00
   // Give the agent the customer's chat in the CRM inbox (Kiara's +30 record
   // leaves agent=''), otherwise send-message 403s and the agent cannot
   // reply from the CRM or unlock Mark Done. Never steal another agent's
@@ -450,6 +500,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
         last10(cart.phone) + '*&limit=5');
       const chat = (Array.isArray(found.body) ? found.body : [])
         .find(c => last10(c.phone) === last10(cart.phone));
+      if (isQuietHoursIST(clock())) return; // no chat write at night
       if (chat && !chat.agent) {
         await sb('crm_chats?id=eq.' + chat.id, { method: 'PATCH',
           body: JSON.stringify({ agent, updated_at: iso(nowMs) }) });
@@ -465,6 +516,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
   // (never accepted from the browser, see api/db.js), so it may credit
   // the agent for WhatsApp echoes like a Meta lead, and it advances the
   // round-robin rotation. source_lead_id dedupes per checkout.
+  if (isQuietHoursIST(clock())) return; // no lead creation at night
   let leadId = null;
   const lead = await sb('crm_leads?on_conflict=source_lead_id', {
     method: 'POST',
@@ -486,6 +538,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
   // Follow-up due NOW: the existing reminders cadence alerts the agent
   // immediately, repeats every ~2 min, and escalates to admin if missed.
   // Mark Done still needs the agent's own recorded reply (sql/004 gate).
+  if (isQuietHoursIST(clock())) return; // no follow-up creation at night
   const fu = await sb('crm_followups', { method: 'POST', body: JSON.stringify({
     name: (cart.customer_name || 'Customer') + ' (' + cart.phone + ')',
     phone: cart.phone, agent, time: iso(nowMs), done: false,
@@ -497,13 +550,18 @@ async function processAssign(cart, cfg, nowMs, counts) {
   }) });
   const followupId = fu.ok && Array.isArray(fu.body) && fu.body[0] ? fu.body[0].id : null;
   // Direct WhatsApp alert to the agent (same pattern as reminders.js).
-  let alertStatus = 'failed';
+  // If the tick crossed into quiet hours after assignment, the alert
+  // is withheld; the follow-up reminder fires at/after 09:00 IST.
+  let alertStatus = isQuietHoursIST(clock()) ? 'quiet_hours' : 'failed';
   try {
+    if (alertStatus === 'quiet_hours') throw new Error('quiet hours');
     const users = await sb('crm_users?select=name,phone&name=eq.' +
       encodeURIComponent(agent) + '&limit=1');
     const phone = Array.isArray(users.body) && users.body[0]
       ? last10(users.body[0].phone) : '';
-    if (phone.length === 10) {
+    if (phone.length === 10 && isQuietHoursIST(clock())) {
+      alertStatus = 'quiet_hours'; // crossed during the users lookup
+    } else if (phone.length === 10) {
       const waId = await sendWhatsApp(phone, { type: 'text', text: { body:
         'Abandoned Cart Alert: ' + (cart.customer_name || 'Customer') +
         ' left ' + (cart.item_summary || 'an item') +
@@ -512,6 +570,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
       if (waId) alertStatus = 'sent';
     }
   } catch { /* follow-up reminder is the backup alert */ }
+  if (isQuietHoursIST(clock())) return; // repair pass finishes at 09:00
   await patchCart(cart.id, { lead_id: leadId, followup_id: followupId,
     agent_alert_status: alertStatus,
     followup_status: followupId ? 'assigned' : 'failed' });
@@ -519,9 +578,21 @@ async function processAssign(cart, cfg, nowMs, counts) {
 }
 
 // ---------- Scheduler tick (every minute via external cron) ----------
-export async function runCartTick(nowMs = Date.now()) {
+// nowArg: epoch ms (tests / fixed tick time), a clock function
+// (reminders passes its live clock), or omitted for the live clock.
+// The clock is re-read before every cart so a tick crossing 21:00 IST
+// stops instead of sending/assigning into the night.
+export async function runCartTick(nowArg) {
+  const clock = typeof nowArg === 'function' ? nowArg
+    : Number.isFinite(nowArg) ? () => nowArg : () => Date.now();
+  const nowMs = clock();
   const counts = { message_sent: 0, assigned: 0, skipped: 0,
     converted: 0, failed: 0, expired: 0 };
+  // Quiet hours first, before any database read/write: no customer
+  // message, no assignment/lead/follow-up, no agent alert, and no
+  // expiry/claim/repair mutation. Everything resumes at 09:00 IST.
+  if (isQuietHoursIST(nowMs))
+    return { ...counts, quiet_hours: true, skipped_reason: 'quiet_hours' };
   if (!dbConfig()) return { ...counts, skipped_reason: 'db_not_configured' };
   const cfg = await loadConfig();
   if (!cfg) return { ...counts, skipped_reason: 'settings_unavailable' };
@@ -533,9 +604,11 @@ export async function runCartTick(nowMs = Date.now()) {
   if (!r.ok || !Array.isArray(r.body))
     return { ...counts, skipped_reason: 'carts_unavailable' };
   for (const cart of r.body) {
+    if (isQuietHoursIST(clock())) break; // crossed 21:00 IST mid-tick
     const abandonedMs = Date.parse(cart.abandoned_at);
     if (!Number.isFinite(abandonedMs) || abandonedMs > nowMs) continue;
     if (nowMs - abandonedMs > CART_EXPIRY_MS) {
+      if (isQuietHoursIST(clock())) break; // no expiry write at night
       const done = await patchCart(cart.id,
         { status: 'expired', followup_status: 'cancelled',
           ...(cart.message_status === 'pending'
@@ -546,6 +619,7 @@ export async function runCartTick(nowMs = Date.now()) {
     }
     if (cart.message_status === 'claimed' && cart.message_claimed_at &&
         nowMs - Date.parse(cart.message_claimed_at) > CLAIM_STALE_MS) {
+      if (isQuietHoursIST(clock())) break; // no stale-claim write at night
       // Crashed mid-send: never resend blindly (could duplicate).
       await patchCart(cart.id, { message_status: 'failed' },
         '&message_status=eq.claimed');
@@ -555,8 +629,9 @@ export async function runCartTick(nowMs = Date.now()) {
     if (cart.message_status === 'pending' &&
         nowMs >= abandonedMs + MESSAGE_DELAY_MS) {
       if (last10(cart.phone).length === 10)
-        await processMessage(cart, cfg, nowMs, counts);
+        await processMessage(cart, cfg, nowMs, counts, clock);
       else { // no dialable number: agent still gets the cart at +35
+        if (isQuietHoursIST(clock())) break;
         const done = await patchCart(cart.id,
           { message_status: 'skipped_no_phone' }, '&message_status=eq.pending');
         if (done && done.length) counts.skipped++;
@@ -564,11 +639,12 @@ export async function runCartTick(nowMs = Date.now()) {
     }
     // Re-read message_status for the follow-up note after a send/skip.
     if (!cart.agent && nowMs >= abandonedMs + ASSIGN_DELAY_MS) {
+      if (isQuietHoursIST(clock())) break; // no assignment at night
       const fresh = await sb('crm_abandoned_carts?select=*&id=eq.' + cart.id + '&limit=1');
       const row = Array.isArray(fresh.body) ? fresh.body[0] : null;
       if (row && !row.agent &&
           ['pending', 'message_sent'].includes(row.status))
-        await processAssign(row, cfg, nowMs, counts);
+        await processAssign(row, cfg, nowMs, counts, clock);
     }
   }
   // Repair: assignment claimed but lead/follow-up creation failed or the
@@ -577,12 +653,16 @@ export async function runCartTick(nowMs = Date.now()) {
   // raced). Recreate once (markers dedupe), so the agent is never left
   // assigned with no lead or reminder.
   try {
+    if (isQuietHoursIST(clock())) return { ...counts, quiet_hours: true };
     const broken = await sb('crm_abandoned_carts?select=*&status=eq.assigned' +
       '&followup_id=is.null&assigned_at=lte.' +
       encodeURIComponent(iso(nowMs - 10 * 60 * 1000)) +
       '&or=(followup_status.eq.failed,followup_status.eq.pending)' +
       '&order=id.asc&limit=20');
     for (const cart of Array.isArray(broken.body) ? broken.body : []) {
+      // Crossed 21:00 IST: stop recreating lead/follow-up rows; the
+      // morning repair pass retries (dedupe markers make it once-only).
+      if (isQuietHoursIST(clock())) return { ...counts, quiet_hours: true };
       if (!cart.lead_id) {
         const lead = await sb('crm_leads?on_conflict=source_lead_id', {
           method: 'POST',
@@ -604,13 +684,16 @@ export async function runCartTick(nowMs = Date.now()) {
             encodeURIComponent('cart:' + cart.checkout_id) + '&limit=1');
           leadId = Array.isArray(ex.body) && ex.body[0] ? ex.body[0].id : null;
         }
-        if (leadId) await patchCart(cart.id, { lead_id: leadId });
+        if (leadId && !isQuietHoursIST(clock()))
+          await patchCart(cart.id, { lead_id: leadId });
       }
       const marker = '[cart:' + cart.checkout_id + ']';
       const existing = await sb('crm_followups?select=id&note=ilike.*' +
         encodeURIComponent(marker) + '*&limit=1');
       let fuId = Array.isArray(existing.body) && existing.body[0]
         ? existing.body[0].id : null;
+      if (!fuId && isQuietHoursIST(clock()))
+        return { ...counts, quiet_hours: true };
       if (!fuId) {
         const fu = await sb('crm_followups', { method: 'POST', body: JSON.stringify({
           name: (cart.customer_name || 'Customer') + ' (' + cart.phone + ')',
@@ -619,7 +702,7 @@ export async function runCartTick(nowMs = Date.now()) {
             ' ' + marker }) });
         fuId = fu.ok && Array.isArray(fu.body) && fu.body[0] ? fu.body[0].id : null;
       }
-      if (fuId) await patchCart(cart.id,
+      if (fuId && !isQuietHoursIST(clock())) await patchCart(cart.id,
         { followup_id: fuId, followup_status: 'assigned' });
     }
   } catch { /* repair is best-effort */ }
@@ -631,7 +714,12 @@ export async function runCartTick(nowMs = Date.now()) {
 // only from config (empty/disabled by default): with offers off, this
 // saves the note and sends nothing. One offer send per cart, claimed
 // atomically, same opt-in/window/template rules as the +30 message.
-export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.now() }) {
+export async function sendOffer({ cartId, note, offerId, session, nowMs: nowArg }) {
+  // Explicit nowMs is for tests; otherwise the live clock is re-read
+  // at send time so an offer cannot cross into quiet hours.
+  const clock = typeof nowArg === 'function' ? nowArg
+    : Number.isFinite(nowArg) ? () => nowArg : () => Date.now();
+  const nowMs = clock();
   const found = await sb('crm_abandoned_carts?select=*&id=eq.' +
     encodeURIComponent(cartId) + '&limit=1');
   const cart = Array.isArray(found.body) ? found.body[0] : null;
@@ -645,6 +733,13 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
     return { status: 400, body: { error: 'This cart has no valid customer phone number.' } };
   const cleanNote = String(note || '').trim().slice(0, 2000);
   if (cleanNote) await patchCart(cart.id, { agent_note: cleanNote });
+  // Quiet hours 21:00-09:00 IST: the note above is internal and saved,
+  // but Kiara must not send the offer to the customer at night. No
+  // claim is taken, so the agent can retry the same offer after
+  // 09:00 IST (offer_status is left exactly as it was).
+  if (isQuietHoursIST(clock()))
+    return { status: 200, body: { ok: true, sent: false, reason: 'quiet_hours',
+      message: 'Note saved. Offers are not sent during quiet hours (9 PM to 9 AM IST). Please try again after 9 AM.' } };
   const cfg = await loadConfig();
   if (!cfg || !cfg.enabled)
     return { status: 200, body: { ok: true, sent: false, reason: 'feature_disabled',
@@ -666,6 +761,11 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
   if (cart.offer_status === 'failed' || cart.offer_status === 'skipped_optout')
     return { status: 200, body: { ok: true, sent: false, reason: 'offer_' + cart.offer_status,
       message: 'Note saved. The offer was not sent again; please ask the admin to check this cart.' } };
+  // Re-check right before claiming: crossing during config load must
+  // not take a claim at night either.
+  if (isQuietHoursIST(clock()))
+    return { status: 200, body: { ok: true, sent: false, reason: 'quiet_hours',
+      message: 'Note saved. Offers are not sent during quiet hours (9 PM to 9 AM IST). Please try again after 9 AM.' } };
   const claimed = await patchCart(cart.id,
     { offer_status: 'claimed', offer_id: String(offer.id) },
     '&offer_status=in.(disabled,pending,skipped_no_optin,skipped_no_template,skipped_test_mode)' +
@@ -678,6 +778,12 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
     templateName: cfg.offer_template_name || cfg.template_name,
     freeformConfigured: true, stopped });
   if (decision.action === 'skip') {
+    if (isQuietHoursIST(clock())) {
+      await patchCart(cart.id, { offer_status: 'pending' },
+        '&offer_status=eq.claimed');
+      return { status: 200, body: { ok: true, sent: false, reason: 'quiet_hours',
+        message: 'Note saved. Offers are not sent during quiet hours (9 PM to 9 AM IST). Please try again after 9 AM.' } };
+    }
     await patchCart(cart.id, { offer_status: decision.reason });
     return { status: 200, body: { ok: true, sent: false, reason: decision.reason,
       message: 'Offer not sent: customer has not opted in or the 24-hour window is closed.' } };
@@ -694,6 +800,14 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
       language: { code: cfg.template_language || 'en' },
       components: [{ type: 'body', parameters: templateParams(cfg, cart) }] } };
   }
+  if (isQuietHoursIST(clock())) {
+    // Crossed into quiet hours after claiming: release the claim to
+    // pending (a retryable state) and send nothing.
+    await patchCart(cart.id, { offer_status: 'pending' },
+      '&offer_status=eq.claimed');
+    return { status: 200, body: { ok: true, sent: false, reason: 'quiet_hours',
+      message: 'Note saved. Offers are not sent during quiet hours (9 PM to 9 AM IST). Please try again after 9 AM.' } };
+  }
   const waId = await sendWhatsApp(cart.phone, payload);
   if (!waId) {
     await patchCart(cart.id, { offer_status: 'failed' });
@@ -705,7 +819,8 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
 }
 
 // ---------- HTTP handler (dispatched from api/reminders.js) ----------
-export default async function handler(req, res) {
+// nowMs is injectable for tests only, never read from the request.
+export default async function handler(req, res, nowMs) {
   if (!dbConfig())
     return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
   const action = String((req.query && req.query.action) ||
@@ -716,6 +831,8 @@ export default async function handler(req, res) {
       if (!session) return res.status(401).json({ error: 'Not signed in.' });
       if (session.preview)
         return res.status(403).json({ error: 'Preview login is read-only.' });
+      if (session.mcp)
+        return res.status(403).json({ error: 'Please set your own password first, then continue.', must_change_password: true });
       if (req.method !== 'POST')
         return res.status(405).json({ error: 'Method not allowed.' });
       if (rateLimited(req, 'cart-offer:' + session.uid, 60, 60 * 1000))
@@ -724,7 +841,7 @@ export default async function handler(req, res) {
       if (!Number.isInteger(cartId) || cartId <= 0)
         return res.status(400).json({ error: 'cart_id is required.' });
       const out = await sendOffer({ cartId, note: (req.body || {}).note,
-        offerId: (req.body || {}).offer_id, session });
+        offerId: (req.body || {}).offer_id, session, nowMs });
       if (out.body && out.body.sent)
         await audit(req, session, 'cart_offer_sent', 'crm_abandoned_carts', cartId, {});
       return res.status(out.status).json(out.body);
@@ -733,7 +850,7 @@ export default async function handler(req, res) {
     if (!cronAuthorized(req)) return res.status(401).json({ error: 'unauthorized' });
     if (rateLimited(req, 'abandoned-cart', 240, 60 * 1000)) return tooMany(res);
     if (action === 'tick') {
-      const counts = await runCartTick();
+      const counts = await runCartTick(nowMs);
       return res.status(200).json({ ok: true, ...counts });
     }
     if (req.method !== 'POST')

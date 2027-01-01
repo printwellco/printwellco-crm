@@ -107,6 +107,10 @@ export default async function handler(req, res) {
         });
         if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
       }
+      // User set their own password via OTP: clear forced-change flag
+      // (best-effort; column arrives with sql/007).
+      try { await sb('crm_users?id=eq.' + user.id, { method: 'PATCH',
+        body: JSON.stringify({ must_change_password: false }) }); } catch {}
       await audit(req, null, 'password_reset', 'crm_users', user.id, { mode: authMode() });
       return res.status(200).json({ ok: true });
     }

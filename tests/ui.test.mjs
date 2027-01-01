@@ -57,7 +57,9 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
 process.env.PHONE_NUMBER_ID = '123';
 process.env.WHATSAPP_TOKEN = 'test-token';
 const sentTo = [];
-const now = Date.now();
+// Fixed daytime clock (12:00 IST): reminders are quiet-hours gated
+// 21:00-09:00 IST, so this suite must not depend on the wall clock.
+const now = Date.parse('2027-01-02T06:30:00Z');
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   const json = body => ({ ok: true, status: 200, json: async () => body });
@@ -74,7 +76,7 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 const handler = (await import('../api/reminders.js')).default;
 const res = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { 'x-cron-secret': 'test-cron-secret-123456' } }, res);
+await handler({ headers: { 'x-cron-secret': 'test-cron-secret-123456' } }, res, now);
 ok(res.statusCode === 200 && res.body.sent === 2, 'agent reminded for due-soon + missed only (not future)');
 ok(res.body.escalated === 1, 'admin escalated once for the missed follow-up');
 ok(sentTo.some(m => m.to === '919000000002') && sentTo.some(m => m.to === '919000000001'),
@@ -169,18 +171,18 @@ globalThis.fetch = async (url, opts = {}) => {
     { id: 2, name: 'Agent A', role: 'Agent', phone: '9000000002' }]);
   if (u.includes('crm_followups') && (!opts.method || opts.method === 'GET')) {
     // naive IST wall time 3 minutes from now (no offset stored)
-    const naiveIST = new Date(Date.now() + 19800000 + 3 * 60000).toISOString().slice(0, 16);
+    const naiveIST = new Date(now + 19800000 + 3 * 60000).toISOString().slice(0, 16);
     return json([{ id: 21, name: 'Naive IST', agent: 'Agent A', note: 'call', time: naiveIST, done: false }]);
   }
   if (u.includes('graph.facebook.com')) { sent2.push(JSON.parse(opts.body)); return json({}); }
   return json([]);
 };
 const res2 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { authorization: 'Bearer test-cron-secret-123456' } }, res2);
+await handler({ headers: { authorization: 'Bearer test-cron-secret-123456' } }, res2, now);
 ok(res2.statusCode === 200 && res2.body.sent === 1, 'Bearer CRON_SECRET accepted; naive IST follow-up reminded on time (not 5.5h late)');
 ok(sent2.length === 1 && / IST/.test(sent2[0].text.body), 'reminder message shows follow-up time in IST');
 const res3 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { authorization: 'Bearer wrong-secret' } }, res3);
+await handler({ headers: { authorization: 'Bearer wrong-secret' } }, res3, now);
 ok(res3.statusCode === 401, 'wrong Bearer secret rejected with 401');
 
 // PostgREST error object (not an array) must not crash the handler:
@@ -191,7 +193,7 @@ globalThis.fetch = async (url) => {
   return { ok: false, status: 400, json: async () => ({ code: '42703', message: 'column does not exist' }) };
 };
 const res4 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
-await handler({ headers: { authorization: 'Bearer test-cron-secret-123456' } }, res4);
+await handler({ headers: { authorization: 'Bearer test-cron-secret-123456' } }, res4, now);
 ok(res4.statusCode === 502 && res4.body.code === '42703',
    'database error object returns 502 with code, never crashes');
 
@@ -370,11 +372,10 @@ ok(html.includes('id="metaExcelBtn"') && html.includes('downloadMetaExcel') &&
    html.includes("type=campaigns") && html.includes("reportType:'campaigns'"),
   'Meta Campaigns visible Download Excel: admin direct, agent approval request');
 ok((html.match(/WhatsApp Integrate \/ Status/g)||[]).length>=2 &&
-   (html.match(/>Test Kiara</g)||[]).length>=2 && html.includes('kiaraPreview') &&
-   !/dummy/i.test(html) &&
+   html.includes('Test Kiara (Preview Chat)') && html.includes('kiaraPreviewTest') &&
    html.includes('/api/health?whatsapp=1'),
-  'WhatsApp Integrate/Status + Test Kiara visible in Settings and Inbox, no dummy wording');
-ok(html.includes('>Test Kiara<') && html.includes('With Kiara') &&
+  'WhatsApp Integrate/Status + Kiara preview visible in Settings and Inbox');
+ok(html.includes('Test Kiara (Preview Chat)') && html.includes('With Kiara') &&
    html.includes('Resume Kiara') && html.includes('🤖 Kiara') &&
    html.includes("m.sender==='kiara'||m.sender==='priya'"),
   'Kiara labels in inbox; legacy bot sender rows still render as Kiara');

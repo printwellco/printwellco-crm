@@ -60,6 +60,100 @@ table{display:block;overflow-x:auto;white-space:nowrap}
 }
 @media(max-width:480px){.kpis{grid-template-columns:1fr 1fr}.pipe{grid-template-columns:1fr 1fr}}
 </style>
+<style>
+/* WhatsApp Web-style shared inbox (2027-01-02). Presentation only: the
+   existing search/filter/claim/send/resume logic and server scope are
+   unchanged. Colours always paired with text labels. */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#inboxGrid.wa-grid{display:grid!important;grid-template-columns:360px minmax(0,1fr);height:min(78dvh,820px);min-height:520px;border:1px solid #d1d7db;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 6px 24px rgba(11,20,26,.12)}
+#inboxGrid.wa-grid.wa-info-open{grid-template-columns:360px minmax(0,1fr) 260px}
+.wa-list-pane{background:#fff;border-right:1px solid #e9edef;display:flex;flex-direction:column;min-height:0;min-width:0}
+.wa-list-head{background:#f0f2f5;padding:10px 12px;border-bottom:1px solid #e9edef}
+.wa-list-head select{width:100%;padding:9px 12px;border:1px solid #d1d7db;border-radius:10px;font:inherit;background:#fff;margin-bottom:8px}
+.wa-search{width:100%;padding:10px 16px;border:1px solid transparent;border-radius:10px;font:inherit;background:#fff;color:#111b21}
+.wa-search:focus{outline:2px solid #00a884;outline-offset:1px}
+.wa-chips{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.wa-chip{font:inherit;font-size:12.5px;font-weight:600;background:#e9edef;color:#3b4a54;border:1px solid transparent;padding:6px 12px;border-radius:99px;cursor:pointer}
+.wa-chip:hover{background:#d9fdd3}
+.wa-chip[aria-pressed="true"]{background:#d9fdd3;color:#008069;border-color:#00a884}
+.wa-chip:focus-visible,.wa-row:focus-visible,.wa-icon-btn:focus-visible,.wa-send:focus-visible,.wa-quick:focus-visible,.wa-claim:focus-visible{outline:3px solid #00a884;outline-offset:2px}
+#chatlist{overflow-y:auto;flex:1;min-height:0}
+.wa-row{display:flex;gap:12px;padding:12px 14px;cursor:pointer;border-bottom:1px solid #f0f2f5;background:#fff;align-items:flex-start}
+.wa-row:hover{background:#f5f6f6}
+.wa-row.wa-selected{background:#f0f2f5}
+.wa-avatar{width:48px;height:48px;border-radius:50%;color:#fff;display:grid;place-items:center;font-weight:700;font-size:16px;flex-shrink:0}
+.wa-row-main{flex:1;min-width:0}
+.wa-row-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.wa-row-name{font-size:15.5px;color:#111b21;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-row-time{font-size:11.5px;color:#667781;white-space:nowrap;flex-shrink:0}
+.wa-row-time.wa-unread-time{color:#00a884;font-weight:700}
+.wa-row-preview{font-size:13px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.wa-row-preview.wa-unread-preview{color:#111b21;font-weight:600}
+.wa-row-labels{margin-top:6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.wa-label{font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px;background:#e9edef;color:#3b4a54}
+.wa-label-chan{background:#e7f6f0;color:#008069}
+.wa-label-agent{background:#ede9fe;color:#5b21b6}
+.wa-label-unassigned{background:#fee2e2;color:#991b1b}
+.wa-label-human{background:#fef3c7;color:#92400e}
+.wa-label-kiara{background:#dcfce7;color:#166534}
+.wa-unread-badge{margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;min-width:20px;height:20px;padding:0 5px;border-radius:99px;display:grid;place-items:center;flex-shrink:0}
+.wa-empty{padding:28px 20px;color:#667781;font-size:13.5px;line-height:1.6;text-align:center}
+.wa-empty b{color:#111b21;display:block;font-size:15px;margin-bottom:6px}
+.wa-chat-pane{display:flex;flex-direction:column;min-height:0;min-width:0;background:#efeae2;background-image:radial-gradient(rgba(11,20,26,.07) 1px,transparent 1px);background-size:18px 18px}
+#chathead.wa-chat-head{padding:8px 14px;background:#f0f2f5;border-bottom:1px solid #d1d7db;display:flex;align-items:center;gap:11px;flex-wrap:wrap;flex-shrink:0}
+.wa-head-avatar{width:42px;height:42px;font-size:15px}
+.wa-head-main{flex:1;min-width:120px}
+.wa-head-name{font-size:16px;color:#111b21}
+.wa-head-status{font-size:12.5px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-back{display:none}
+.wa-icon-btn{border:none;background:transparent;width:40px;height:40px;border-radius:50%;font-size:18px;cursor:pointer;color:#54656f;flex-shrink:0;display:grid;place-items:center}
+.wa-icon-btn:hover{background:#e9edef}
+.wa-claim{border:none;background:#00a884;color:#fff;font:inherit;font-size:13px;font-weight:700;padding:9px 16px;border-radius:99px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.wa-claim:hover{background:#008069}
+#chatbody.wa-chat-body{flex:1;padding:16px 7%;display:flex;flex-direction:column;gap:4px;overflow-y:auto;min-height:0}
+.wa-date-sep{align-self:center;background:#fff;color:#54656f;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;box-shadow:0 1px 2px rgba(11,20,26,.13);margin:10px 0 8px}
+.wa-sys{align-self:center;background:#fdf3c6;color:#54656f;font-size:12.5px;line-height:1.5;text-align:center;padding:7px 14px;border-radius:8px;box-shadow:0 1px 2px rgba(11,20,26,.13);margin:8px 0;max-width:88%}
+.wa-msg{max-width:min(68%,560px);padding:7px 9px 5px;border-radius:8px;font-size:14.5px;line-height:1.45;color:#111b21;box-shadow:0 1px 2px rgba(11,20,26,.13);white-space:pre-wrap;word-break:break-word}
+.wa-msg.wa-in{align-self:flex-start;background:#fff;border-top-left-radius:0}
+.wa-msg.wa-out{align-self:flex-end;background:#d9fdd3;border-top-right-radius:0}
+.wa-msg-who{font-size:12px;font-weight:800;margin-bottom:2px}
+.wa-msg-who-kiara{color:#008069}
+.wa-msg-who-agent{color:#5b21b6}
+.wa-msg-meta{float:right;text-align:right;font-size:11px;color:#667781;margin:8px 0 0 14px;white-space:nowrap}
+.wa-tick{color:#53bdeb;font-weight:700}
+.wa-composer{background:#f0f2f5;border-top:1px solid #d1d7db;padding:8px 12px calc(8px + env(safe-area-inset-bottom));flex-shrink:0}
+.wa-quick-row{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.wa-quick{border:1px solid #d1d7db;background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer;color:#3b4a54}
+.wa-quick:hover{background:#d9fdd3}
+.wa-composer-row{display:flex;gap:8px;align-items:flex-end}
+.wa-reply{flex:1;min-width:0;padding:12px 16px;border:1px solid transparent;border-radius:24px;font:inherit;background:#fff;color:#111b21;resize:none;max-height:120px;line-height:1.4}
+.wa-reply:focus{outline:2px solid #00a884;outline-offset:1px}
+.wa-reply:disabled{background:#e9edef;color:#8696a0;cursor:not-allowed}
+.wa-send{border:none;background:#00a884;color:#fff;width:48px;height:48px;border-radius:50%;font-size:20px;cursor:pointer;flex-shrink:0;display:grid;place-items:center}
+.wa-send:hover{background:#008069}
+.wa-send:disabled{background:#aebac1;cursor:not-allowed}
+.wa-composer-note{font-size:12.5px;color:#54656f;margin-top:7px;line-height:1.5}
+.wa-composer-note:empty{display:none}
+.wa-info-pane{display:none;background:#fff;border-left:1px solid #e9edef;padding:20px 16px;overflow-y:auto;min-height:0}
+#inboxGrid.wa-info-open .wa-info-pane{display:block}
+.wa-info-pane .actbtn{display:inline-block;padding:9px 14px;border-radius:99px;background:#00a884;color:#fff;text-decoration:none;font-weight:700;font-size:13px}
+.wa-info-pane .act-call{background:#5b21b6}
+#winhead{background:#f0f2f5!important;border-bottom:1px solid #d1d7db!important}
+#winbody{background:#efeae2!important}
+@media(max-width:900px){
+#inbox{padding:12px 8px}
+#inboxGrid.wa-grid,#inboxGrid.wa-grid.wa-info-open{display:flex!important;flex-direction:column;height:min(82dvh,760px);min-height:480px}
+.wa-list-pane{flex:1;border-right:none}
+.wa-chat-pane{display:none;flex:1}
+#inboxGrid.wa-chat-open .wa-list-pane{display:none}
+#inboxGrid.wa-chat-open .wa-chat-pane{display:flex}
+.wa-back{display:grid}
+#chatbody.wa-chat-body{padding:14px 12px}
+.wa-msg{max-width:86%}
+#inboxGrid.wa-info-open .wa-info-pane{position:fixed;top:0;right:0;bottom:0;width:min(320px,88vw);z-index:70;box-shadow:-8px 0 30px rgba(11,20,26,.25)}
+.wa-head-status{white-space:normal}
+}
+</style>
 </head>
 <body>
 <div id="login" style="position:fixed;inset:0;background:linear-gradient(135deg,#2a0a5e,#5b21b6);display:grid;place-items:center;z-index:50;padding:16px;overflow-y:auto">
@@ -93,7 +187,8 @@ const j=await r.json().catch(function(){return{}});
 if(!r.ok||!j.user){document.getElementById('err').textContent=j.error||'Incorrect email or password.';return;}
 const u=j.user;localStorage.setItem('pwc_user',u.name);localStorage.setItem('pwc_role',u.role);localStorage.setItem('pwc_email',u.email);
 document.getElementById('login').style.display='none';
-const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+u.name;
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Business Dashboard';if(typeof paintDashboardTitles==='function')paintDashboardTitles();
+if(typeof maybeForcePassword==='function')maybeForcePassword(u);
 if(typeof refreshAll==='function')refreshAll(true);}
 async function doLogout(){try{await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'logout'})});}catch(e){}
 Object.keys(localStorage).filter(function(k){return k.indexOf('pwc_')===0}).forEach(function(k){localStorage.removeItem(k)});location.reload();}
@@ -108,8 +203,8 @@ document.getElementById('fpmsg').textContent=r.ok?'Password reset successful. Si
 fetch('/api/auth').then(function(r){return r.ok?r.json():null;}).then(function(j){
 if(j&&j.user){localStorage.setItem('pwc_user',j.user.name);localStorage.setItem('pwc_role',j.user.role);localStorage.setItem('pwc_email',j.user.email);
 document.getElementById('login').style.display='none';
-const h1=document.querySelector('.top h1');if(h1)h1.textContent='Welcome, '+j.user.name;if(typeof refreshAll==='function')setTimeout(function(){refreshAll(true);},50);}
-else{document.getElementById('login').style.display='';}}).catch(function(){});
+const h1=document.querySelector('.top h1');if(h1)h1.textContent='Business Dashboard';if(typeof paintDashboardTitles==='function')paintDashboardTitles();if(typeof maybeForcePassword==='function')maybeForcePassword(j.user);if(typeof refreshAll==='function')setTimeout(function(){refreshAll(true);},50);}
+else{localStorage.removeItem('pwc_user');localStorage.removeItem('pwc_role');localStorage.removeItem('pwc_email');if(typeof paintDashboardTitles==='function')paintDashboardTitles();document.getElementById('login').style.display='';}}).catch(function(){});
 </script>
 <div class="app">
 <aside>
@@ -124,6 +219,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <a href="#abandonedcart" data-view="abandonedcart" onclick="showView('abandonedcart',this);return false">🛒 Abandoned Carts</a>
 <a href="#" data-view="reports" onclick="showView('reports',this);return false">📊 Reports</a>
 <a href="#" data-view="settings" onclick="showView('settings',this);return false">⚙ Settings</a>
+<a href="#" data-view="mypassword" onclick="showView('mypassword',this);return false">🔑 My Password</a>
 </nav>
 <div class="side-foot"><b><a href="#" onclick="doLogout();return false" style="color:#fbbf24;font-weight:700;text-decoration:none">⏻ Logout</a><br><br><b>Kiara Status</b></b><br>Kiara live on test number. Official number pending approval.</div>
 </aside>
@@ -139,36 +235,39 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <button class="btn mnav" data-view="abandonedcart" onclick="showView('abandonedcart',this)">Abandoned Carts</button>
 <button class="btn mnav" data-view="reports" onclick="showView('reports',this)">Reports</button>
 <button class="btn mnav" data-view="settings" onclick="showView('settings',this)">Settings</button>
+<button class="btn mnav" data-view="mypassword" onclick="showView('mypassword',this)">My Password</button>
 </div>
-<div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
+<div class="top"><div><h1>Business Dashboard</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input id="topSearch" placeholder="Search leads, names or numbers…" onkeydown="if(event.key==='Enter'){showView('metaleads');metaSub('all');var a=document.getElementById('allSearch');if(a){a.value=this.value;renderAllLeads();}}}"><button class="btn" onclick="showView('metaleads');metaSub('new')">+ New Lead</button></div></div>
-<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreview()">Test Kiara</button></div>
+<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox. Agents see their own chats plus Unassigned chats, which they can claim.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreviewTest()">Test Kiara (Preview Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
-<div id="inboxGrid" style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
-<div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
-<div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
-<input id="chatSearch" oninput="renderList()" placeholder="🔍 Search by name, number or channel" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
-<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
-<span style="font-size:12px;font-weight:700;background:#5b21b6;color:#fff;padding:5px 11px;border-radius:99px" data-chatfilter="all" onclick="setChatFilter('all',this)" style="cursor:pointer">All Chats</span>
-<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px" data-chatfilter="kiara" onclick="setChatFilter('kiara',this)" style="cursor:pointer">With Kiara</span>
-<span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px" data-chatfilter="agent" onclick="setChatFilter('agent',this)" style="cursor:pointer">With Agent</span>
-<span style="font-size:12px;font-weight:700;background:#fef3c7;color:#92400e;padding:5px 11px;border-radius:99px" data-chatfilter="pending" onclick="setChatFilter('pending',this)" style="cursor:pointer">Pending Replies</span>
+<div id="inboxGrid" class="wa-grid">
+<div class="wa-list-pane">
+<div class="wa-list-head">
+<label class="sr-only" for="chatAgentFilter">Filter chats by agent</label><select id="chatAgentFilter" onchange="renderList()"><option value="">All agents</option></select>
+<label class="sr-only" for="chatSearch">Search chats by name, number or channel</label><input id="chatSearch" class="wa-search" type="search" oninput="renderList()" placeholder="Search or start new chat" aria-label="Search chats by name, number or channel">
+<div class="wa-chips" role="group" aria-label="Chat filters">
+<button type="button" class="wa-chip" data-chatfilter="all" aria-pressed="false" onclick="setChatFilter('all',this)">All Chats</button>
+<button type="button" class="wa-chip" data-chatfilter="kiara" aria-pressed="false" onclick="setChatFilter('kiara',this)">With Kiara</button>
+<button type="button" class="wa-chip" data-chatfilter="agent" aria-pressed="false" onclick="setChatFilter('agent',this)">With Agent</button>
+<button type="button" class="wa-chip" data-chatfilter="pending" aria-pressed="false" onclick="setChatFilter('pending',this)">Pending Replies</button>
+<button type="button" class="wa-chip" data-chatfilter="unassigned" aria-pressed="false" onclick="setChatFilter('unassigned',this)">⚠ Unassigned</button>
 </div></div>
-<div id="chatlist" style="overflow:auto"></div>
+<div id="chatlist" role="list" aria-label="Chats"></div>
 </div>
-<div style="display:flex;flex-direction:column;min-height:520px;background:#ece5f7;background-image:radial-gradient(#d9cff5 1px,transparent 1px);background-size:18px 18px">
-<div id="chathead" style="padding:13px 18px;background:#fff;border-bottom:1px solid #eee9fb;display:flex;align-items:center;gap:12px"></div>
-<div id="chatbody" style="flex:1;padding:20px;display:flex;flex-direction:column;gap:9px;overflow:auto"></div>
-<div style="padding:10px 14px;background:#fff;border-top:1px solid #eee9fb">
-<div style="display:flex;gap:6px;margin-bottom:9px;flex-wrap:wrap">
-<button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Sending your preview 🙏</button>
-<button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Shall I send the payment link?</button>
-<button onclick="quick(this)" style="border:1px solid #ddd2f7;background:#f7f5ff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer">Delivery update</button>
+<div class="wa-chat-pane">
+<div id="chathead" class="wa-chat-head"></div>
+<div id="chatbody" class="wa-chat-body" aria-live="polite" aria-label="Conversation messages"></div>
+<div class="wa-composer">
+<div class="wa-quick-row">
+<button onclick="quick(this)" class="wa-quick" type="button">Sending your preview 🙏</button>
+<button onclick="quick(this)" class="wa-quick" type="button">Shall I send the payment link?</button>
+<button onclick="quick(this)" class="wa-quick" type="button">Delivery update</button>
 </div>
-<div style="display:flex;gap:8px"><input id="reply" placeholder="Type a reply… sent from the shared Print Well inbox" style="flex:1;padding:12px 15px;border:1px solid #e2ddf5;border-radius:12px;font:inherit" onkeydown="if(event.key==='Enter')sendReply()"><button class="btn" onclick="sendReply()">Send ➤</button></div>
+<div class="wa-composer-row"><label class="sr-only" for="reply">Type a reply</label><textarea id="reply" class="wa-reply" rows="1" placeholder="Type a message" aria-label="Type a reply. Press Enter to send, Shift plus Enter for a new line." onkeydown="waReplyKey(event)"></textarea><button type="button" id="waSendBtn" class="wa-send" aria-label="Send message" title="Send message" onclick="sendReply()">➤</button></div><div id="composerNote" class="wa-composer-note" aria-live="polite"></div>
 </div></div>
-<div id="custinfo" style="background:#fbfaff;border-left:1px solid #eee9fb;padding:18px"></div>
+<div id="custinfo" class="wa-info-pane" aria-label="Customer details"></div>
 </div>
 <p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Replies send through the official Meta messaging APIs from the shared inbox. A reply recorded here unlocks Mark Done for that customer.</p>
 </div>
@@ -184,6 +283,31 @@ function fuLocalToISO(v){var ms=parseFuTime(v);return ms?new Date(ms).toISOStrin
 function fuDisplay(v){var ms=parseFuTime(v);return ms?new Date(ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';}
 function fuISTDay(v){var ms=parseFuTime(v);return ms?new Date(ms+19800000).toISOString().slice(0,10):'';}
 function fuLocalInput(v){var ms=parseFuTime(v);return ms?new Date(ms+19800000).toISOString().slice(0,16):'';}
+/* Dashboard naming (Tarun, 2027-01-02): the topmost heading is always
+   "Business Dashboard" for admin and agents alike. The analytics card
+   below it is role-based: admin sees "Admin Dashboard", an agent sees
+   "<their own name> Dashboard" from the signed-in session user, and a
+   signed-out/unknown session gets the neutral "My Dashboard" so no
+   other person's name can leak. The name is esc()-escaped. */
+function dashboardRoleTitle(role,name){
+ if(role==='Admin')return 'Admin Dashboard';
+ var n=String(name==null?'':name).trim();
+ if(role==='Agent'&&n)return esc(n)+' Dashboard';
+ return 'My Dashboard';
+}
+function paintDashboardTitles(){
+ if(typeof document==='undefined')return;
+ var role='',name='';
+ try{role=localStorage.getItem('pwc_role')||'';name=localStorage.getItem('pwc_user')||'';}catch(e){}
+ var card=document.getElementById('dashboardRoleTitle');
+ if(card)card.innerHTML=dashboardRoleTitle(role,name);
+ if(typeof window==='undefined'||!window._crmView||window._crmView==='dashboard'){
+  var h1=document.querySelector('.top h1');
+  if(h1)h1.textContent='Business Dashboard';
+ }
+}
+if(typeof document!=='undefined'&&document.addEventListener)
+ document.addEventListener('DOMContentLoaded',paintDashboardTitles);
 /*crm-helpers-end*/
 </script>
 <script>
@@ -202,7 +326,7 @@ function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c
 <div style="font-size:12.5px;color:#6b6486;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last?last[3]:'No messages yet')}</div>
 <div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${esc(c.agent||'Unassigned')}</span><span style="font-size:11px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:3px 8px;border-radius:99px">${c.status==='Needs Human'?'⚠ ':''}${esc(c.status||'Open')}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${esc(c.unread)}</span>`:''}</div></div></div>`;}).join('')||'<div style="padding:16px;color:#6b7280;font-size:13px">No chats yet.</div>';}
 function openChat(i){cur=i;const c=chats[i];if(!c)return;c.unread=0;if(!Array.isArray(c.msgs))c.msgs=[];
-document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>${resumeBtn(c,i)}`;
+document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Open'}</span>${resumeBtn(c,i)}`;
 document.getElementById('chatbody').innerHTML=c.msgs.length?c.msgs.map(m=>{
 const me=m[0]!=='c';const who=m[0]==='b'?'🤖 Kiara':m[0]==='a'?'👤 '+(m[1]||''):'';
 return `<div style="max-width:72%;padding:10px 14px 7px;border-radius:${me?'16px 16px 4px 16px':'16px 16px 16px 4px'};font-size:14px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.06);${me?'align-self:flex-end;background:#dcf8c6':'align-self:flex-start;background:#fff'}">${who?`<div style="font-size:11px;font-weight:800;color:#5b21b6;margin-bottom:3px">${esc(who)}</div>`:''}${esc(m[3])}<div style="text-align:right;font-size:11px;color:#7a7a7a;margin-top:4px">${esc(m[2]||'')} ${me?'✓✓':''}</div></div>`}).join(''):'<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">No messages yet in this chat.</div>';
@@ -218,7 +342,7 @@ renderList();if(chats.length)openChat(0);
 <div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">WhatsApp calling is not connected in the CRM yet, so no calls are received or recorded here. To call a customer, use the Call button on their lead or chat. This tab will show real call history only after official calling is connected.</div>
 <table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent</th><th>Type</th><th>Duration</th><th>Status</th></tr>
 <tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>—</td><td>—</td><td>No calls recorded</td></tr></table></div>
-<div class="card" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders</div>
+<div class="card" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders — read-only for agents. Orders cannot be edited or deleted from the CRM.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center">
 <select id="shopRange" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
 <input type="date" id="shopFrom" onchange="shopFilter()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -264,10 +388,34 @@ document.getElementById('shopBody').innerHTML=
 (o.note?'<br><br><b>Note:</b> '+esc(o.note):'')+(o.tags?'<br><b>Tags:</b> '+esc(o.tags):'')+(o.source?'<br><b>Source:</b> '+esc(o.source):'');
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
+<div class="card" id="mypassword"><h3>My Password</h3><div class="sub">Change your own password anytime. On first login (or after an admin reset) you must set your own password before working.</div>
+<div style="max-width:420px"><b>Current password</b><input id="mp_cur" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit;box-sizing:border-box"><b>New password</b><input id="mp_new" type="password" placeholder="New password (8+ characters)" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit;box-sizing:border-box"><b>Confirm new password</b><input id="mp_conf" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit;box-sizing:border-box"><button class="btn" onclick="changeMyPassword()">Change Password</button><div id="mp_msg" style="font-size:13px;margin-top:10px;color:#059669"></div></div></div>
+<div id="mcpwin" style="position:fixed;inset:0;background:rgba(23,10,54,.65);z-index:95;display:none;place-items:center;padding:14px"><div style="background:#fff;border-radius:18px;padding:24px;max-width:440px;width:100%"><h3 style="margin:0 0 8px">Set Your Own Password</h3><p style="color:#6b7280;font-size:14px;margin:0 0 14px">This is your first login with a temporary password. Please set your own password to continue — CRM work unlocks right after.</p><input id="mcp_cur" type="password" placeholder="Temporary password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit;box-sizing:border-box"><input id="mcp_new" type="password" placeholder="New password (8+ characters)" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit;box-sizing:border-box"><input id="mcp_conf" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 12px;font:inherit;box-sizing:border-box"><button class="btn" style="width:100%" onclick="changeMyPassword(true)">Set Password and Continue</button><div id="mcp_msg" style="font-size:13px;margin-top:10px;color:#dc2626"></div></div></div>
+<script>
+async function changeMyPassword(forced){
+ var pre=forced?'mcp':'mp';
+ var cur=document.getElementById(pre+'_cur').value,v=document.getElementById(pre+'_new').value,c=document.getElementById(pre+'_conf').value;
+ var msg=document.getElementById(pre+'_msg');
+ if(v.length<8){msg.textContent='New password must be at least 8 characters.';return;}
+ if(v!==c){msg.textContent='New and confirm password do not match.';return;}
+ if(v===cur){msg.textContent='New password must be different from the temporary password.';return;}
+ var r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'change-password',currentPassword:cur,newPassword:v})});
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){msg.textContent=j.error||'Password could not be changed.';return;}
+ document.getElementById('mcpwin').style.display='none';
+ msg.style.color='#059669';msg.textContent='Password changed successfully.';
+ if(forced&&typeof refreshAll==='function')refreshAll(true);
+}
+function maybeForcePassword(u){
+ if(u&&u.must_change_password)document.getElementById('mcpwin').style.display='grid';
+}
+fetch('/api/auth').then(function(r){return r.ok?r.json():null;})
+ .then(function(j){if(j)maybeForcePassword(j.user);}).catch(function(){});
+</script>
 <div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls.</div>
 <div style="border:1px solid #e7e1f8;border-radius:14px;padding:14px;margin:0 0 16px;background:#fbfaff"><b>WhatsApp Integration</b>
 <p style="color:#6b7280;font-size:13px;margin:8px 0">Shared inbox + Kiara assistant status. Official number stays untouched and no WhatsApp number is displayed in the CRM.</p>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreview()">Test Kiara</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreviewTest()">Test Kiara (Preview Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin-top:10px">Tap WhatsApp Integrate / Status to check the server configuration.</div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
@@ -280,7 +428,8 @@ shopRender();</script>
 <label style="font-size:12.5px;font-weight:600;display:block;margin-top:10px">Department</label>
 <select id="newagdept" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"><option>General</option><option>Hoodies</option><option>T-shirts</option><option>Joining Kits</option><option>Magnetic Badges</option><option>Corporate Gifting</option></select>
 <div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Priority weight</label><input id="newagweight" type="number" min="0.1" step="0.5" value="1" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="newagcap" type="number" min="0" step="1" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div></div>
-<div style="color:#6b7280;font-size:12.5px;margin-top:6px">Leads go to the matching department first, then split by priority weight. Equal weight = equal leads. Higher weight = more leads (e.g. weight 3 vs 1 and 1 gives about 15 of 25 leads). Admin never gets leads.</div>
+<div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Target — Business Generated (₹, 0 = not set)</label><input id="newagtarget" type="number" min="0" step="1000" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Target — Matured leads (0 = not set)</label><input id="newagtargetm" type="number" min="0" step="1" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div></div>
+<div style="color:#6b7280;font-size:12.5px;margin-top:6px">Leads go to the matching department first, then split by priority weight. Equal weight = equal leads. Higher weight = more leads (e.g. weight 3 vs 1 and 1 gives about 15 of 25 leads). Admin never gets leads. Creating an agent (or changing these settings) immediately distributes the existing Unassigned leads, follow-ups, chats and abandoned carts.</div>
 <button class="btn" onclick="addAgent()" style="margin-top:10px">Create Agent Login</button>
 <div id="agentlist" style="margin-top:14px"></div>
 <div style="color:#6b7280;font-size:12.5px;margin-top:8px">Agent WhatsApp stays normal. Numbers are used only for alerts.</div></div>
@@ -345,6 +494,7 @@ shopRender();</script>
 async function savePass(){const cur=document.getElementById('curpass').value;const v=document.getElementById('newpass').value;const c=document.getElementById('confirmpass').value;
 if(v.length<8){document.getElementById('passmsg').textContent='New password must be at least 8 characters.';return;}
 if(v!==c){document.getElementById('passmsg').textContent='New and confirm password do not match.';return;}
+if(v===cur){document.getElementById('passmsg').textContent='New password must be different from your current (temporary) password.';return;}
 const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'change-password',currentPassword:cur,newPassword:v})});
 const j=await r.json().catch(function(){return{}});
 document.getElementById('passmsg').textContent=r.ok?'Password changed successfully.':(j.error||'Password could not be changed.');}
@@ -352,21 +502,23 @@ function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementB
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
 async function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
 if(!name||!email||pass.length<8){alert('Name, email and 8+ character password required');return;}
-const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}})})});
+const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0},target:{amount:Number(document.getElementById('newagtarget').value)||0,matured:Number(document.getElementById('newagtargetm').value)||0}})})});
 const j=await r.json().catch(function(){return{}});
 if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
-if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
+if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name+'. Unassigned leads, follow-ups, chats and abandoned carts have been distributed to agents by department, priority weight and daily cap.');}
 function parseRights(v){if(v&&typeof v==='object')return v;try{return v?JSON.parse(v):{};}catch(e){return{};}}
 function assignOf(u){var a=parseRights(u.rights).assign||{};return{department:a.department||'General',weight:a.weight||1,daily_cap:a.daily_cap||0};}
+function targetOf(u){var t=parseRights(u.rights).target||{};return{amount:Number(u.target_amount!=null?u.target_amount:t.amount)||0,matured:Number(u.target_matured_count!=null?u.target_matured_count:t.matured)||0};}
 function renderAgentList(){const us=usersDB();const depts=['General','Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting'];
-document.getElementById('agentlist').innerHTML=us.map((u,i)=>{const a=assignOf(u);return '<div style="padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div>'+(u.role!=='Admin'?'<div style="color:#374151;font-size:12.5px;margin-top:2px">'+esc(a.department)+' | Priority weight '+esc(a.weight)+' | Daily cap '+(a.daily_cap?esc(a.daily_cap):'No limit')+'</div>':'<div style="color:#374151;font-size:12.5px;margin-top:2px">Admin — leads are never assigned here</div>')+'</div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>'
-+(u.role!=='Admin'?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
+document.getElementById('agentlist').innerHTML=us.map((u,i)=>{const a=assignOf(u);const tg=targetOf(u);return '<div style="padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div>'+(u.role!=='Admin'?'<div style="color:#374151;font-size:12.5px;margin-top:2px">'+esc(a.department)+' | Priority weight '+esc(a.weight)+' | Daily cap '+(a.daily_cap?esc(a.daily_cap):'No limit')+'</div>':'<div style="color:#374151;font-size:12.5px;margin-top:2px">Admin — leads are never assigned here</div>')+'</div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>'
++(u.role!=='Admin'?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target ₹ Business (0 = not set)</label><input id="agtarget'+i+'" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:130px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target Matured (0 = not set)</label><input id="agtargetm'+i+'" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
 +'</div>';}).join('');}
 async function saveAssignSettings(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
 const assign={department:document.getElementById('agdept'+i).value,weight:Number(document.getElementById('agweight'+i).value)||1,daily_cap:Number(document.getElementById('agcap'+i).value)||0};
-const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:JSON.stringify({assign:assign})})});
+const target={amount:Number(document.getElementById('agtarget'+i).value)||0,matured:Number(document.getElementById('agtargetm'+i).value)||0};
+const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:JSON.stringify({assign:assign,target:target})})});
 if(!r.ok){alert('Assignment settings could not be saved.');return;}
-if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Assignment settings saved for '+u.name);}
+if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Settings saved for '+u.name+' (department, priority, daily cap and target). Any unassigned work has been redistributed with the new settings.');}
 async function resetAgentPassword(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
 const pass=prompt('Set a temporary password for '+u.name+' (at least 8 characters). Give it to the agent in person; the agent should change it after signing in.');
 if(pass===null)return;
@@ -382,25 +534,48 @@ if(!r.ok){alert('Only the admin can remove an agent login.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();
 if(typeof refreshAll==='function')refreshAll(true);
 const c=j.reassigned||{};
-alert(u.name+' removed. Reassigned: '+(c.leads||0)+' lead(s) and '+(c.chats||0)+' chat(s) to Unassigned, '+(c.followups||0)+' pending follow-up(s) to admin.');}
+alert(u.name+' removed. Reassigned: '+(c.leads||0)+' lead(s), '+(c.chats||0)+' chat(s) and '+(c.followups||0)+' pending follow-up(s) to Unassigned, then distributed to agents.');}
 function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+esc((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+esc((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
+/* Follow-up agent label (2 Jan): admin never holds follow-ups, so a
+   pending row still stored on an admin name shows Unassigned, never
+   the admin. Done rows keep their history name. */
+function fuAgentLabel(f){var a=String((f&&f.agent)||'').trim();if(!a)return 'Unassigned';
+ if(f&&!f.done){var admins={};usersDB().forEach(function(u){if(u.role==='Admin')admins[String(u.name||'').trim()]=1;});
+  if(admins[a])return 'Unassigned';}
+ return a;}
 function addFollowup(){if(!document.getElementById('fuName').value.trim()||!document.getElementById('fuTime').value){alert('Customer name and follow-up time are required.');return;}const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:fuLocalToISO(document.getElementById('fuTime').value),agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:_fu.name,note:_fu.note,agent:_fu.agent,time:_fu.time,done:false})}).then(function(r){if(!r.ok)throw new Error('save');return r.json()}).then(function(rows){if(rows&&rows[0]){_fu.id=rows[0].id;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();syncDashboard();}}).catch(function(){alert('Follow-up could not save. Check connection.');});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
 function doneFu(i){const f=fuData();if(f[i].id){fetch('/api/db?table=crm_followups&id='+f[i].id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done:true})}).then(async function(r){if(!r.ok){const j=await r.json().catch(function(){return{}});alert(j.error||'Could not save. Check connection and try again.');return;}f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();});}else{f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}}
-function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+fuDisplay(x.time)+' IST</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
-function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
+function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(fuAgentLabel(x))+' | '+fuDisplay(x.time)+' IST</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet. Follow-ups are created automatically when a lead is assigned to you.</p>';}
+/* Quiet hours 21:00-09:00 IST (Tarun, 2027-01-02): an open CRM tab must
+   not disturb anyone at night - no alert sound, vibration or desktop
+   Notification, and follow-up alert markers are not set at night so the
+   first check at/after 09:00 IST fires normally. Silent dashboard
+   refresh keeps running. IST is fixed UTC+05:30 (19800000 ms), so this
+   is exact whatever timezone the browser device is set to. Same
+   boundaries as api/_lib.js isQuietHoursIST; unparseable = quiet. */
+function isQuietHoursIST(nowMs){var ms=typeof nowMs==='number'?nowMs:Date.now();if(!isFinite(ms))return true;var h=new Date(ms+19800000).getUTCHours();return h>=21||h<9;}
+function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(!isQuietHoursIST()&&window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
 function fuAlerted(){try{return JSON.parse(localStorage.getItem('pwc_fu_alerted')||'{}')}catch(e){return{}}}
 function fuKey(x){return x.id!=null?('id'+x.id):(x.name+'|'+x.time);}
 function clearFuAlert(id){const a=fuAlerted();delete a['id'+id];localStorage.setItem('pwc_fu_alerted',JSON.stringify(a));}
-function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;const alerted=fuAlerted();let changed=false;fuData().forEach(x=>{if(x.done)return;const t=parseFuTime(x.time);if(!t)return;const k=fuKey(x);alerted[k]=alerted[k]||{};if(t-now<=rem&&t-now>0&&!alerted[k].rem){alerted[k].rem=now;changed=true;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!alerted[k].esc){alerted[k].esc=now;changed=true;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));}
-document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
+function checkFu(){if(isQuietHoursIST())return;const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;const alerted=fuAlerted();let changed=false;fuData().forEach(x=>{if(x.done)return;const t=parseFuTime(x.time);if(!t)return;const k=fuKey(x);alerted[k]=alerted[k]||{};if(t-now<=rem&&t-now>0&&!alerted[k].rem){alerted[k].rem=now;changed=true;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!alerted[k].esc){alerted[k].esc=now;changed=true;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));}
+document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'';if(!isQuietHoursIST()&&window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
 </script>
 <div class="card" id="agents"><h3>Agents</h3><div class="sub">Select an agent to see full day history and transcripts.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
-<input type="date" id="agFrom" onchange="renderAgentHistory()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
-<input type="date" id="agTo" onchange="renderAgentHistory()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
-<span style="color:#6b7280;font-size:13px">Custom date range</span></div>
+<label id="agAgentWrap" style="font-size:13px;font-weight:700;color:#4c1d95;max-width:100%">Agent
+<select id="agAgentSel" onchange="agPickAgent(this.value)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%"></select></label>
+<div id="agDateTabs" style="display:flex;gap:6px;flex-wrap:wrap" role="tablist" aria-label="Report period">
+<button class="btn" data-agtab="all" onclick="agSetRange('all')">All time</button>
+<button class="btn" data-agtab="7" onclick="agSetRange(7)">7 days</button>
+<button class="btn" data-agtab="30" onclick="agSetRange(30)">30 days</button>
+<button class="btn" data-agtab="90" onclick="agSetRange(90)">90 days</button>
+<button class="btn" data-agtab="custom" onclick="agSetRange('custom')">Custom</button></div>
+<input type="date" id="agFrom" onchange="agRangeSel='custom';agPaintTabs();renderAgentHistory()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<input type="date" id="agTo" onchange="agRangeSel='custom';agPaintTabs();renderAgentHistory()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<span style="color:#6b7280;font-size:13px">Period (IST) filters report, history, missed follow-ups and target achievement</span></div>
 <div id="agentCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px"></div>
 <div id="agentHistory" style="margin-top:18px"></div></div>
 <div id="transwin" style="position:fixed;inset:0;background:rgba(23,10,54,.55);z-index:80;display:none;place-items:center;padding:14px"><div style="background:#fff;border-radius:18px;padding:24px;max-width:640px;width:100%;max-height:92dvh;overflow-y:auto">
@@ -408,18 +583,280 @@ document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();docu
 <div id="transBody" style="margin-top:14px"></div></div></div>
 <script>
 let selAgent=null;let agentCardNames=[];
-function pickAgent(i){selAgent=agentCardNames[i];renderAgentHistory();}
-function renderAgentsView(){const us=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Agent');
-const names=us.map(u=>u.name);if(!names.length){document.getElementById('agentCards').innerHTML='<p style="color:#6b7280">No agents yet. Add agent logins in Settings.</p>';document.getElementById('agentHistory').innerHTML='';return;}
-agentCardNames=names;
-document.getElementById('agentCards').innerHTML=names.map((n,i)=>{const cs=(chats||[]).filter(c=>c.agent===n);return '<div onclick="pickAgent('+i+')" style="border:1px solid #e2ddf5;border-radius:16px;padding:18px;cursor:pointer;background:#fbfaff"><b style="font-size:16px">'+esc(n)+'</b><div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>c.status==='Order confirm').length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View history</div></div>';}).join('');
-if(!selAgent||names.indexOf(selAgent)<0)selAgent=names[0];renderAgentHistory();}
-function renderAgentHistory(){if(!selAgent)return;const cs=(chats||[]).filter(c=>c.agent===selAgent);
-document.getElementById('agentHistory').innerHTML='<h3 style="margin:0 0 10px">'+esc(selAgent)+' — Customer History</h3>'+(cs.length?cs.map(c=>{const i=chats.indexOf(c);return '<div onclick="openTranscript('+i+')" style="display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;cursor:pointer"><div style="flex:1"><b>'+esc(c.name)+'</b><div style="color:#6b7280;font-size:13px">'+esc(c.need||'-')+' | '+esc(c.value||'-')+'</div></div><span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">'+esc(c.status||'Open')+'</span><span style="color:#6b7280;font-size:13px">'+esc(c.time||'')+'</span></div>';}).join(''):'<p style="color:#6b7280">No customer chats for this agent in selected range.</p>');}
-function openTranscript(i){const c=chats[i];if(!c)return;document.getElementById('transTitle').textContent=(c.name||'')+' — Full Transcript';
-document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Agent:</b> '+esc(c.agent||'Unassigned')+'<br><b>Contact:</b> '+esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||'-'))+'<br><b>Requirement:</b> '+esc(c.need||'-')+'<br><b>Value:</b> '+esc(c.value||'-')+'<br><b>Status:</b> '+esc(c.status||'Open')+'<br><b>Result:</b> '+(c.status==='Order confirm'?'Successful — order confirmed':'In progress')+'</div>'+((Array.isArray(c.msgs)&&c.msgs.length)?c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left"><b style="font-size:12px">'+esc(m[1]||'')+'</b><br>'+esc(m[3])+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+esc(m[2]||'')+'</div></div></div>').join(''):'<p style="color:#6b7280;font-size:13px">No messages yet in this chat.</p>');
-document.getElementById('transwin').style.display='grid';}
+/* Agent report/history. Selection is shared with the dashboard dropdown via
+   localStorage 'pwc_ad_agent' ('' = All Agents, '__unassigned', '__adminheld',
+   else agent name) so both dropdowns always show the same agent and the
+   choice survives the 30-second auto-refresh. Non-admin agents never get a
+   dropdown: they only ever see their own report (server scope is the real
+   enforcement; this is defence in depth). */
+let AG_LEADS=null,AG_FUS=null,AG_CHATDAY={},_agFetchAt=0,_agFetching=false;
+function agIsAdmin(){return localStorage.getItem('pwc_role')==='Admin';}
+function agSel(){if(!agIsAdmin())return localStorage.getItem('pwc_user')||'';
+ return localStorage.getItem('pwc_ad_agent')||'';}
+function agSetSel(v){if(!agIsAdmin()){selAgent=localStorage.getItem('pwc_user')||'';return;}
+ localStorage.setItem('pwc_ad_agent',v||'');selAgent=v||'';
+ if(typeof window!=='undefined'&&window.adApplySel)window.adApplySel(v||'');}
+function agPickAgent(v){agSetSel(v);renderAgentsView();}
+function pickAgent(i){agSetSel(agentCardNames[i]||'');renderAgentsView();}
+/* Dashboard leaderboard / pivot agent click -> Agents tab with that agent
+   selected (same shared selection as both dropdowns). Unassigned opens the
+   Unassigned bucket. Non-admins stay on their own report (agSetSel guard). */
+function openAgentReport(name){agSetSel(name==='Unassigned'?'__unassigned':(name||''));
+ showView('agents');renderAgentsView();
+ var host=document.getElementById('agentHistory');
+ if(host&&host.scrollIntoView)host.scrollIntoView({behavior:'smooth',block:'start'});}
+/* Date tabs: All time / 7 / 30 / 90 days / Custom (IST calendar days,
+   inclusive). The same from/to drives report, history, activity,
+   missed follow-ups and target achievement. */
+let agRangeSel='all';
+function agISTToday(){return new Date(Date.now()+19800000).toISOString().slice(0,10);}
+function agPaintTabs(){document.querySelectorAll('[data-agtab]').forEach(function(b){
+ var on=String(b.dataset.agtab)===String(agRangeSel);
+ b.style.background=on?'#5b21b6':'';b.style.color=on?'#fff':'';});}
+function agSetRange(v){agRangeSel=v;const f=document.getElementById('agFrom'),t=document.getElementById('agTo');
+ if(v==='all'){if(f)f.value='';if(t)t.value='';}
+ else if(v!=='custom'){const today=agISTToday();
+  const from=new Date(Date.parse(today+'T12:00:00Z')-(Number(v)-1)*86400000).toISOString().slice(0,10);
+  if(f)f.value=from;if(t)t.value=today;}
+ agPaintTabs();renderAgentHistory();}
+/* Target colour bands (label + % always shown, never colour alone):
+   below 50% RED, 50-69% YELLOW, 70-99% ORANGE, 100%+ GREEN. */
+function agTargetBand(pct){if(pct==null||!isFinite(pct))return{band:'none',color:'#6b7280',label:'No target set'};
+ if(pct<50)return{band:'red',color:'#dc2626',label:'Below 50% of target'};
+ if(pct<70)return{band:'yellow',color:'#eab308',label:'50-69% of target'};
+ if(pct<100)return{band:'orange',color:'#f97316',label:'70-99% of target'};
+ return{band:'green',color:'#16a34a',label:'Target achieved (100%+)'};}
+function agTargetPct(achieved,target){return target>0?Math.round(achieved/target*100):null;}
+/* Many missed follow-ups = RED: 3 or more overdue pending follow-ups
+   in the selected period. */
+function agMissedBand(missed){return missed>=3?{band:'red',color:'#dc2626',label:'Many missed follow-ups'}
+ :missed>0?{band:'yellow',color:'#eab308',label:'Missed follow-ups'}:{band:'green',color:'#16a34a',label:'No missed follow-ups'};}
+async function agSaveTarget(userId){const amt=Number((document.getElementById('agTgtAmt')||{}).value)||0;
+ const mat=Number((document.getElementById('agTgtMat')||{}).value)||0;
+ const r=await fetch('/api/db?table=crm_users&id='+userId,{method:'PATCH',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({rights:JSON.stringify({target:{amount:amt,matured:mat}})})});
+ if(!r.ok){alert('Target could not be saved. Only the admin can set agent targets.');return;}
+ if(typeof dbLoad==='function')await dbLoad();renderAgentsView();alert('Agent target saved.');}
+function agLeads(){return AG_LEADS||(typeof ALL_LEADS!=='undefined'&&Array.isArray(ALL_LEADS)?ALL_LEADS:[]);}
+function agFus(){return AG_FUS||(typeof fuData==='function'?fuData():[]);}
+function agNames(){const us=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Agent');
+ const names=[];us.forEach(u=>{const n=String(u.name||'').trim();if(n&&names.indexOf(n)<0)names.push(n);});
+ if(agIsAdmin()){const admins=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Admin').map(u=>String(u.name||'').trim());
+  agLeads().concat(agFus()).forEach(r=>{const n=String((r&&r.agent)||'').trim();
+   if(n&&names.indexOf(n)<0&&admins.indexOf(n)<0)names.push(n);});}
+ return names;}
+function agHasUnassigned(){return agLeads().some(l=>!String(l.agent||'').trim())
+ ||agFus().some(f=>!String(f.agent||'').trim())
+ ||(typeof chats!=='undefined'&&chats.some(c=>!String(c.agent||'').trim()));}
+function agHasAdminHeld(){const admins=(typeof usersDB==='function'?usersDB():[])
+  .filter(u=>u.role==='Admin').map(u=>String(u.name||'').trim());
+ return agLeads().some(l=>admins.indexOf(String(l.agent||'').trim())>=0)
+  ||agFus().some(f=>admins.indexOf(String(f.agent||'').trim())>=0);}
+function renderAgentsView(){
+ const admin=agIsAdmin(),me=localStorage.getItem('pwc_user')||'';
+ let names=agNames();if(!admin)names=me?[me]:names;
+ agentCardNames=names;
+ selAgent=agSel();
+ /* Reset a stale selection only once real data has loaded: on refresh the
+    user/lead data may not be in yet, and clearing then would lose the
+    persisted choice across the 30-second auto-refresh. */
+ const _agLoaded=AG_LEADS!==null&&AG_FUS!==null;
+ if(admin&&_agLoaded&&selAgent&&selAgent!=='__unassigned'&&selAgent!=='__adminheld'&&names.length&&names.indexOf(selAgent)<0){selAgent='';localStorage.setItem('pwc_ad_agent','');}
+ if(admin&&_agLoaded&&selAgent==='__unassigned'&&!agHasUnassigned()){selAgent='';localStorage.setItem('pwc_ad_agent','');}
+ if(admin&&_agLoaded&&selAgent==='__adminheld'&&!agHasAdminHeld()){selAgent='';localStorage.setItem('pwc_ad_agent','');}
+ const sel=selAgent;
+ const wrap=document.getElementById('agAgentWrap'),dd=document.getElementById('agAgentSel');
+ if(wrap)wrap.style.display=admin?'':'none';
+ if(dd&&admin){const opts=[['','All Agents']].concat(names.map(n=>[n,n]));
+  if(agHasUnassigned())opts.push(['__unassigned','Unassigned']);
+  if(agHasAdminHeld())opts.push(['__adminheld','Admin-held — reassign']);
+  if(sel&&!opts.some(o=>o[0]===sel))opts.push([sel,sel==='__unassigned'?'Unassigned':sel==='__adminheld'?'Admin-held — reassign':sel]);
+  dd.innerHTML=opts.map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===sel?' selected':'')+'>'+esc(o[1])+'</option>').join('');}
+ const cards=document.getElementById('agentCards');
+ if(cards){if(!names.length){cards.innerHTML='<p style="color:#6b7280">No agents yet. Add agent logins in Settings.</p>';}
+  else cards.innerHTML=names.map((n,i)=>{const cs=(typeof chats!=='undefined'?chats:[]).filter(c=>c.agent===n);
+   const on=sel===n;
+   const _f=(document.getElementById('agFrom')||{}).value||'',_t=(document.getElementById('agTo')||{}).value||'';
+   const missed=agFus().filter(function(f){if(String(f.agent||'').trim()!==n||f.done)return false;
+    const due=typeof adFuTime==='function'?adFuTime(f):0;if(!due||due>=Date.now())return false;
+    const day=new Date(due+19800000).toISOString().slice(0,10);
+    return (!_f||day>=_f)&&(!_t||day<=_t);}).length;
+   const mb=agMissedBand(missed);
+   return '<div onclick="pickAgent('+i+')" style="border:'+(missed>=3?'2px solid #dc2626':on?'2px solid #5b21b6':'1px solid #e2ddf5')+';border-radius:16px;padding:18px;cursor:pointer;background:'+(missed>=3?'#fef2f2':on?'#f1ebff':'#fbfaff')+'"><b style="font-size:16px">'+esc(n)+'</b>'+(on?' <span class="bdg b-agent">● Selected</span>':'')+(missed?' <span class="bdg" style="background:'+mb.color+';color:#fff">⚠ '+missed+' missed follow-up'+(missed===1?'':'s')+'</span>':'')+'<div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>/order confirm/i.test(c.status||'')).length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View report and history</div></div>';}).join('');}
+ renderAgentHistory();agRefreshData();}
+async function agRefreshData(){const now=Date.now();
+ if(_agFetching||now-_agFetchAt<20000||!localStorage.getItem('pwc_user'))return;
+ _agFetching=true;_agFetchAt=now;
+ try{const res=await Promise.all(['crm_leads','crm_followups','crm_chats'].map(t=>
+   fetch('/api/db?table='+t).then(r=>r.json()).catch(()=>null)));
+  if(Array.isArray(res[0]))AG_LEADS=res[0];
+  if(Array.isArray(res[1]))AG_FUS=res[1];
+  if(Array.isArray(res[2])){AG_CHATDAY={};res[2].forEach(r=>{
+   const d=typeof adDayOf==='function'?adDayOf(r.updated_at||r.created_at):'';
+   if(r.id!=null)AG_CHATDAY['id'+r.id]=d;if(r.phone)AG_CHATDAY['ph'+r.phone]=d;});}
+  if(typeof loadChatsDB==='function')await loadChatsDB().catch(()=>{});
+ }catch(e){}
+ _agFetching=false;renderAgentsView();}
+function agBadge(cls,label){return '<span class="bdg '+cls+'">'+esc(label)+'</span>';}
+function agMetric(label,value,cls){return '<div style="flex:1;min-width:104px;background:#fbfaff;border:1px solid #eee9fb;border-radius:12px;padding:9px 10px"><div style="font-size:20px;font-weight:800;line-height:1.1">'+value+'</div><div style="margin-top:4px">'+agBadge(cls,label)+'</div></div>';}
+function renderAgentHistory(){const host=document.getElementById('agentHistory');if(!host)return;
+ const admin=agIsAdmin(),me=localStorage.getItem('pwc_user')||'';
+ if(!me){host.innerHTML='<p style="color:#6b7280">Sign in to see the agent report.</p>';return;}
+ const sel=admin?(selAgent==null?agSel():selAgent):me;
+ const from=(document.getElementById('agFrom')||{}).value||'';
+ const to=(document.getElementById('agTo')||{}).value||'';
+ if(from&&to&&from>to){host.innerHTML='<p style="color:#b91c1c;font-weight:600">The From date is after the To date. Pick a valid date range.</p>';return;}
+ const label=sel==='__unassigned'?'Unassigned':sel==='__adminheld'?'Admin-held — reassign':(sel||'All Agents');
+ const leads=agLeads(),fus=agFus();
+ const chatList=(typeof chats!=='undefined'?chats:[]).map((c,i)=>Object.assign({},c,
+   {day:AG_CHATDAY['id'+c.id]||AG_CHATDAY['ph'+c.phone]||c.day||'',_i:i}));
+ if(typeof adHistory!=='function'||typeof adCompute!=='function'){
+  host.innerHTML='<p style="color:#6b7280">Loading agent report…</p>';return;}
+ const _adminNames={};(typeof usersDB==='function'?usersDB():[]).forEach(u=>{if(u.role==='Admin')_adminNames[String(u.name||'').trim()]=1;});
+ const hist=adHistory(leads,fus,chatList,admin?sel:me,from,to,Date.now(),_adminNames);
+ const users=(typeof usersDB==='function'?usersDB():[]);
+ const data=adCompute(hist.leads,hist.followups,users,admin?'Admin':'Agent',me,Date.now());
+ const view=(typeof adApplySelection==='function')?adApplySelection(data,admin?sel:me):null;
+ const t=view?view.totals:data.totals;
+ const rangeNote=(from||to)?' for '+esc(from||'start')+' to '+esc(to||'today'):' (all dates — pick a date range above to filter)';
+ let h='<h3 style="margin:0 0 4px">'+esc(label)+' — Agent Report</h3>'
+  +'<div style="color:#6b7280;font-size:13px;margin-bottom:12px">Report and full history'+rangeNote+'. Click a chat to open its transcript.</div>'
+  +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+  +agMetric('● Total Leads',t.total,'b-new')
+  +agMetric('⚠ Unattended',t.unattended,t.unattended?'b-soon':'b-low')
+  +agMetric('◐ In Progress',t.inProgress,'b-conv')
+  +agMetric('✓ Matured / Converted',t.matured,'b-conf')
+  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+  +agMetric('◷ Follow-ups Pending',t.followups,'b-pend')
+  +agMetric('⚠ Overdue',t.overdue,t.overdue?'b-over':'b-low')
+  +agMetric('⏰ Due Today',t.dueToday||0,t.dueToday?'b-soon':'b-low')
+  +agMetric('✕ Lost',t.lost||0,'b-lost')
+  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
+  +agMetric('◐ Talking / In Progress',t.inProgress,'b-conv')
+  +agMetric('₹ Business Generated',('₹'+hist.leads.filter(function(l){return /order confirm|delivered/i.test(l.status||'');}).reduce(function(a,l){return a+(Number(l.value)||0);},0).toLocaleString('en-IN')),'b-conf')
+  +agMetric('💬 Chats / Customers',hist.chatCount,'b-src')
+  +agMetric('✓ Successful',hist.successful,'b-done')
+  +agMetric('✓ Conversion',(t.conversion||0)+'%','b-conf')
+  +'</div>';
+ /* Missed follow-ups + target achievement for the SAME period. */
+ const _missed=hist.followups.filter(function(f){return !f.done&&typeof adFuTime==='function'&&adFuTime(f)&&adFuTime(f)<Date.now();}).length;
+ const _mb=agMissedBand(_missed);
+ h+='<div style="margin-top:14px;border:1px solid '+_mb.color+';border-left:6px solid '+_mb.color+';border-radius:12px;padding:12px 14px;background:'+(_missed>=3?'#fef2f2':'#fff')+'"><b style="color:'+_mb.color+'">⚠ Missed Follow-ups: '+_missed+'</b> <span style="color:#374151;font-size:13px">'+esc(_mb.label)+' in the selected period'+(_missed>=3?' — red: this agent is missing many follow-ups.':'')+'</span></div>';
+ const _targetNames=(admin&&(!sel||sel==='__unassigned'||sel==='__adminheld'))?agNames():(admin?[sel]:[me]);
+ h+='<h4 style="margin:20px 0 4px">Agent Target — selected period</h4>'
+  +'<div style="color:#6b7280;font-size:13px;margin-bottom:10px">Target vs achieved: Business Generated is Order Confirmed + Delivered lead value (₹); Matured is converted lead count. Colours: below 50% red, 50-69% yellow, 70-99% orange, 100%+ green. '+(admin?'Admin can set or change each target.':'Your target is read-only; only the admin can change it.')+'</div>';
+ h+=_targetNames.map(function(n){
+  const u=users.find(function(x){return String(x.name||'').trim()===n&&x.role==='Agent';});
+  const tg=u?(typeof targetOf==='function'?targetOf(u):{amount:0,matured:0}):{amount:0,matured:0};
+  const mine=hist.leads.filter(function(l){return String(l.agent||'').trim()===n;});
+  const biz=mine.filter(function(l){return /order confirm|delivered/i.test(l.status||'');})
+    .reduce(function(a,l){return a+(Number(l.value)||0);},0);
+  const mat=mine.filter(function(l){return /order confirm|delivered/i.test(l.status||'');}).length;
+  function bar(label,achieved,target,fmt){const pct=agTargetPct(achieved,target);const b=agTargetBand(pct);
+   const w=pct==null?0:Math.min(100,pct);
+   return '<div style="margin-top:10px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>'+esc(label)+':</b><span>'+fmt(achieved)+' / '+(target?fmt(target):'No target set')+'</span>'
+    +(pct==null?'<span class="bdg" style="background:#6b7280;color:#fff">No target set</span>'
+      :'<span class="bdg" style="background:'+b.color+';color:#fff">'+pct+'% — '+esc(b.label)+'</span>')+'</div>'
+    +'<div style="height:14px;background:#f3f4f6;border-radius:99px;margin-top:6px;overflow:hidden" role="progressbar" aria-valuenow="'+(pct||0)+'" aria-valuemin="0" aria-valuemax="100" aria-label="'+esc(label)+' target progress"><div style="height:100%;width:'+w+'%;background:'+b.color+';border-radius:99px"></div></div></div>';}
+  let card='<div style="border:1px solid #eee9fb;border-radius:14px;padding:14px;margin-bottom:10px;background:#fff"><b>'+esc(n)+'</b>'
+   +bar('Business Generated (₹)',biz,tg.amount,function(v){return '₹'+Number(v).toLocaleString('en-IN');})
+   +bar('Matured / Converted',mat,tg.matured,function(v){return String(v);});
+  if(admin&&u&&_targetNames.length===1){
+   card+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:end">'
+    +'<div><label style="font-size:11.5px;font-weight:600">Target ₹ Business</label><input id="agTgtAmt" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:140px;padding:9px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div>'
+    +'<div><label style="font-size:11.5px;font-weight:600">Target Matured</label><input id="agTgtMat" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:120px;padding:9px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div>'
+    +'<button class="btn" onclick="agSaveTarget('+u.id+')">Save Target</button>'
+    +'<span style="color:#6b7280;font-size:12.5px">Department, priority and daily cap are edited in Settings.</span></div>';}
+  return card+'</div>';}).join('')||'<p style="color:#6b7280">No agent selected for target.</p>';
+ if(admin){
+  const _pending=hist.followups.filter(function(f){return !f.done;}).length;
+  h+='<div style="margin-top:14px;border:1px solid #e2ddf5;border-left:6px solid #5b21b6;border-radius:12px;padding:12px 14px;background:#fbfaff"><b>Quiet Hours Queue (9 PM–9 AM IST)</b><div style="color:#374151;font-size:13px;margin-top:4px">No proactive message goes to any customer at night. Follow-up reminders, admin escalations and abandoned-cart messages stay queued ('+_pending+' pending follow-up(s) in this selection, '+_missed+' missed) and resume at 9 AM IST. Replies to a customer who messaged in the last 24 hours are allowed. Internal reminders go only to agent/admin numbers, never to customer numbers.</div></div>';}
+ h+='<h4 style="margin:20px 0 10px">History — leads, follow-ups and chats, latest first</h4>';
+ if(!hist.items.length)h+='<p style="color:#6b7280">No leads, follow-ups or chats for '+esc(label)+' in the selected range.</p>';
+ h+=hist.items.slice(0,200).map(it=>{
+  if(it.type==='lead'){const l=it.lead;
+   return '<div style="border:1px solid #eee9fb;border-left:5px solid #2563eb;border-radius:12px;padding:11px 13px;margin-bottom:8px;background:#fff">'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>'+esc(l.name||'Customer')+'</b>'
+    +agBadge('b-new','● Lead')+agBadge(it.bucket==='matured'?'b-conf':it.bucket==='lost'?'b-lost':it.bucket==='inProgress'?'b-conv':'b-soon','● '+it.status)
+    +(admin?agBadge('b-agent','👤 '+(String(l.agent||'').trim()||'Unassigned')):'')
+    +'<span style="margin-left:auto;color:#6b7280;font-size:13px">'+esc(it.day||'No date')+'</span></div>'
+    +'<div style="font-size:13.5px;margin-top:6px"><b>Requirement:</b> '+esc(l.requirement||'-')+'</div>'
+    +(l.notes?'<div style="font-size:13px;color:#4b5563;margin-top:4px;white-space:pre-wrap;word-break:break-word"><b>Notes:</b> '+esc(l.notes)+'</div>':'')
+    +'</div>';}
+  if(it.type==='followup'){const f=it.followup;
+   const state=f.done?agBadge('b-done','✓ Done'):it.overdue?agBadge('b-over','⚠ Overdue'):agBadge('b-pend','◷ Pending');
+   return '<div style="border:1px solid #eee9fb;border-left:5px solid '+(it.overdue&&!f.done?'#ef4444':'#93c5fd')+';border-radius:12px;padding:11px 13px;margin-bottom:8px;background:'+(it.overdue&&!f.done?'#fef2f2':'#fff')+'">'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>'+esc(it.customer)+'</b>'
+    +agBadge('b-pend','◷ Follow-up')+state
+    +(admin?agBadge('b-agent','👤 '+(String(f.agent||'').trim()||'Unassigned')):'')
+    +'<span style="margin-left:auto;font-weight:700;font-size:13px">'+(it.due?esc(fuDisplay(new Date(it.due).toISOString()))+' IST':'No due time')+'</span></div>'
+    +(it.note?'<div style="font-size:13.5px;margin-top:6px"><b>Note:</b> '+esc(it.note)+'</div>':'')
+    +'</div>';}
+  const c=it.chat;
+  return '<div onclick="openTranscript('+c._i+')" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:13px;border:1px solid #eee9fb;border-left:5px solid #059669;border-radius:12px;margin-bottom:8px;cursor:pointer;background:#fff">'
+   +'<div style="flex:1;min-width:0"><b>'+esc(c.name||'Customer')+'</b> '+agBadge('b-src','💬 Chat')
+   +(admin?' '+agBadge('b-agent','👤 '+(String(c.agent||'').trim()||'Unassigned')):'')
+   +'<div style="color:#6b7280;font-size:13px;margin-top:4px">'+esc(c.need||'-')+' | '+esc(c.value||'-')+'</div>'
+   +'<div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:4px">Open transcript</div></div>'
+   +agBadge(/order confirm/i.test(c.status||'')?'b-conf':'b-conv','● '+(c.status||'Open'))
+   +'<span style="color:#6b7280;font-size:13px;white-space:nowrap">'+esc(it.day||c.time||'')+'</span></div>';
+ }).join('');
+ if(hist.items.length>200)h+='<p style="color:#6b7280;font-size:13px">Showing the latest 200 of '+hist.items.length+' history items. Narrow the date range to see older items.</p>';
+ if(hist.undatedChats)h+='<p style="color:#6b7280;font-size:13px">'+hist.undatedChats+' chat(s) have no recorded date and are hidden while a date range is selected.</p>';
+ host.innerHTML=h+'<div id="adminActivity" style="margin-top:22px"></div>';
+ if(admin&&typeof loadAdminActivity==='function')loadAdminActivity(sel,from,to);}
+function openTranscript(i){const c=(typeof chats!=='undefined'?chats:[])[i];if(!c)return;
+ const me=localStorage.getItem('pwc_user')||'';
+ if(!me)return;
+ if(!agIsAdmin()&&String(c.agent||'').trim()&&String(c.agent).trim()!==me)return;
+ document.getElementById('transTitle').textContent=(c.name||'')+' — Full Transcript';
+ var _lead=(typeof ALL_LEADS!=='undefined'?ALL_LEADS:[]).find(function(l){return /^(fb|ig):/.test(String(c.phone||''))?l.phone===c.phone:String(l.phone||'').replace(/\D/g,'').slice(-10)===String(c.phone||'').replace(/\D/g,'').slice(-10);});
+ var _chan=/^fb:/.test(c.phone||'')?'Facebook':/^ig:/.test(c.phone||'')?'Instagram':'WhatsApp';
+ var _test=/\b(test|dummy)\b/i.test(String(c.name||'')+' '+String(c.status||''));
+ document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Channel:</b> '+_chan+(_test?' <b>(Test)</b>':'')+'<br><b>Agent:</b> '+esc(c.agent||'Unassigned')+'<br><b>Contact:</b> '+esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||'-'))+'<br><b>Requirement:</b> '+esc((_lead&&_lead.requirement)||c.need||'-')+'<br><b>Value:</b> '+esc(_lead&&_lead.value?('₹'+Number(_lead.value).toLocaleString('en-IN')):(c.value||'-'))+'<br><b>Status:</b> '+esc(c.status||'Open')+'<br><b>Result:</b> '+(/order confirm/i.test(c.status||'')||(_lead&&/order confirmed|delivered/i.test(_lead.status||''))?'Successful — order confirmed':'In progress')+'</div>'+((Array.isArray(c.msgs)&&c.msgs.length)?c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left;word-break:break-word"><b style="font-size:12px">'+esc(m[0]==='b'?'Kiara':m[0]==='a'?('Agent'+(m[1]?' '+m[1]:'')):'Customer')+' · '+_chan+'</b><br>'+esc(m[3])+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+esc(m[2]||'')+'</div></div></div>').join(''):'<p style="color:#6b7280;font-size:13px">No messages yet in this chat.</p>');
+ document.getElementById('transwin').style.display='grid';}
 document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
+</script>
+<script>
+/* Unified admin activity timeline (server-enforced Admin-only API):
+   notes, call/baat, WhatsApp/FB/IG chat, Kiara + test preview,
+   follow-up history and audit, per agent / per customer / date. */
+let _actCustomer='';
+async function loadAdminActivity(sel,from,to){
+ const host=document.getElementById('adminActivity');if(!host)return;
+ if(localStorage.getItem('pwc_role')!=='Admin'){host.innerHTML='';return;}
+ const agent=(sel&&sel!=='__adminheld')?sel:'';
+ const controls='<h4 style="margin:0 0 8px">Admin Activity Timeline</h4>'
+  +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'
+  +'<input id="actCustomer" placeholder="Search customer name or last 4 digits" value="'+esc(_actCustomer)+'" style="flex:1;min-width:200px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">'
+  +'<button class="btn" onclick="_actCustomer=document.getElementById(\'actCustomer\').value.trim();renderAgentHistory()">Search Customer</button></div>';
+ host.innerHTML=controls+'<p style="color:#6b7280;font-size:13px">Loading activity…</p>';
+ try{
+  const qs=new URLSearchParams({activity:'1',limit:'500'});
+  if(agent)qs.set('agent',agent);
+  if(_actCustomer)qs.set('customer',_actCustomer);
+  if(from)qs.set('from',from);if(to)qs.set('to',to);
+  const r=await fetch('/api/audit?'+qs.toString());
+  const j=await r.json().catch(function(){return{};});
+  if(!r.ok)throw new Error('activity');
+  const kindColor={note:'#2563eb',call:'#7c3aed',chat:'#059669',followup:'#f59e0b',audit:'#6b7280',test:'#db2777'};
+  let h=controls
+   +((j.errors&&j.errors.length)?'<div style="color:#b91c1c;font-weight:600;font-size:13px;margin-bottom:10px">⚠ Some activity could not load ('+esc(j.errors.join(', '))+'). This timeline may be incomplete — refresh or check the server.</div>':'')
+   +'<div style="color:#6b7280;font-size:13px;margin-bottom:10px">'+j.total+' activity item(s)'+(agent?' for '+esc(agent==='__unassigned'?'Unassigned':agent):' for all agents')+((from||to)?' in selected date range':'')+'. Notes, call/baat, WhatsApp/Facebook/Instagram chat, Kiara, test preview, follow-ups and audit in one place.'+(j.truncated?' Showing the newest window; narrow the date range for older activity.':'')+'</div>';
+  h+=(j.items||[]).map(function(it){
+   const when=it.at?new Date(it.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Time not recorded';
+   return '<div style="border:1px solid #eee9fb;border-left:5px solid '+(kindColor[it.kind]||'#6b7280')+';border-radius:12px;padding:11px 13px;margin-bottom:8px;background:#fff">'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>'+esc(it.customer)+'</b>'
+    +'<span class="bdg b-src">'+esc(it.label)+'</span>'
+    +(it.test?'<span class="bdg b-prev">Test / Preview</span>':'')
+    +'<span class="bdg b-agent">👤 '+esc(it.agent)+'</span>'
+    +'<span style="margin-left:auto;color:#6b7280;font-size:12.5px;white-space:nowrap">'+esc(when)+' IST</span></div>'
+    +(it.text?'<div style="font-size:13.5px;margin-top:6px;white-space:pre-wrap;word-break:break-word">'+esc(it.text)+'</div>':'')
+    +'<div style="color:#6b7280;font-size:12px;margin-top:4px">'+esc(it.channel)+(it.identity?' · '+esc(it.identity):'')+'</div></div>';}).join('')
+   ||'<p style="color:#6b7280">No activity in this selection yet.</p>';
+  host.innerHTML=h;
+ }catch(e){host.innerHTML=controls+'<p style="color:#dc2626;font-size:13px">Activity could not load. Check connection and try again.</p>';}
+}
 </script>
 <!-- Analytics dashboard: pivot tables + graphs, colour-coded. Real DB data only, no demo rows. -->
 <style>
@@ -465,7 +902,7 @@ table.an-pivot td:first-child{text-align:left;font-weight:700}
 table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid #5b21b6}
 .camp-clickable{cursor:pointer}
 tr.camp-clickable:hover td{background:#f5f3ff}
-div.camp-clickable{border-radius:8px;padding:2px 4px;margin-left:-4px;margin-right:-4px}
+div.camp-clickable{border-radius:8px;padding:6px 4px;margin-left:-4px;margin-right:-4px}
 div.camp-clickable:hover{background:#f5f3ff}
 .camp-clickable:focus-visible{outline:2px solid #7c3aed;outline-offset:-2px}
 .an-pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:11.5px;font-weight:800;white-space:nowrap}
@@ -478,7 +915,7 @@ div.camp-clickable:hover{background:#f5f3ff}
 #pipeBox .stage:nth-child(4){background:#dcfce7;border-color:#86efac}#pipeBox .stage:nth-child(4) b{color:#166534}
 #pipeBox .stage:nth-child(5){background:#d1fae5;border-color:#6ee7b7}#pipeBox .stage:nth-child(5) b{color:#065f46}
 </style>
-<div class="card" id="analytics"><h3>Business Dashboard</h3><div class="sub">Leads, orders, follow-ups and campaigns — graphs and pivot summaries from live CRM data.</div>
+<div class="card" id="analytics"><h3 id="dashboardRoleTitle">My Dashboard</h3><div class="sub">Leads, orders, follow-ups and campaigns — graphs and pivot summaries from live CRM data.</div>
 <div class="an-range" id="anRange">
 <button data-days="1" onclick="anSetRange(1,this)">Today</button>
 <button data-days="7" onclick="anSetRange(7,this)">Last 7 days</button>
@@ -499,9 +936,9 @@ div.camp-clickable:hover{background:#f5f3ff}
 <div class="an-grid">
 <div class="an-box"><h4>Lead Pipeline</h4><div class="sub">Every lead by stage — blue is new, green is confirmed, red needs attention</div><div id="anFunnel"></div></div>
 <div class="an-box"><h4>Follow-up Health</h4><div class="sub">Done, pending, due today and overdue</div><div id="anFu"></div></div>
-<div class="an-box" style="grid-column:1/-1"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
+<div class="an-box" style="grid-column:1/-1"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent — click an agent for the full report</div><div id="anAgents"></div></div>
 </div>
-<div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered.</div><div class="an-scroll" id="anPivotAgent"></div></div>
+<div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered. Click an agent row for the full report.</div><div class="an-scroll" id="anPivotAgent"></div></div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Source × Performance</h4><div class="sub">Which source brings orders, not just leads</div><div class="an-scroll" id="anPivotSource"></div></div>
 <div class="an-box" id="anCampaignBox"><h4>Pivot — Campaign Performance</h4><div class="sub">Spend, clicks, results and cost per result by campaign — click a campaign row for full details</div><div class="an-scroll" id="anPivotCampaign"></div></div>
 </div>
@@ -540,15 +977,15 @@ div.camp-clickable:hover{background:#f5f3ff}
 <button title="Photo/video sending is not available in the CRM yet" disabled aria-disabled="true" style="border:none;background:#f1ebff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:not-allowed;opacity:.45;flex-shrink:0">📎</button>
 <button title="Emoji" onclick="winEmoji()" style="border:none;background:#f1ebff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:pointer;flex-shrink:0">😊</button>
 <input id="winreply" placeholder="Type a message…" style="flex:1;min-width:0;padding:12px 14px;border:1px solid #e2ddf5;border-radius:24px;font:inherit" onkeydown="if(event.key==='Enter')winSend()">
-<button onclick="winSend()" style="border:none;background:#25d366;color:#fff;width:48px;height:48px;border-radius:50%;font-size:20px;cursor:pointer;flex-shrink:0;box-shadow:0 4px 14px rgba(37,211,102,.45)">➤</button></div>
+<button onclick="winSend()" aria-label="Send message" title="Send message" style="border:none;background:#00a884;color:#fff;width:48px;height:48px;border-radius:50%;font-size:20px;cursor:pointer;flex-shrink:0;box-shadow:0 4px 14px rgba(37,211,102,.45)">➤</button></div>
 </div></div>
 <script>
 function openWindow(i){openChat(i);const c=chats[i];if(!c)return;
-document.getElementById('winhead').innerHTML=`<button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:17px;cursor:pointer">←</button>
+document.getElementById('winhead').innerHTML=`<button onclick="closeWindow()" aria-label="Back to chat list" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:17px;cursor:pointer">←</button>
 <div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div>
 <div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div>
-<span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>${resumeBtn(c,i)}
-<button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:16px;cursor:pointer">✕</button>`;
+<span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Open'}</span>${resumeBtn(c,i)}
+<button onclick="closeWindow()" aria-label="Close chat" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:16px;cursor:pointer">✕</button>`;
 document.getElementById('winbody').innerHTML=document.getElementById('chatbody').innerHTML;
 const w=document.getElementById('chatwin');w.style.display='grid';
 document.getElementById('winbody').scrollTop=99999;}
@@ -567,12 +1004,12 @@ function winAttach(){alert('Photo/video sending is not available in the CRM yet.
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',abandonedcart:'Abandoned Carts',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':v==='abandonedcart'?'Incomplete Shopify checkouts and their recovery status.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Business Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',abandonedcart:'Abandoned Carts',reports:'Reports',newleads:'New Leads',agents:'Agents',mypassword:'My Password'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Business Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':v==='abandonedcart'?'Incomplete Shopify checkouts and their recovery status.':'Leads, follow-ups and orders at a glance.';
   
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
-  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','abandonedcart','reports','agents','newleads','rightsCard'].includes(c.id))dash.push(c);});
-  dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});['crmLegend','kpiExtra'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v==='dashboard'?'':'none');});window._crmView=v;
-  ['inbox','calls','shopify','settings','metaleads','abandonedcart','reports','agents','newleads'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
+  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','abandonedcart','reports','agents','newleads','rightsCard','mypassword'].includes(c.id))dash.push(c);});
+  dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});['crmLegend','kpiExtra'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v==='dashboard'?'':'none');});window._crmView=v;if(typeof paintDashboardTitles==='function')paintDashboardTitles();
+  ['inbox','calls','shopify','settings','metaleads','abandonedcart','reports','agents','newleads','mypassword'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
   window.scrollTo(0,0);
 }
 document.addEventListener('DOMContentLoaded',()=>showView('dashboard'));
@@ -592,9 +1029,9 @@ document.addEventListener('DOMContentLoaded',dbLoad);
 <script>
 function applyRole(){const role=localStorage.getItem('pwc_role');const name=localStorage.getItem('pwc_user');
 if(role!=='Agent')return;
-document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings|Agents|Shopify/.test(t))a.style.display='none';});
-document.querySelectorAll('.mnav').forEach(b=>{if(/Settings|Agents|Shopify/.test(b.textContent))b.style.display='none';});
-if(typeof chats!=='undefined'){const mine=chats.filter(c=>c.agent===name);chats.length=0;mine.forEach(c=>chats.push(c));if(typeof renderList==='function')renderList();}
+document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings/.test(t))a.style.display='none';});
+document.querySelectorAll('.mnav').forEach(b=>{if(/Settings/.test(b.textContent))b.style.display='none';});
+/* Server scope already returns own + Unassigned claimable chats; do not filter the pool away here. */
 }
 document.addEventListener('DOMContentLoaded',()=>setTimeout(applyRole,800));
 </script>
@@ -745,7 +1182,7 @@ async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_
 function renderNewLeads(){var fr=(document.getElementById('nlFrom')||{}).value||'',to=(document.getElementById('nlTo')||{}).value||'';var rows=ALL_LEADS.filter(function(l){var d=String(l.lead_date||'').slice(0,10);return l.source!=='Meta'&&(!fr||d>=fr)&&(!to||d<=to);});
  var el=document.getElementById('nlRows');if(!el)return;
  document.getElementById('nlCount').textContent=rows.length+' new leads';
- el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No new leads yet. Add one above.</td></tr>';}
+ el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">'+(localStorage.getItem('pwc_role')==='Agent'?'No leads are assigned to you yet. Unassigned leads are distributed to agents automatically by department, priority and daily cap — check Meta and Leads for your assigned leads, or add a lead above.':'No new leads yet. Add one above.')+'</td></tr>';}
 async function addNewLead(){if(!can('add_lead')){alert('You do not have permission to add leads. Ask admin.');return;}
  var body={name:document.getElementById('nlName').value.trim(),phone:document.getElementById('nlPhone').value.trim(),
  requirement:document.getElementById('nlReq').value.trim(),source:document.getElementById('nlSource').value.trim()||'Manual',
@@ -765,7 +1202,7 @@ function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l
  +fld('Status (New / In Conversation / Order Confirmed / Delivered / Lost)','status','edit_status',l.status)
  +'<label style="font-size:13px;font-weight:600">Assigned Agent</label><select id="le_agent" '+(can('assign_agent')?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px"><option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('')+'</select>'
  +fld('Order Value (₹)','value','edit_value',l.value)
- +'<label style="font-size:13px;font-weight:600">Notes / Activity</label><textarea id="le_notes" rows="4" '+(can('edit_notes')?'':'disabled')+' style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px;box-sizing:border-box">'+esc(l.notes||'')+'</textarea>'
+ +'<label style="font-size:13px;font-weight:600">Notes / Activity (history is append-only)</label><textarea id="le_notes" rows="4" readonly style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin:4px 0 10px;box-sizing:border-box">'+esc(l.notes||'')+'</textarea>'
  +'<label style="font-size:13px;font-weight:600">Add Agent Note</label><div style="display:flex;gap:8px;margin:4px 0 12px"><input id="le_agentnote" placeholder="Write a note for this lead" style="flex:1;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;min-width:0"><button class="btn" onclick="addLeadNote('+id+')">Save Note</button></div>'
  +'</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="saveLeadEdit('+id+')">Save</button>'
  +(/^(fb|ig):/.test(String(l.phone||''))?'<span style="color:#6b7280;font-size:13px;align-self:center">'+(String(l.phone).indexOf('fb:')===0?'Facebook':'Instagram')+' customer — reply from the Inbox (not a phone number).</span>':'<a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+String(l.phone).replace(/[^0-9]/g,'')+'">WhatsApp</a>')
@@ -774,14 +1211,13 @@ function leadEdit(id){var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l
  +(localStorage.getItem('pwc_role')==='Admin'?'<button class="btn" style="background:#dc2626;color:#fff" onclick="deleteLead('+id+')">Delete Lead (Admin)</button>':'')
  +'<button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 async function addLeadNote(id){var l=ALL_LEADS.find(function(x){return x.id===id;});var inp=document.getElementById('le_agentnote');var note=(inp?inp.value:'').trim();if(!l||!note){alert('Write a note first.');return;}
- var stamp=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
- var entry='['+stamp+'] Note: '+note+' — by '+(localStorage.getItem('pwc_user')||'Team');
- var notes=(l.notes?String(l.notes).replace(/\s+$/,'')+'\n':'')+entry;
- var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes:notes})});
- if(!r.ok){var j=await r.json().catch(function(){return{};});alert(j.error||'Note could not be saved. Try again.');return;}
- l.notes=notes;var nf=document.getElementById('le_notes');if(nf)nf.value=notes;if(inp)inp.value='';alert('Note saved.');}
+ var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({append_note:note})});
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){alert(j.error||'Note could not be saved. Try again.');return;}
+ if(Array.isArray(j)&&j[0]&&typeof j[0].notes==='string')l.notes=j[0].notes;
+ leadEdit(id);alert('Note saved.');}
 async function saveLeadEdit(id){var body={};
- [['requirement','edit_requirement'],['status','edit_status'],['agent','assign_agent'],['notes','edit_notes']].forEach(function(f){if(can(f[1]))body[f[0]]=document.getElementById('le_'+f[0]).value;});
+ [['requirement','edit_requirement'],['status','edit_status'],['agent','assign_agent']].forEach(function(f){if(can(f[1]))body[f[0]]=document.getElementById('le_'+f[0]).value;});
  if(can('edit_value'))body.value=parseFloat(document.getElementById('le_value').value)||0;
  var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(!r.ok){var j=await r.json().catch(function(){return{};});alert(j.error||'Lead could not be saved. Try again.');return;}
@@ -853,8 +1289,8 @@ document.addEventListener('DOMContentLoaded',function(){
 async function addLeadFollowup(id){var l=ALL_LEADS.find(function(x){return x.id===id;});
  var dt=document.getElementById('le_followup').value;if(!dt){alert('Select follow-up date and time.');return;}
  await fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({name:l.name+' ('+l.phone+')',phone:l.phone,agent:l.agent||localStorage.getItem('pwc_user')||'',time:fuLocalToISO(dt),note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
- alert('Follow-up reminder set. You will be reminded 5 minutes before.');}
+ body:JSON.stringify({name:l.name+' ('+l.phone+')',phone:l.phone,agent:l.agent||'',time:fuLocalToISO(dt),note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
+ alert('Follow-up reminder set for '+(l.agent||'Unassigned')+'. Reminder goes 5 minutes before.');}
 async function deleteLead(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can delete a lead.');return;}
  if(!confirm('Delete this lead permanently?'))return;
  await fetch('/api/db?table=crm_leads&id='+id,{method:'DELETE'});
@@ -876,8 +1312,8 @@ function fuReplied(x){var created=Date.parse(x.created_at||'');
 var _renderFu=renderFu;
 renderFu=function(){var f=fuData();var el=document.getElementById('fuList');if(!el)return;
  el.innerHTML=f.length?f.map(function(x,i){var ok=fuReplied(x);
- return '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+fuDisplay(x.time)+' IST'+(ok?'':' | Reply to the customer first (WhatsApp, Facebook or Instagram) to enable Mark Done')+'</div></div>'
- +(x.done?'<span>Done</span>':'<button class="btn" '+(ok?'':'disabled style="opacity:.45;cursor:not-allowed"')+' onclick="doneFu('+i+')">Mark Done</button>')+'</div>';}).join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';};
+ return '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(fuAgentLabel(x))+' | '+fuDisplay(x.time)+' IST'+(ok?'':' | Reply to the customer first (WhatsApp, Facebook or Instagram) to enable Mark Done')+'</div></div>'
+ +(x.done?'<span>Done</span>':'<button class="btn" '+(ok?'':'disabled style="opacity:.45;cursor:not-allowed"')+' onclick="doneFu('+i+')">Mark Done</button>')+'</div>';}).join(''):'<p style="color:#6b7280">No follow-ups yet. Follow-ups are created automatically when a lead is assigned to you.</p>';};
 var _doneFu=doneFu;
 doneFu=function(i){var f=fuData();if(!fuReplied(f[i])){alert('Reply to the customer first (WhatsApp, Facebook or Instagram). Mark Done will enable after your reply is recorded.');return;}_doneFu(i);};
 document.addEventListener('DOMContentLoaded',function(){loadAgentMsgs();setInterval(loadAgentMsgs,30000);});
@@ -932,7 +1368,7 @@ metaSub=function(which){
 async function renderFuTab(){var el=document.getElementById('fuTabRows');if(!el)return;
  var fus=await (await fetch('/api/db?table=crm_followups')).json();
  el.innerHTML=(fus||[]).map(function(f){return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600">'+esc(f.name)+'</td><td>'+fuDisplay(f.time)+' IST'+'</td><td>'+esc(f.agent||'')+'</td><td>'+esc((f.note||'').replace(/ \[(reminded|escalated):[^\]]*\]/g,''))+'</td><td>'+(f.done?'Done':'Pending')+'</td></tr>';}).join('')
- ||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No follow-ups yet.</td></tr>';}
+ ||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No follow-ups yet. Follow-ups are created automatically when a lead is assigned to you, and you can add one from the Dashboard.</td></tr>';}
 document.addEventListener('DOMContentLoaded',function(){
  var host=document.getElementById('metaCampaignsPanel');if(!host||document.getElementById('metaFuPanel'))return;
  var d=document.createElement('div');d.id='metaFuPanel';d.style.display='none';
@@ -940,7 +1376,7 @@ document.addEventListener('DOMContentLoaded',function(){
  host.parentNode.appendChild(d);});
 </script>
 <script>
-function alertSound(){try{if(navigator.vibrate)navigator.vibrate([300,100,300,100,500]);
+function alertSound(){if(isQuietHoursIST())return;try{if(navigator.vibrate)navigator.vibrate([300,100,300,100,500]);
  var ctx=new (window.AudioContext||window.webkitAudioContext)();var o=ctx.createOscillator();var g=ctx.createGain();
  o.connect(g);g.connect(ctx.destination);o.frequency.value=880;g.gain.value=0.15;o.start();
  setTimeout(function(){o.frequency.value=660;},250);setTimeout(function(){o.stop();},600);}catch(e){}}
@@ -948,7 +1384,7 @@ var _sa2=showAlert;showAlert=function(m){alertSound();_sa2(m);};
 async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can edit follow-ups.');return;}
  var fus=await (await fetch('/api/db?table=crm_followups')).json();var f=fus.find(function(x){return x.id===id;});if(!f)return;
  var note=prompt('Follow-up note',f.note||'');if(note===null)return;
- var agent=prompt('Assigned agent (current team: '+agentNames().join(', ')+' — blank = Unassigned)',f.agent||'');if(agent===null)return;
+ var agent=prompt('Assigned agent (current team: '+agentNames().join(', ')+' — blank = Unassigned)',agentNames().indexOf(f.agent)>=0?f.agent:'');if(agent===null)return;
  agent=agent.trim();if(agent&&agentNames().indexOf(agent)<0){alert(agent+' is not a current team member. Follow-up was not changed.');return;}
  var time=prompt('Follow-up time IST (YYYY-MM-DDTHH:MM)',fuLocalInput(f.time));if(time===null)return;
  await fetch('/api/db?table=crm_followups&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},
@@ -1056,15 +1492,37 @@ document.addEventListener('DOMContentLoaded',renderReport);
   d.innerHTML=d.innerHTML.replace(/ \[(reminded|escalated):[^\]]*\]/g,'');
      d.style.background=x.done?GREEN:(parseFuTime(x.time)<now?RED:'');});};
  renderFuTab=async function(){var el=document.getElementById('fuTabRows');if(!el)return;
+   var panel=document.getElementById('metaFuPanel');
+   if(panel&&!document.getElementById('fuTabAgent')){
+     var bar=document.createElement('div');
+     bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center';
+     bar.innerHTML='<label style="font-size:13px;font-weight:700;color:#4c1d95">Agent <select id="fuTabAgent" onchange="renderFuTab()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All agents</option></select></label>'
+      +'<input id="fuTabSearch" oninput="renderFuTab()" placeholder="Search customer" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;flex:1;min-width:160px">'
+      +'<select id="fuTabSort" onchange="renderFuTab()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="due">Sort: due time</option><option value="created">Sort: created</option><option value="done">Sort: done time</option></select>';
+     panel.insertBefore(bar,panel.firstChild);}
    var fus=await (await fetch('/api/db?table=crm_followups')).json();var now=Date.now();
+   fus=Array.isArray(fus)?fus:[];
+   var sel=document.getElementById('fuTabAgent');
+   if(sel){var cur=sel.value;var _admins={};usersDB().forEach(function(u){if(u.role==='Admin')_admins[String(u.name||'').trim()]=1;});
+     var names=[...new Set(fus.map(function(f){return f.agent;}).filter(function(a){return a&&!_admins[String(a).trim()];}))];
+     sel.innerHTML='<option value="">All agents</option>'+names.map(function(n){return '<option'+(n===cur?' selected':'')+'>'+esc(n)+'</option>';}).join('');}
+   var af=sel?sel.value:'',q=((document.getElementById('fuTabSearch')||{}).value||'').toLowerCase();
+   var sort=(document.getElementById('fuTabSort')||{}).value||'due';
+   fus=fus.filter(function(f){return (!af||f.agent===af)&&(!q||String(f.name||'').toLowerCase().includes(q));});
+   fus.sort(function(a,b){
+     var ka=sort==='created'?Date.parse(a.created_at||'')||0:sort==='done'?Date.parse(a.done_at||'')||0:parseFuTime(a.time)||0;
+     var kb=sort==='created'?Date.parse(b.created_at||'')||0:sort==='done'?Date.parse(b.done_at||'')||0:parseFuTime(b.time)||0;
+     return (a.done?1:0)-(b.done?1:0)||ka-kb;});
    var admin=localStorage.getItem('pwc_role')==='Admin';
-   el.innerHTML=(fus||[]).map(function(f){
+   var fmt=function(v){return v?new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' IST':'—';};
+   el.innerHTML=fus.map(function(f){
      var missed=!f.done&&parseFuTime(f.time)<now;
      var bg=f.done?GREEN:(missed?RED:'');
      var label=f.done?'Done':(missed?'Missed':'Pending');
+     var hist=String(f.note||'').replace(/ \[(reminded|escalated):([^\]]*)\]/g,function(m,k,t){return ' ['+(k==='reminded'?'Reminded':'Escalated to admin')+' '+fmt(t)+']';});
      var actions=admin?'<button class="btn" style="padding:4px 8px;font-size:12px" onclick="editFuTab('+f.id+')">Edit</button> <button class="btn" style="padding:4px 8px;font-size:12px" onclick="deleteFuTab('+f.id+')">Delete</button>':'';
-     return '<tr style="border-top:1px solid #eee;background:'+bg+'"><td style="padding:6px 8px;font-weight:600">'+esc(f.name)+'</td><td style="padding:6px 8px">'+fuDisplay(f.time)+' IST'+'</td><td style="padding:6px 8px">'+esc(f.agent||'')+'</td><td style="padding:6px 8px">'+esc((f.note||'').replace(/ \[(reminded|escalated):[^\]]*\]/g,''))+'</td><td style="padding:6px 8px">'+label+'</td><td style="padding:6px 8px;white-space:nowrap">'+actions+'</td></tr>';}).join('')
-   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No follow-ups yet.</td></tr>';};
+     return '<tr style="border-top:1px solid #eee;background:'+bg+'"><td style="padding:6px 8px;font-weight:600">'+esc(f.name)+'</td><td style="padding:6px 8px;font-size:12.5px">Created: '+fmt(f.created_at)+'<br>Due: '+fuDisplay(f.time)+' IST'+(f.done?'<br>Done: '+fmt(f.done_at):'')+'</td><td style="padding:6px 8px">'+esc(fuAgentLabel(f))+'</td><td style="padding:6px 8px">'+esc(hist)+'</td><td style="padding:6px 8px">'+label+'</td><td style="padding:6px 8px;white-space:nowrap">'+actions+'</td></tr>';}).join('')
+   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No follow-ups match. Follow-ups are created automatically when a lead is assigned to you.</td></tr>';};
 })();
 </script>
 <!-- builder-20270101 UI: colour system + legend, repeating reminders, call log/disposition,
@@ -1271,7 +1729,13 @@ renderFuTab=async function(){await _renderFuTab2();
 
 /* ---------- reminders: repeat every 2 min until done, accurate text ---------- */
 checkFu=function(){
- var now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,
+ var now=Date.now();
+ /* Quiet hours: no sound/vibration/Notification and NO alerted marker
+    is written at night, so an overdue follow-up alerts on the first
+    check at/after 09:00 IST instead of being marked already-alerted.
+    The silent list refresh below still runs. */
+ if(isQuietHoursIST(now)){if(typeof renderFu==='function')renderFu();return;}
+ var rem=(+localStorage.getItem('pwc_remmin')||5)*60000,
      escMs=(+localStorage.getItem('pwc_escmin')||10)*60000,REPEAT=120000;
  var alerted=fuAlerted(),changed=false;
  fuData().forEach(function(x){if(x.done)return;var t=parseFuTime(x.time);if(!t)return;
@@ -1314,13 +1778,14 @@ leadEdit=function(id){_leadEdit(id);
  var box=document.createElement('div');box.id='le_calllog';
  box.style.cssText='border:1px solid #e7e1f8;border-radius:12px;padding:12px;margin:12px 0;background:#fbfaff';
  var acts=String(l.notes||'').split('\n').filter(function(s){return /^\[/.test(s.trim());});
- box.innerHTML=isChannelId(l.phone)
-  ?'<b style="font-size:13.5px">'+esc(channelLabel(l.phone))+'</b><div style="color:#6b7280;font-size:12.5px;margin-top:6px">No phone number for this customer. Reply from the Inbox; your reply unlocks Mark Done.</div>'
-  :'<b style="font-size:13.5px">📞 Call customer &amp; log outcome</b>'
- +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">'+callBtn(l.phone,'Call '+esc(normPhone(l.phone)||l.phone))+waBtn(l.phone,'WhatsApp')+'</div>'
+ box.innerHTML=(isChannelId(l.phone)
+  ?'<b style="font-size:13.5px">'+esc(channelLabel(l.phone))+'</b><div style="color:#6b7280;font-size:12.5px;margin-top:6px">No phone number for this customer. Reply from the Inbox; your reply unlocks Mark Done. You can still log the conversation summary below.</div>'
+  :'<b style="font-size:13.5px">📞 Call customer &amp; log outcome</b>')
+ +(isChannelId(l.phone)?'':'<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">'+callBtn(l.phone,'Call '+esc(normPhone(l.phone)||l.phone))+waBtn(l.phone,'WhatsApp')+'</div>')
  +'<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="le_disp" style="flex:1;min-width:170px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">'
  +['Connected — interested','Connected — price quoted','Connected — order confirmed','Not answered','Busy / call later','Callback requested','Wrong number','Not interested'].map(function(o){return '<option>'+o+'</option>';}).join('')
  +'</select><button class="btn" onclick="logCall('+id+')">Save Call Log</button></div>'
+ +'<input id="le_baat" placeholder="Baat summary — what was discussed on the call / chat" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;margin-top:8px;box-sizing:border-box">'
  +'<div style="color:#6b7280;font-size:12.5px;margin-top:8px">Saving adds a timestamped entry to Notes / activity timeline below. It does not unlock Mark Done — only a real recorded reply (WhatsApp, Facebook or Instagram) does.</div>'
  +(acts.length?'<div style="margin-top:10px"><b style="font-size:13px">Activity timeline</b>'+acts.slice().reverse().map(function(a){return '<div style="font-size:13px;padding:6px 0;border-bottom:1px solid #f0ecfb">• '+esc(a)+'</div>';}).join('')+'</div>':'');
  var saveBtn=body.querySelector('button.btn');
@@ -1330,17 +1795,15 @@ leadEdit=function(id){_leadEdit(id);
 window.logCall=async function(id){
  var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l)return;
  var disp=document.getElementById('le_disp').value;
- var stamp=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
- var entry='['+stamp+'] Call: '+disp+' — by '+(localStorage.getItem('pwc_user')||'Team');
- var notes=(l.notes?String(l.notes).replace(/\s+$/,'')+'\n':'')+entry;
- var body={notes:notes};
+ var baat=(document.getElementById('le_baat')||{}).value||'';
+ var body={append_call:{disposition:disp,summary:baat.trim()}};
  if(disp==='Connected — order confirmed')body.status='Order Confirmed';
  if(disp==='Not interested'||disp==='Wrong number')body.status='Lost';
  var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- if(!r.ok){alert('Call log could not save. Check connection and try again.');return;}
- l.notes=notes;if(body.status)l.status=body.status;
- var nf=document.getElementById('le_notes');if(nf)nf.value=notes;
- var sf=document.getElementById('le_status');if(sf&&body.status)sf.value=body.status;
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){alert(j.error||'Call log could not save. Check connection and try again.');return;}
+ if(Array.isArray(j)&&j[0]){if(typeof j[0].notes==='string')l.notes=j[0].notes;if(j[0].status)l.status=j[0].status;}
+ leadEdit(id);
  alert('Call logged: '+disp);
  if(typeof loadLeadsDB==='function')loadLeadsDB();
 };
@@ -1563,7 +2026,8 @@ function anBars(series,color,fmt){
 function anHBars(items){
   var max=Math.max.apply(null,items.map(function(x){return x.value;}).concat([1]));
   return items.map(function(x){
-    return '<div class="an-hbar"><span>'+esc(x.label)+'</span>'
+    var click=x.onclick?' class="an-hbar camp-clickable" tabindex="0" role="button" aria-label="'+esc(x.aria||('View '+x.label))+'" onclick="'+x.onclick+'" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"':' class="an-hbar"';
+    return '<div'+click+'><span>'+esc(x.label)+'</span>'
       +'<span class="track"><span class="fill" style="display:block;width:'+Math.max(1,Math.round(x.value*100/max))+'%;background:'+x.color+'"></span></span>'
       +'<b>'+esc(x.text)+'</b></div>';
   }).join('')||'<div class="an-empty">No data yet.</div>';
@@ -1657,16 +2121,19 @@ function anRender(){
 
   /* Agent leaderboard + pivot */
   var piv=anPivotAgent(leads);
+  globalThis._anAgentRows=piv.rows.map(function(r){return r.agent;});
   document.getElementById('anAgents').innerHTML=piv.rows.length?anHBars(piv.rows.map(function(r,i){
     return{label:r.agent,value:r.total,color:r.agent==='Unassigned'?'#dc2626':AN_PALETTE[i%AN_PALETTE.length],
-      text:r.total+' · '+anPct(r.converted,r.total)+'%'};
+      text:r.total+' · '+anPct(r.converted,r.total)+'%',
+      onclick:'openAgentReport(window._anAgentRows['+i+'])',
+      aria:'View agent report: '+r.agent};
   })):'<div class="an-empty">No leads in this range.</div>';
   var maxCell=Math.max.apply(null,piv.rows.reduce(function(a,r){return a.concat(piv.statuses.map(function(s){return r.cells[s];}));},[1]));
   document.getElementById('anPivotAgent').innerHTML=piv.rows.length
     ?'<table class="an-pivot"><thead><tr><th>Agent</th>'+piv.statuses.map(function(s){return '<th>'+esc(s)+'</th>';}).join('')
       +'<th>Total</th><th>Conversion</th><th>Value</th></tr></thead><tbody>'
-      +piv.rows.map(function(r){
-        return '<tr><td>'+(r.agent==='Unassigned'?'<span class="an-pill" style="background:#fee2e2;color:#991b1b">Unassigned</span>':esc(r.agent))+'</td>'
+      +piv.rows.map(function(r,ri){
+        return '<tr class="camp-clickable" tabindex="0" role="button" aria-label="View agent report: '+esc(r.agent)+'" onclick="openAgentReport(window._anAgentRows['+ri+'])" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><td>'+(r.agent==='Unassigned'?'<span class="an-pill" style="background:#fee2e2;color:#991b1b">Unassigned</span>':esc(r.agent))+'</td>'
           +piv.statuses.map(function(s){return '<td style="'+anHeat(r.cells[s],maxCell)+'">'+(r.cells[s]||'—')+'</td>';}).join('')
           +'<td><b>'+r.total+'</b></td><td>'+anPct(r.converted,r.total)+'%</td><td>'+anMoney(r.value)+'</td></tr>';
       }).join('')
@@ -1770,6 +2237,9 @@ function refreshAll(force){
   if(typeof loadDBAll==='function')loadDBAll();
   if(typeof loadChatsDB==='function')loadChatsDB();
   if(window._crmView==='abandonedcart'&&typeof loadAbandonedCarts==='function')loadAbandonedCarts();
+  var _fuPanel=document.getElementById('metaFuPanel');
+  if(_fuPanel&&_fuPanel.style.display!=='none'&&typeof renderFuTab==='function')renderFuTab();
+  if(window._crmView==='agents'&&typeof renderAgentsView==='function'){_agFetchAt=0;renderAgentsView();}
   if(typeof renderReport==='function')renderReport();
   if(typeof applyRole==='function')applyRole();
   populateFuAgents();
@@ -1777,10 +2247,8 @@ function refreshAll(force){
 function populateFuAgents(){
   var sel=document.getElementById('fuAgent'); if(!sel)return;
   var agents=usersDB().filter(function(u){return u.role==='Agent';}).map(function(u){return u.name;});
-  var me=localStorage.getItem('pwc_user')||'';
-  if(!agents.length&&me)agents=[me];
   var cur=sel.value;
-  sel.innerHTML=agents.map(function(a){return '<option>'+esc(a)+'</option>';}).join('');
+  sel.innerHTML='<option value="">Unassigned</option>'+agents.map(function(a){return '<option>'+esc(a)+'</option>';}).join('');
   if(cur&&agents.indexOf(cur)>=0)sel.value=cur;
 }
 /* per-view data refresh on every tab click (no stale tabs) */
@@ -1825,6 +2293,9 @@ renderList=function(){
     var last=c.msgs&&c.msgs.length?c.msgs[c.msgs.length-1]:null;
     if(chatFilter==='kiara')return c.msgs&&c.msgs.some(function(m){return m[0]==='b';});
     if(chatFilter==='agent')return !!c.agent;
+    if(chatFilter==='unassigned')return !c.agent;
+    var _af=(document.getElementById('chatAgentFilter')||{}).value||'';
+    if(_af&&c.agent!==_af)return false;
     if(chatFilter==='pending')return last&&last[0]==='c';
     return true;});
   chats.length=0;filtered.forEach(function(c){chats.push(c);});
@@ -1834,7 +2305,12 @@ renderList=function(){
   document.querySelectorAll('#chatlist>div').forEach(function(el,i){
     var c=filtered[i]; if(c)el.onclick=function(){openWindow(keep.indexOf(c));};});
   if(!filtered.length)document.getElementById('chatlist').innerHTML=
-    '<div style="padding:16px;color:#6b7280;font-size:13px">No chats match. New WhatsApp, Facebook and Instagram messages appear here automatically.</div>';
+    '<div style="padding:16px;color:#6b7280;font-size:13px">'+
+    (chatFilter==='unassigned'
+      ?'No unassigned chats. New customer messages that need an agent will appear here for claiming.'
+      :localStorage.getItem('pwc_role')==='Agent'
+        ?'No chats assigned to you yet. Unassigned chats appear here too — open one and tap Claim Chat, or simply reply and it becomes yours. New WhatsApp, Facebook and Instagram messages appear automatically.'
+        :'No chats match. New WhatsApp, Facebook and Instagram messages appear here automatically.')+'</div>';
 };
 loadChatsDB=async function(){
   try{
@@ -1847,24 +2323,34 @@ loadChatsDB=async function(){
     .forEach(function(m){
       var who=m.sender==='customer'?'c':(m.sender==='kiara'||m.sender==='priya')?'b':'a'; /* 'priya' = legacy bot sender value in old crm_messages rows (pre-Kiara rename); new writes use 'kiara' */
       var t=m.created_at?new Date(m.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
-      (byPhone[m.phone]=byPhone[m.phone]||[]).push([who,m.agent||'',t,m.body||m.text||'']);
+      var _k=/^(fb|ig):/.test(String(m.phone||''))?m.phone:('ph:'+String(m.phone||'').replace(/\D/g,'').slice(-10));
+      (byPhone[_k]=byPhone[_k]||[]).push([who,m.agent||'',t,m.body||m.text||'',m.phone,m.created_at||'']);
     });
     var openPhone=chats[cur]?chats[cur].phone:null;
     chats.length=0;
-    rows.slice().sort(function(a,b){return String(b.updated_at||'').localeCompare(String(a.updated_at||''));})
+    var _seenChat={};
+    rows.slice().sort(function(a,b){
+      var aa=String(a.agent||'').trim()?0:1,bb=String(b.agent||'').trim()?0:1;
+      return aa-bb||String(b.updated_at||'').localeCompare(String(a.updated_at||''));})
     .forEach(function(r){
-      var ms=byPhone[r.phone]||[];
+      var _ck=/^(fb|ig):/.test(String(r.phone||''))?r.phone:('ph:'+String(r.phone||'').replace(/\D/g,'').slice(-10));
+      if(_seenChat[_ck])return;_seenChat[_ck]=1;
+      var ms=byPhone[/^(fb|ig):/.test(String(r.phone||''))?r.phone:('ph:'+String(r.phone||'').replace(/\D/g,'').slice(-10))]||[];
       var last=ms.length?ms[ms.length-1]:null;
       chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',
         msgs:ms,unread:(r.status==='Needs Human'||(last&&last[0]==='c'))?1:0,
-        time:last?last[2]:'',need:r.last_message||'',value:'-'});
+        time:last?last[2]:'',timeRaw:last?(last[5]||''):'' ,need:r.last_message||'',value:'-'});
     });
+    var _sel=document.getElementById('chatAgentFilter');
+    if(_sel){var _cur=_sel.value;var _names=[...new Set(chats.map(function(c){return c.agent;}).filter(Boolean))];
+     _sel.innerHTML='<option value="">All agents</option>'+_names.map(function(n){return '<option'+(n===_cur?' selected':'')+'>'+esc(n)+'</option>';}).join('');
+     _sel.style.display=localStorage.getItem('pwc_role')==='Admin'?'':'none';}
     if(openPhone){var i=chats.findIndex(function(c){return c.phone===openPhone;});if(i>=0)cur=i;}
     renderList();
     if(chats.length&&window._crmView==='inbox')openChat(Math.min(cur,chats.length-1));
     if(!chats.length){
       document.getElementById('chathead').innerHTML='<b>No chats yet</b>';
-      document.getElementById('chatbody').innerHTML='<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">Customer messages from WhatsApp, Facebook and Instagram will appear here.</div>';
+      document.getElementById('chatbody').innerHTML='<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">'+(localStorage.getItem('pwc_role')==='Agent'?'No chats are assigned to you yet, and there are no unassigned chats to claim. New customer messages will appear here automatically.':'Customer messages from WhatsApp, Facebook and Instagram will appear here.')+'</div>';
       document.getElementById('custinfo').innerHTML='';
     }
   }catch(e){}
@@ -1905,11 +2391,36 @@ sendReply=async function(){var i=document.getElementById('reply');
 winSend=async function(){var i=document.getElementById('winreply');
   if(await crmSend(i.value)){i.value='';openWindow(cur);}};
 quick=function(b){document.getElementById('reply').value=b.textContent.trim();document.getElementById('reply').focus();};
-/* channel label in customer panel */
+/* Claim an unassigned shared-inbox chat (server-guarded: one winner).
+   Replying to an unassigned chat also claims it automatically. */
+async function claimChat(id){
+  var c=chats.find(function(x){return x.id===id;}); if(!c||!c.id)return;
+  var r=await fetch('/api/db?table=crm_chats&id='+encodeURIComponent(c.id),
+    {method:'PATCH',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({claim:true})});
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok){alert(j.error||'This chat could not be claimed. Refresh the inbox.');await loadChatsDB();return;}
+  c.agent=localStorage.getItem('pwc_user')||c.agent;
+  await loadChatsDB();
+  var idx=chats.findIndex(function(x){return x.id===c.id;});
+  if(idx>=0)openChat(idx);
+}
+/* channel label in customer panel + Claim button for unassigned chats */
 var _ocFix=openChat;
 openChat=function(i){_ocFix(i);var c=chats[i];if(!c)return;
   var info=document.getElementById('custinfo');
-  if(info)info.innerHTML=info.innerHTML.replace('Source:</b> WhatsApp','Source:</b> '+chatChannel(c));};
+  if(info)info.innerHTML=info.innerHTML.replace('Source:</b> WhatsApp','Source:</b> '+chatChannel(c));
+  if(!c.agent&&localStorage.getItem('pwc_role')==='Agent'){
+    var head=document.getElementById('chathead');
+    if(head&&!document.getElementById('claimChatBtn')){
+      var b=document.createElement('button');
+      b.id='claimChatBtn';b.className='btn';b.textContent='Claim Chat';
+      head.style.flexWrap='wrap';
+      b.style.cssText='padding:8px 14px;font-size:13px;white-space:nowrap;margin-left:auto';
+      b.onclick=function(){claimChat(c.id);};
+      head.appendChild(b);
+    }
+  }};
 /* admin sync tools in Settings: Meta backfill + webhook subscription */
 async function adminBackfill(){
   var fid=prompt('Meta Instant Form ID to import leads from:','4274969532802667');
@@ -2287,7 +2798,7 @@ async function loadAbandonedCarts(){
     document.getElementById('cartSummary').innerHTML=
       cartBadge('wait','● Waiting: '+counts.waiting)+' '+cartBadge('ok','✓ Kiara Sent: '+counts.sent)+' '+
       cartBadge('prog','◐ Agent Assigned: '+counts.assigned)+' '+cartBadge('closed','✓✓ Converted: '+counts.converted);
-    if(!rows.length){box.innerHTML='<tr><td colspan="9" style="padding:14px;color:#6b7280">No abandoned carts yet. New incomplete Shopify checkouts will appear here automatically.</td></tr>';}
+    if(!rows.length){box.innerHTML='<tr><td colspan="9" style="padding:14px;color:#6b7280">'+(localStorage.getItem('pwc_role')==='Agent'?'No abandoned carts are assigned to you yet. When a checkout is left incomplete, it is assigned to an agent automatically and will appear here with a follow-up reminder.':'No abandoned carts yet. New incomplete Shopify checkouts will appear here automatically.')+'</td></tr>';}
     else box.innerHTML=rows.map(function(r){
       var when=r.abandoned_at?new Date(r.abandoned_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' IST':'-';
       var closed=['converted','cancelled','expired'].indexOf(r.status)>=0;
@@ -2358,9 +2869,9 @@ async function downloadMetaExcel(){
  if(msg)msg.textContent=r.ok?'Request sent. After admin approval, download once from Reports (valid 24 hours).':(j.error||'Request could not be sent. Try again.');
  if(r.ok&&typeof loadReports==='function')loadReports();
 }
-/* WhatsApp Integrate / Status + Kiara preview. Status comes from the
+/* WhatsApp Integrate / Status + Kiara preview test. Status comes from the
    server as configured/not-configured only — no number is ever shown,
-   the official number is untouched, and the preview sends nothing. */
+   the official number is untouched, and the preview test sends nothing. */
 function whatsappStatusText(t){
  document.querySelectorAll('.whatsappStatusBox').forEach(function(el){el.textContent=t;});
 }
@@ -2381,8 +2892,16 @@ async function whatsappIntegrateStatus(){
    +'. Official number untouched; no number is displayed.');
  }catch(e){whatsappStatusText('WhatsApp status could not be checked. Check connection and try again.');}
 }
-function kiaraPreview(){
- whatsappStatusText('Kiara Preview (nothing was sent): Customer: "Hoodie price?" · Kiara: "Hello! I am Kiara from Print Well Co. Hoodie price depends on quantity — how many pieces do you need?" This is a preview only; real chats arrive in the shared inbox above.');
+async function kiaraPreviewTest(){
+ if(localStorage.getItem('pwc_role')!=='Admin'){
+  whatsappStatusText('Kiara test preview is admin-only. Your real customer chats appear in the shared inbox.');
+  return;}
+ try{
+  var r=await fetch('/api/audit?activity=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({test:true})});
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok)throw new Error('test');
+  whatsappStatusText(j.label+' Recorded in the admin activity timeline. '+j.preview);
+ }catch(e){whatsappStatusText('Kiara test preview could not be recorded. Check connection and try again. Nothing was sent.');}
 }
 </script>
 <script>
@@ -2403,8 +2922,9 @@ function adBucket(l){var s=adStatus(l).toLowerCase();
  if(s==='in conversation'||s==='preview sent')return 'inProgress';
  if(s==='lost')return 'lost';
  return 'unattended';} /* New / empty / unknown stage = not yet worked */
-function adFuTime(f){var t=String((f&&f.time)||'');
- if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t))t+=(t.length===16?':00':'')+'+05:30';
+function adFuTime(f){var t=String((f&&f.time)||'').trim().replace(' ','T');
+ if(/^\d{4}-\d{2}-\d{2}$/.test(t))t+='T00:00:00+05:30';
+ else if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t))t+=(t.length===16?':00':'')+'+05:30';
  var ms=Date.parse(t);return isNaN(ms)?0:ms;}
 function adISTDay(ms){return ms?new Date(ms+19800000).toISOString().slice(0,10):'';}
 function adCleanNote(n){return String(n||'').replace(/ \[(reminded|escalated):[^\]]*\]/g,'').trim();}
@@ -2501,7 +3021,9 @@ function adCompute(leads,followups,users,role,me,now){
  var pending=followups.filter(function(f){return !f.done;}).slice()
   .sort(function(a,b){return (adFuTime(a)||Infinity)-(adFuTime(b)||Infinity);})
   .map(function(f){var lead=adMatchLead(f,leads);var t=adFuTime(f);
-   return {id:f.id,customer:adCustomer(f),agent:String(f.agent||'').trim()||'Unassigned',
+   var _fa=String((lead&&lead.agent)||f.agent||'').trim();
+   if(adminNames[_fa])_fa='';
+   return {id:f.id,customer:adCustomer(f),agent:_fa||'Unassigned',
     phone:(f.phone||(lead&&lead.phone)||''),due:t,overdue:!!(t&&t<now),
     priority:adPriority(f,lead,now),
     requirement:(lead&&lead.requirement)||adCleanNote(f.note)||'-',
@@ -2511,10 +3033,111 @@ function adCompute(leads,followups,users,role,me,now){
   followups:pending.length,overdue:pending.filter(function(f){return f.overdue;}).length};
  leads.forEach(function(l){totals[adBucket(l)]++;});
  return {isAdmin:isAdmin,rows:rows,unassigned:unassigned,adminHeld:adminHeld,pending:pending,totals:totals};}
+
+/* Agent selection shared by the dashboard dropdown and the Agents tab:
+   '' = All Agents, '__unassigned', '__adminheld', else an agent name. */
+function adSelOptions(data){
+ var opts=[{value:'',label:'All Agents'}];
+ (data.rows||[]).forEach(function(r){opts.push({value:r.agent,label:r.agent});});
+ if(data.isAdmin&&data.unassigned&&(data.unassigned.total||data.unassigned.followups))
+  opts.push({value:'__unassigned',label:'Unassigned'});
+ if(data.isAdmin&&data.adminHeld&&(data.adminHeld.total||data.adminHeld.followups))
+  opts.push({value:'__adminheld',label:'Admin-held — reassign'});
+ return opts;}
+function adValidSel(data,sel){
+ if(!data.isAdmin)return (data.rows[0]&&data.rows[0].agent)||'';
+ if(sel==='__unassigned'||sel==='__adminheld')return sel;
+ return adSelOptions(data).some(function(o){return o.value===sel;})?sel:'';}
+function adRowTotals(r){return {total:r.total,unattended:r.unattended,
+ inProgress:r.inProgress,matured:r.matured,lost:r.lost,followups:r.followups,
+ overdue:r.overdue,dueToday:r.dueToday,conversion:r.conversion};}
+/* Filter computed dashboard data to one selected agent (or all). Totals
+   badges, agent cards and the pending follow-up list all follow the same
+   selection, so the numbers on screen always match each other. */
+function adApplySelection(data,sel){
+ sel=adValidSel(data,sel||'');
+ if(!data.isAdmin){var only=data.rows[0];
+  return {sel:sel,label:only?only.agent:'',cards:data.rows.slice(),
+   totals:only?adRowTotals(only):adRowTotals(data.totals),pending:data.pending.slice()};}
+ if(!sel){var due=0;
+  data.rows.concat([data.unassigned,data.adminHeld]).forEach(function(r){if(r)due+=r.dueToday||0;});
+  var t=adRowTotals({total:data.totals.total,unattended:data.totals.unattended,
+   inProgress:data.totals.inProgress,matured:data.totals.matured,lost:data.totals.lost,
+   followups:data.totals.followups,overdue:data.totals.overdue,dueToday:due,
+   conversion:data.totals.total?Math.round(data.totals.matured/data.totals.total*100):0});
+  var cards=data.rows.slice();
+  if(data.unassigned&&(data.unassigned.total||data.unassigned.followups))cards.push(data.unassigned);
+  if(data.adminHeld&&(data.adminHeld.total||data.adminHeld.followups))cards.push(data.adminHeld);
+  return {sel:'',label:'All Agents',cards:cards,totals:t,pending:data.pending.slice()};}
+ var row=sel==='__unassigned'?data.unassigned:sel==='__adminheld'?data.adminHeld
+  :data.rows.filter(function(r){return r.agent===sel;})[0];
+ var want=sel==='__unassigned'?'Unassigned':sel==='__adminheld'?'Admin-held — reassign':sel;
+ var pending=data.pending.filter(function(f){
+  if(sel==='__unassigned')return f.agent==='Unassigned';
+  if(sel==='__adminheld')return f.agent!=='Unassigned'
+   &&!data.rows.some(function(r){return r.agent===f.agent;});
+  return f.agent===sel;});
+ return {sel:sel,label:want,cards:row?[row]:[],
+  totals:row?adRowTotals(row):{total:0,unattended:0,inProgress:0,matured:0,lost:0,
+   followups:0,overdue:0,dueToday:0,conversion:0},pending:pending};}
+/* History for one agent (or all/unassigned/admin-held) in a date range.
+   Leads filter by lead date, follow-ups by due date (IST), chats by their
+   recorded day (IST). Undated items show only when no range is selected. */
+function adDayOf(v){var t=String(v||'');if(!t)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(t))return t;
+ return adISTDay(adFuTime({time:t}));}
+function adInRange(day,from,to){
+ if(!from&&!to)return true;
+ if(!day)return false;
+ if(from&&day<from)return false;
+ if(to&&day>to)return false;
+ return true;}
+function adAgentMatch(agent,sel,adminNames){
+ var a=String(agent||'').trim();
+ if(!sel)return true;
+ if(sel==='__unassigned')return !a;
+ if(sel==='__adminheld')return !!(adminNames&&adminNames[a]);
+ return a===sel;}
+function adHistory(leads,followups,chats,sel,from,to,now,adminNames){
+ leads=Array.isArray(leads)?leads:[];followups=Array.isArray(followups)?followups:[];
+ chats=Array.isArray(chats)?chats:[];now=now||Date.now();sel=sel||'';
+ adminNames=adminNames||{};
+ var items=[],undatedChats=0;
+ var myLeads=leads.filter(function(l){return adAgentMatch(l.agent,sel,adminNames)
+   &&adInRange(adDayOf(l.lead_date||l.created_at),from,to);});
+ var myFus=followups.filter(function(f){return adAgentMatch(f.agent,sel,adminNames)
+   &&adInRange(adISTDay(adFuTime(f)),from,to);});
+ var myChats=chats.filter(function(c){
+   if(!adAgentMatch(c.agent,sel,adminNames))return false;
+   var day=c.day||adDayOf(c.updated_at||c.created_at);
+   if((from||to)&&!day){undatedChats++;return false;}
+   return adInRange(day,from,to);});
+ myLeads.forEach(function(l){items.push({type:'lead',lead:l,status:adStatus(l),
+  bucket:adBucket(l),day:adDayOf(l.lead_date||l.created_at),
+  sort:adFuTime({time:String(l.lead_date||l.created_at||'')})||0});});
+ myFus.forEach(function(f){var due=adFuTime(f);
+  items.push({type:'followup',followup:f,customer:adCustomer(f),
+   note:adCleanNote(f.note),due:due,overdue:!!(due&&due<now&&!f.done),
+   day:adISTDay(due),sort:due||0});});
+ myChats.forEach(function(c){var day=c.day||adDayOf(c.updated_at||c.created_at);
+  items.push({type:'chat',chat:c,day:day,
+   sort:adFuTime({time:String(c.updated_at||c.created_at||(day?day+'T12:00:00+05:30':''))})||0});});
+ items.sort(function(a,b){return b.sort-a.sort;});
+ return {items:items,leads:myLeads,followups:myFus,chats:myChats,
+  chatCount:myChats.length,undatedChats:undatedChats,
+  successful:myChats.filter(function(c){
+   return /order confirm/i.test(String(c.status||''));}).length};}
 /*agent-dash-pure-end*/
 (function(){
 "use strict";
-var _adBusy=false,_adLast=0;
+var _adBusy=false,_adLast=0,_adData=null;
+var _adSel=localStorage.getItem('pwc_ad_agent')||'';
+window.adApplySel=function(v){_adSel=v||'';
+ if(_adData&&_adData.isAdmin)adRender(_adData);};
+window.adPickAgent=function(v){_adSel=v||'';
+ localStorage.setItem('pwc_ad_agent',_adSel);
+ if(_adData)adRender(_adData);
+ if(typeof renderAgentsView==='function')renderAgentsView();};
 function adBadge(cls,label){return '<span class="bdg '+cls+'">'+esc(label)+'</span>';}
 function adMetric(label,value,cls){
  return '<div style="flex:1;min-width:86px;background:#fbfaff;border:1px solid #eee9fb;border-radius:12px;padding:9px 10px">'
@@ -2564,7 +3187,11 @@ function adFuRow(f,isAdmin){
   +(contact?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+contact+'</div>':'')
   +'</div>';}
 function adRender(data){
+ _adData=data;
  var host=document.getElementById('agentDashBody');if(!host)return;
+ _adSel=adValidSel(data,_adSel);
+ if(data.isAdmin)localStorage.setItem('pwc_ad_agent',_adSel);
+ var view=adApplySelection(data,_adSel);
  var title=document.getElementById('agentDashTitle');
  var sub=document.getElementById('agentDashSub');
  var me=localStorage.getItem('pwc_user')||'';
@@ -2574,13 +3201,25 @@ function adRender(data){
    :'Your leads and follow-ups only. Unattended = New leads not yet worked. In Progress = In Conversation + Preview Sent. Matured = Order Confirmed + Delivered.')
   +' Auto-refreshes every 30 seconds (latest 1000 records). Updated '
   +new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'})+' IST.';
- var cards=data.rows.map(function(r){return adCard(r,'');}).join('');
- if(data.isAdmin&&data.unassigned&&(data.unassigned.total||data.unassigned.followups))
-  cards+=adCard(data.unassigned,'Not assigned to any agent yet — assign these first.');
- if(data.isAdmin&&data.adminHeld&&(data.adminHeld.total||data.adminHeld.followups))
-  cards+=adCard(data.adminHeld,'Held by admin after agent removal — reassign to an agent. Admin is never counted as an agent.');
+ var cards=view.cards.map(function(r){
+   return adCard(r,r.agent==='Unassigned'?'Not assigned to any agent yet — assign these first.'
+    :r.agent==='Admin-held — reassign'?'Held by admin after agent removal — reassign to an agent. Admin is never counted as an agent.':'');}).join('');
  if(!cards)cards='<p style="color:#6b7280">No agents yet. Add agent logins in Settings; their leads and follow-ups will appear here automatically.</p>';
- var t=data.totals;
+ var picker='';
+ if(data.isAdmin){
+  picker='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px">'
+   +'<label style="font-size:13px;font-weight:700;color:#4c1d95">Agent '
+   +'<select id="adAgentSel" onchange="adPickAgent(this.value)" '
+   +'style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%">'
+   +(function(){var os=adSelOptions(data);
+      if(_adSel&&!os.some(function(o){return o.value===_adSel;}))
+       os.push({value:_adSel,label:_adSel==='__unassigned'?'Unassigned':'Admin-held — reassign'});
+      return os;})().map(function(o){
+      return '<option value="'+esc(o.value)+'"'+(o.value===_adSel?' selected':'')+'>'+esc(o.label)+'</option>';}).join('')
+   +'</select></label>'
+   +adBadge('b-agent','● Showing: '+view.label)
+   +'<span style="color:#6b7280;font-size:13px">Cards, totals and follow-ups below follow this selection. The Agents tab uses the same selection.</span></div>';}
+ var t=view.totals;
  var totals='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px">'
   +adBadge('b-new','● Total Leads: '+t.total)
   +adBadge(t.unattended?'b-soon':'b-low','⚠ Unattended: '+t.unattended)
@@ -2588,14 +3227,20 @@ function adRender(data){
   +adBadge('b-conf','✓ Matured / Converted: '+t.matured)
   +adBadge('b-pend','◷ Follow-ups Pending: '+t.followups)
   +adBadge(t.overdue?'b-over':'b-low','⚠ Overdue Follow-ups: '+t.overdue)
+  +adBadge(t.dueToday?'b-soon':'b-low','⏰ Due Today: '+(t.dueToday||0))
+  +adBadge('b-lost','✕ Lost: '+(t.lost||0))
   +'</div>';
- var list=data.pending.slice(0,50).map(function(f){return adFuRow(f,data.isAdmin);}).join('');
- if(data.pending.length>50)
-  list+='<p style="color:#6b7280;font-size:13px">Showing the 50 earliest follow-ups of '+data.pending.length+'. Clear overdue ones first.</p>';
+ var list=view.pending.slice(0,50).map(function(f){return adFuRow(f,data.isAdmin);}).join('');
+ if(view.pending.length>50)
+  list+='<p style="color:#6b7280;font-size:13px">Showing the 50 earliest follow-ups of '+view.pending.length+'. Clear overdue ones first.</p>';
+ if(data.isAdmin&&_adSel&&!view.pending.length)
+  list='<p style="color:#059669;font-weight:600">✓ No pending follow-ups for '+esc(view.label)+'.</p>';
+ if(!data.isAdmin&&!t.total&&!view.pending.length)
+  list='<p style="color:#6b7280">No leads or follow-ups are assigned to you yet. Unassigned work is distributed to agents automatically by department, priority weight and daily cap when you sign in. If this stays empty, ask the admin to check your department and daily cap in Settings.</p>'+list;
  if(!list)list='<p style="color:#059669;font-weight:600">✓ No pending follow-ups. Everything is up to date.</p>';
- host.innerHTML=totals
+ host.innerHTML=picker+totals
   +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px">'+cards+'</div>'
-  +'<h4 style="margin:18px 0 4px">'+(data.isAdmin?'All Pending Follow-ups — earliest first':'My Follow-up List — earliest first')+'</h4>'
+  +'<h4 style="margin:18px 0 4px">'+(data.isAdmin?(_adSel?esc(view.label)+' — Pending Follow-ups, earliest first':'All Pending Follow-ups — earliest first'):'My Follow-up List — earliest first')+'</h4>'
   +'<div style="color:#6b7280;font-size:13px;margin-bottom:10px">Overdue first, then due time. Each item shows priority, requirement and the next action.</div>'
   +list;}
 async function loadAgentDash(force){
@@ -2638,6 +3283,222 @@ if(typeof showView==='function'){var _adShow=showView;
   var c=document.getElementById('agentDash');
   if(c)c.style.display=(v==='dashboard'?'':'none');
   if(v==='dashboard')loadAgentDash(true);};}
+})();
+</script>
+<script>
+/* WhatsApp Web-style shared inbox (2027-01-02) — presentation layer only.
+   Search/filter/claim/send/resume keep using the existing functions and
+   APIs; server-side agent scope and the Mark Done gate are untouched.
+   Outbound ticks are honest: a recorded outbound row means Meta accepted
+   the message (api/_send-message.js / webhook record only after accept),
+   so one tick "Sent" — never a faked delivered/read double tick. */
+/*wa-inbox-pure-start*/
+function waISTDay(ms){return ms?new Date(ms+19800000).toISOString().slice(0,10):'';}
+function waTimeIST(ms){var d=new Date(ms+19800000),h=d.getUTCHours(),m=d.getUTCMinutes();
+ var ap=h>=12?'pm':'am';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap;}
+function waDayDiff(iso,nowMs){var ms=Date.parse(iso||'');if(!isFinite(ms))return null;
+ var a=Date.parse(waISTDay(ms)+'T00:00:00Z'),b=Date.parse(waISTDay(nowMs||Date.now())+'T00:00:00Z');
+ return Math.round((b-a)/86400000);}
+function waListTime(iso,nowMs){var ms=Date.parse(iso||'');if(!isFinite(ms))return '';
+ var diff=waDayDiff(iso,nowMs);
+ if(diff===0)return waTimeIST(ms);
+ if(diff===1)return 'Yesterday';
+ var d=new Date(ms+19800000),mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()];
+ var sameYear=waISTDay(ms).slice(0,4)===waISTDay(nowMs||Date.now()).slice(0,4);
+ return d.getUTCDate()+' '+mon+(sameYear?'':' '+d.getUTCFullYear());}
+function waDayLabel(iso,nowMs){var diff=waDayDiff(iso,nowMs);
+ if(diff===null)return '';
+ if(diff===0)return 'Today';
+ if(diff===1)return 'Yesterday';
+ return waListTime(iso,nowMs);}
+function waMsgTime(iso,fallback){var ms=Date.parse(iso||'');
+ return isFinite(ms)?waTimeIST(ms):(fallback||'');}
+function waPreviewPrefix(m,me){if(!m)return '';
+ if(m[0]==='b')return 'Kiara: ';
+ if(m[0]==='a')return (m[1]&&me&&m[1]===me)?'You: ':((m[1]||'Agent')+': ');
+ return '';}
+function waComposerState(c,role,me,quiet){
+ if(!c)return {disabled:true,reason:'Select a chat to reply.',note:''};
+ if(role==='Agent'&&c.agent&&me&&c.agent!==me)
+  return {disabled:true,reason:'This chat is assigned to '+c.agent+'. Only the assigned agent can reply.',note:''};
+ return {disabled:false,reason:'',
+  note:quiet?'Quiet hours (9 PM–9 AM IST): proactive messages are paused. You can still reply to this customer.':''};}
+function waAvatarColor(name){var palette=['#00a884','#5b21b6','#2563eb','#db2777','#d97706','#0891b2','#65a30d','#9333ea'];
+ var s=String(name||'?'),h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;
+ return palette[h%palette.length];}
+/*wa-inbox-pure-end*/
+function waMe(){try{return localStorage.getItem('pwc_user')||'';}catch(e){return '';}}
+function waRole(){try{return localStorage.getItem('pwc_role')||'';}catch(e){return '';}}
+function waChannel(c){return typeof chatChannel==='function'?chatChannel(c):
+ (/^fb:/.test(c.phone||'')?'Facebook':/^ig:/.test(c.phone||'')?'Instagram':'WhatsApp');}
+function waHasKiara(c){return !!(c.msgs&&c.msgs.some(function(m){return m[0]==='b';}));}
+function waStatusLabel(c){return c.status==='Needs Human'?'Needs Human':
+ (waHasKiara(c)?'With Kiara':(c.status||'Open'));}
+function waFiltered(){
+ var q=((document.getElementById('chatSearch')||{}).value||'').toLowerCase();
+ var af=(document.getElementById('chatAgentFilter')||{}).value||'';
+ return chats.map(function(c,i){return {c:c,i:i};}).filter(function(x){
+  var c=x.c;
+  if(q&&(String(c.name||'')+' '+String(c.phone||'')+' '+waChannel(c)).toLowerCase().indexOf(q)<0)return false;
+  if(af&&c.agent!==af)return false;
+  var last=c.msgs&&c.msgs.length?c.msgs[c.msgs.length-1]:null;
+  if(chatFilter==='kiara')return waHasKiara(c);
+  if(chatFilter==='agent')return !!c.agent;
+  if(chatFilter==='unassigned')return !c.agent;
+  if(chatFilter==='pending')return !!(last&&last[0]==='c');
+  return true;});}
+function waRowHtml(x){
+ var c=x.c,msgs=Array.isArray(c.msgs)?c.msgs:[],last=msgs.length?msgs[msgs.length-1]:null;
+ var unread=Number(c.unread)||0,chan=waChannel(c),human=c.status==='Needs Human';
+ var preview=last?(waPreviewPrefix(last,waMe())+String(last[3]||'')):'No messages yet';
+ var time=waListTime(c.timeRaw||(last?last[5]:''))||String(c.time||'');
+ var aria='Chat with '+(c.name||'Customer')+', '+chan+', '+(c.agent?('agent '+c.agent):'Unassigned')+
+  ', '+waStatusLabel(c)+(unread?(', '+unread+' unread'):'');
+ return '<div class="wa-row'+(x.i===cur?' wa-selected':'')+'" tabindex="0" role="button"'+
+  (x.i===cur?' aria-current="true"':'')+' aria-label="'+esc(aria)+'"'+
+  ' onclick="waOpenFromList('+x.i+')" onkeydown="waRowKey(event,'+x.i+')">'+
+  '<div class="wa-avatar" style="background:'+waAvatarColor(c.name)+'" aria-hidden="true">'+esc(initials(c.name))+'</div>'+
+  '<div class="wa-row-main"><div class="wa-row-top">'+
+  '<b class="wa-row-name">'+esc(c.name||'Customer')+'</b>'+
+  '<span class="wa-row-time'+(unread?' wa-unread-time':'')+'">'+esc(time)+'</span></div>'+
+  '<div class="wa-row-preview'+(unread?' wa-unread-preview':'')+'">'+esc(preview)+'</div>'+
+  '<div class="wa-row-labels"><span class="wa-label wa-label-chan">'+esc(chan)+'</span>'+
+  (c.agent?'<span class="wa-label wa-label-agent">'+esc(c.agent)+'</span>'
+          :'<span class="wa-label wa-label-unassigned">Unassigned</span>')+
+  (human?'<span class="wa-label wa-label-human">⚠ Needs Human</span>'
+        :waHasKiara(c)?'<span class="wa-label wa-label-kiara">With Kiara</span>'
+        :'<span class="wa-label">'+esc(c.status||'Open')+'</span>')+
+  (unread?'<span class="wa-unread-badge" aria-hidden="true">'+esc(unread)+'</span>':'')+
+  '</div></div></div>';}
+function waRenderList(){
+ var host=document.getElementById('chatlist');if(!host)return;
+ var rows=waFiltered();
+ if(rows.length){host.innerHTML=rows.map(waRowHtml).join('');return;}
+ var q=((document.getElementById('chatSearch')||{}).value||'').trim();
+ var msg=q?'<b>No chats match your search</b>Try a different name, number or channel.'
+  :chatFilter==='unassigned'?'<b>No unassigned chats</b>New customer messages that need an agent will appear here for claiming.'
+  :chatFilter==='pending'?'<b>No pending replies</b>Every customer message here has been answered.'
+  :chatFilter==='kiara'?'<b>No chats with Kiara</b>Chats where Kiara has replied will appear here.'
+  :waRole()==='Agent'?'<b>No chats yet</b>No chats are assigned to you yet. Unassigned chats appear here too — open one and tap Claim Chat, or simply reply and it becomes yours. New WhatsApp, Facebook and Instagram messages appear automatically.'
+  :'<b>No chats yet</b>New WhatsApp, Facebook and Instagram messages will appear here automatically.';
+ host.innerHTML='<div class="wa-empty">'+msg+'</div>';}
+function waOpenFromList(i){
+ var grid=document.getElementById('inboxGrid');
+ if(grid)grid.classList.add('wa-chat-open');
+ openChat(i);}
+function waBackToList(){
+ var grid=document.getElementById('inboxGrid');
+ if(grid)grid.classList.remove('wa-chat-open');
+ var sel=document.querySelector('#chatlist .wa-selected');
+ if(sel&&sel.focus)sel.focus();}
+function waRowKey(ev,i){
+ if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();waOpenFromList(i);}
+ else if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){
+  ev.preventDefault();
+  var rows=[].slice.call(document.querySelectorAll('#chatlist .wa-row'));
+  var at=rows.indexOf(ev.currentTarget),next=rows[at+(ev.key==='ArrowDown'?1:-1)];
+  if(next)next.focus();}}
+function waToggleInfo(){
+ var grid=document.getElementById('inboxGrid');if(!grid)return;
+ var open=grid.classList.toggle('wa-info-open');
+ var btn=document.getElementById('waInfoBtn');
+ if(btn)btn.setAttribute('aria-expanded',open?'true':'false');}
+function waComposerRefresh(){
+ var c=chats[cur]||null;
+ var quiet=typeof isQuietHoursIST==='function'?isQuietHoursIST():false;
+ var st=waComposerState(c,waRole(),waMe(),quiet);
+ var ta=document.getElementById('reply'),btn=document.getElementById('waSendBtn'),
+     note=document.getElementById('composerNote');
+ if(ta){if(!ta.value)ta.style.height='auto';ta.disabled=st.disabled;
+  ta.placeholder=st.disabled?(st.reason||'Select a chat to reply.'):'Type a message';}
+ if(btn)btn.disabled=st.disabled;
+ if(note)note.textContent=st.reason||st.note||'';
+ return st;}
+function waReplyKey(ev){
+ if(ev.key==='Enter'&&!ev.shiftKey){ev.preventDefault();sendReply();}}
+function waAutoGrow(ta){if(!ta)return;ta.style.height='auto';
+ ta.style.height=Math.min(ta.scrollHeight,120)+'px';}
+function waMsgHtml(m){
+ var body=String(m[3]||'');
+ if(m[0]==='s'||/^\[Kiara reply NOT delivered/.test(body))
+  return '<div class="wa-sys" role="note">'+esc(body.replace(/^\[|\]$/g,''))+'</div>';
+ var me=m[0]!=='c';
+ var who=m[0]==='b'?'<div class="wa-msg-who wa-msg-who-kiara">Kiara</div>'
+  :m[0]==='a'?'<div class="wa-msg-who wa-msg-who-agent">'+esc(m[1]||'Agent')+'</div>':'';
+ var tick=me?' <span class="wa-tick" title="Sent — accepted by Meta" aria-label="Sent">✓</span>':'';
+ return '<div class="wa-msg '+(me?'wa-out':'wa-in')+'">'+who+esc(body)+
+  '<span class="wa-msg-meta">'+esc(waMsgTime(m[5],m[2]))+tick+'</span></div>';}
+function waOpenChat(i){
+ cur=i;var c=chats[i];if(!c){waComposerRefresh();return;}
+ c.unread=0;if(!Array.isArray(c.msgs))c.msgs=[];
+ var chan=waChannel(c),human=c.status==='Needs Human';
+ var contact=/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)'
+  :/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':String(c.phone||'');
+ var statusLine=chan+' • '+(c.agent?('Agent: '+c.agent):'Unassigned')+' • '+
+  (human?'Needs Human — Kiara paused':waHasKiara(c)?'Kiara is assisting':(c.status||'Open'))+
+  (contact?' • '+contact:'');
+ var claim=(!c.agent&&waRole()==='Agent'&&c.id)
+  ?'<button type="button" id="claimChatBtn" class="wa-claim" onclick="claimChat('+Number(c.id)+')">Claim Chat</button>':'';
+ document.getElementById('chathead').innerHTML=
+  '<button type="button" class="wa-icon-btn wa-back" aria-label="Back to chat list" onclick="waBackToList()">←</button>'+
+  '<div class="wa-avatar wa-head-avatar" style="background:'+waAvatarColor(c.name)+'" aria-hidden="true">'+esc(initials(c.name))+'</div>'+
+  '<div class="wa-head-main"><b class="wa-head-name">'+esc(c.name||'Customer')+'</b>'+
+  '<div class="wa-head-status">'+esc(statusLine)+'</div></div>'+
+  (human?'<span class="wa-label wa-label-human">⚠ Needs Human</span>'
+        :waHasKiara(c)?'<span class="wa-label wa-label-kiara">With Kiara</span>':'')+
+  claim+resumeBtn(c,i)+
+  '<button type="button" id="waInfoBtn" class="wa-icon-btn" aria-label="Customer details" aria-expanded="false" onclick="waToggleInfo()">ⓘ</button>';
+ var grid=document.getElementById('inboxGrid');
+ var infoBtn=document.getElementById('waInfoBtn');
+ if(infoBtn&&grid)infoBtn.setAttribute('aria-expanded',
+  grid.classList.contains('wa-info-open')?'true':'false');
+ var lastDay='',parts=[];
+ if(!c.msgs.length)parts.push('<div class="wa-sys">No messages yet in this chat. Replies you send here go to the customer on '+esc(chan)+'.</div>');
+ c.msgs.forEach(function(m){
+  var day=waDayLabel(m[5]);
+  if(day&&day!==lastDay){parts.push('<div class="wa-date-sep">'+esc(day)+'</div>');lastDay=day;}
+  parts.push(waMsgHtml(m));});
+ if(human)parts.push('<div class="wa-sys" role="note">Kiara is paused on this chat — it needs a human reply.</div>');
+ var body=document.getElementById('chatbody');
+ body.innerHTML=parts.join('');
+ body.scrollTop=body.scrollHeight;
+ var actions='';
+ if(typeof isChannelId==='function'&&isChannelId(c.phone))
+  actions='<span style="color:#667781;font-size:13px">'+esc(channelLabel(c.phone))+' — reply in this chat.</span>';
+ else if(typeof callBtn==='function'&&typeof waBtn==='function')
+  actions=callBtn(c.phone)+waBtn(c.phone,'WhatsApp');
+ document.getElementById('custinfo').innerHTML=
+  '<div style="text-align:center"><div class="wa-avatar" style="width:72px;height:72px;font-size:24px;margin:0 auto 10px;background:'+waAvatarColor(c.name)+'" aria-hidden="true">'+esc(initials(c.name))+'</div>'+
+  '<b>'+esc(c.name||'Customer')+'</b><div style="color:#667781;font-size:13px;margin-top:3px">'+esc(contact)+'</div></div>'+
+  '<div style="margin-top:20px;font-size:13.5px;line-height:2.1;color:#111b21">'+
+  '<div>🎯 <b>Requirement:</b> '+esc(c.need||'-')+'</div>'+
+  '<div>💰 <b>Value:</b> '+esc(c.value||'-')+'</div>'+
+  '<div>👤 <b>Agent:</b> '+esc(c.agent||'Unassigned')+'</div>'+
+  '<div>📌 <b>Status:</b> '+esc(waStatusLabel(c))+'</div>'+
+  '<div>📣 <b>Source:</b> '+esc(chan)+'</div></div>'+
+  (actions?'<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">'+actions+'</div>':'');
+ waRenderList();
+ waComposerRefresh();}
+renderList=waRenderList;
+openChat=waOpenChat;
+if(typeof loadChatsDB==='function'){var _waLoad=loadChatsDB;
+ loadChatsDB=async function(){await _waLoad();if(!chats.length)waComposerRefresh();};}
+(function(){
+ var _scf=setChatFilter;
+ setChatFilter=function(f,el){_scf(f,el);
+  document.querySelectorAll('[data-chatfilter]').forEach(function(s){
+   s.style.background='';s.style.color='';
+   s.setAttribute('aria-pressed',s.dataset.chatfilter===f?'true':'false');});};
+ document.querySelectorAll('[data-chatfilter]').forEach(function(s){
+  s.setAttribute('aria-pressed',s.dataset.chatfilter===chatFilter?'true':'false');});
+ var ta=document.getElementById('reply');
+ if(ta)ta.addEventListener('input',function(){waAutoGrow(ta);});
+ var _quick=quick;
+ quick=function(b){_quick(b);waAutoGrow(document.getElementById('reply'));};
+ waRenderList();
+ if(chats.length)waOpenChat(Math.min(cur,chats.length-1));
+ else waComposerRefresh();
+ setInterval(waComposerRefresh,60000);
 })();
 </script>
 </body></html>

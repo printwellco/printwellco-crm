@@ -10,10 +10,11 @@
 // Messenger Platform Send API with PAGE_ACCESS_TOKEN, recipient = PSID/IGSID
 // stored as 'fb:<id>' / 'ig:<id>' in crm_chats.phone.
 // Rules: signed-in session required; agents may reply only to chats assigned
-// to them; preview sessions are read-only; the outbound row is recorded with
+// to them (replying to an unassigned chat claims it first); preview sessions are read-only; the outbound row is recorded with
 // sender='agent' ONLY after Meta accepts the message, so a failed send can
 // never unlock the Mark Done gate.
-import { sb, dbConfig, readSession, rateLimited, tooMany, audit, whatsappEnv } from './_lib.js';
+import { sb, dbConfig, readSession, rateLimited, tooMany, audit, whatsappEnv,
+  canonicalPhone, identityKey, isQuietHoursIST, quietHoursResumeIST, maskPhone } from './_lib.js';
 
 const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 
@@ -26,16 +27,23 @@ async function recordOutbound(identity, agent, body, waId) {
   const headers = waId ? { Prefer: 'return=representation,resolution=ignore-duplicates' } : undefined;
   let ins = await sb(path, { method: 'POST', headers, body: JSON.stringify(ext) });
   if (!ins.ok) ins = await sb('crm_messages', { method: 'POST', body: JSON.stringify(core) });
-  await sb('crm_chats?phone=eq.' + encodeURIComponent(identity),
+  const canon = canonicalPhone(identity) || identity;
+  const chatPath = /^(fb|ig):/.test(canon)
+    ? 'crm_chats?phone=eq.' + encodeURIComponent(canon)
+    : 'crm_chats?phone=ilike.*' + canon.slice(3) + '*';
+  await sb(chatPath,
     { method: 'PATCH', body: JSON.stringify({ last_message: body, updated_at: new Date().toISOString() }) });
   return ins.ok;
 }
 
-export default async function handler(req, res) {
+// nowMs injectable for tests only; never read from the request.
+export default async function handler(req, res, nowMs) {
+  const clock = Number.isFinite(nowMs) ? () => nowMs : () => Date.now();
   if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Not signed in.' });
   if (session.preview) return res.status(403).json({ error: 'Preview login is read-only.' });
+  if (session.mcp) return res.status(403).json({ error: 'Please set your own password first, then continue.', must_change_password: true });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
   if (rateLimited(req, 'send-message:' + session.uid, 60, 60 * 1000)) return tooMany(res);
 
@@ -44,14 +52,101 @@ export default async function handler(req, res) {
   if (!identity || !text) return res.status(400).json({ error: 'Chat and message text are required.' });
 
   // Chat must exist; agents reply only to their own assigned chats.
-  const found = await sb('crm_chats?select=id,phone,agent&phone=eq.' +
-    encodeURIComponent(identity) + '&limit=1');
-  const chat = Array.isArray(found.body) ? found.body[0] : null;
-  if (!chat) return res.status(404).json({ error: 'Chat not found. Refresh the inbox.' });
+  // Lookup is by CANONICAL identity: every format variant row
+  // (+91 / 91 / 0 / spaces) of this customer is considered, so an
+  // Unassigned duplicate can never be used to reply while another
+  // agent holds a variant — and holding one duplicate does not
+  // authorise a reply when another agent holds a second duplicate.
+  const canon = canonicalPhone(identity) || identity;
+  const key = identityKey(identity);
+  const lookup = /^(fb|ig):/.test(canon)
+    ? 'crm_chats?select=id,phone,agent&phone=eq.' + encodeURIComponent(canon) + '&limit=100'
+    : 'crm_chats?select=id,phone,agent&phone=ilike.*' + canon.slice(3) + '*&limit=100';
+  const found = await sb(lookup);
+  if (!found.ok || !Array.isArray(found.body)) {
+    return res.status(502).json({ error: 'database query failed' });
+  }
+  const rows = found.body.filter(c => identityKey(c.phone) === key);
   const isAdmin = session.role === 'Admin';
-  if (!isAdmin && chat.agent !== session.name) {
+  const otherHeld = rows.some(c => String(c.agent || '').trim() &&
+    String(c.agent).trim() !== session.name);
+  const chat = rows.find(c => String(c.agent || '').trim() === session.name) ||
+    rows.find(c => !String(c.agent || '').trim()) || rows[0] || null;
+  if (!chat) return res.status(404).json({ error: 'Chat not found. Refresh the inbox.' });
+  if (!isAdmin && otherHeld) {
+    await audit(req, session, 'send_denied_duplicate', 'crm_chats', chat.id);
+    return res.status(403).json({ error: 'This chat is assigned to another agent.' });
+  }
+  if (!isAdmin && String(chat.agent || '').trim() &&
+      String(chat.agent).trim() !== session.name) {
     await audit(req, session, 'send_denied_not_assigned', 'crm_chats', chat.id);
     return res.status(403).json({ error: 'This chat is not assigned to you.' });
+  }
+  // Quiet hours 21:00-09:00 IST (Tarun 03:35): a manual message to a
+  // live customer at night is allowed ONLY as a reply to a
+  // customer-initiated message within the last 24 hours. Proactive
+  // manual sends are deferred (not sent, not silently dropped: the
+  // agent is told, and the deferral is audit-logged for admin).
+  if (isQuietHoursIST(clock())) {
+    const msgLookup = /^(fb|ig):/.test(canon)
+      ? 'crm_messages?select=phone,sender,direction,created_at&phone=eq.' +
+        encodeURIComponent(canon) + '&order=id.desc&limit=100'
+      : 'crm_messages?select=phone,sender,direction,created_at&phone=ilike.*' +
+        canon.slice(3) + '*&order=id.desc&limit=100';
+    const mr = await sb(msgLookup);
+    const inbound = (mr.ok && Array.isArray(mr.body) ? mr.body : [])
+      .filter(m => identityKey(m.phone) === key &&
+        (String(m.sender || '').toLowerCase() === 'customer' ||
+         String(m.direction || '').toLowerCase() === 'inbound'))
+      .map(m => Date.parse(m.created_at || ''))
+      .filter(Number.isFinite);
+    const lastInbound = inbound.length ? Math.max(...inbound) : 0;
+    if (!(lastInbound && clock() - lastInbound <= 24 * 3600 * 1000)) {
+      await audit(req, session, 'quiet_hours_deferred_send', 'crm_chats', chat.id,
+        { channel: canon.startsWith('fb:') ? 'facebook'
+            : canon.startsWith('ig:') ? 'instagram' : 'whatsapp',
+          customer: maskPhone(canon), resume_at: quietHoursResumeIST(clock()) });
+      return res.status(409).json({ ok: false, sent: false,
+        quiet_hours: true, deferred: true,
+        resume_at: quietHoursResumeIST(clock()),
+        error: 'Quiet hours (9 PM to 9 AM IST): this customer has not messaged in the last 24 hours, so the message was not sent. It is logged for the admin — please send after 9 AM IST.' });
+    }
+  }
+  if (!isAdmin && String(chat.agent || '').trim() !== session.name) {
+    // Replying to an UNASSIGNED shared-inbox chat claims it first
+    // (guarded update: exactly one agent wins a race).
+    let claimed = false;
+    if (!String(chat.agent || '').trim()) {
+      const guard = chat.agent === null ? '&agent=is.null'
+        : '&agent=eq.' + encodeURIComponent(chat.agent || '');
+      const r = await sb('crm_chats?id=eq.' + chat.id + guard, {
+        method: 'PATCH', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ agent: session.name,
+          updated_at: new Date().toISOString() }),
+      });
+      if (r.ok && Array.isArray(r.body) && r.body.length) claimed = true;
+      if (claimed) {
+        // Duplicate race re-check, rollback if another agent claimed
+        // a format-variant duplicate at the same moment.
+        const again = await sb(lookup);
+        const rows2 = (again.ok && Array.isArray(again.body) ? again.body : [])
+          .filter(c => identityKey(c.phone) === key);
+        if (rows2.some(c => String(c.agent || '').trim() &&
+            String(c.agent).trim() !== session.name)) {
+          await sb('crm_chats?id=eq.' + chat.id + '&agent=eq.' +
+            encodeURIComponent(session.name), { method: 'PATCH',
+            body: JSON.stringify({ agent: chat.agent }) });
+          claimed = false;
+        } else {
+          await audit(req, session, 'claim_chat', 'crm_chats', chat.id,
+            { via: 'reply' });
+        }
+      }
+    }
+    if (!claimed) {
+      await audit(req, session, 'send_denied_not_assigned', 'crm_chats', chat.id);
+      return res.status(403).json({ error: 'This chat is not assigned to you.' });
+    }
   }
   // Recorded under the SENDER's own name: an admin reply must never unlock
   // the assigned agent's Mark Done gate (only the agent's own reply does).
@@ -88,7 +183,7 @@ export default async function handler(req, res) {
       }
       waId = j.messages[0].id;
     }
-    const recorded = await recordOutbound(identity, agentName, text, waId);
+    const recorded = await recordOutbound(canon, agentName, text, waId);
     await audit(req, session, 'send_message', 'crm_chats', chat.id,
       { channel: identity.startsWith('fb:') ? 'facebook' : identity.startsWith('ig:') ? 'instagram' : 'whatsapp', recorded });
     return res.status(200).json({ ok: true, recorded });

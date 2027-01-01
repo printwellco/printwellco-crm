@@ -122,7 +122,8 @@ ok(adm.adminHeld && adm.adminHeld.total===1 && adm.adminHeld.followups===1,'admi
 ok(adm.rows.find(r=>r.agent==='Jasmeet').inProgress===1,'status case-insensitive normalize');
 const jasFu = adm.pending.find(f=>f.agent==='Jasmeet');
 ok(jasFu.nextAction.includes('Set a follow-up time'),'invalid time next action');
-const tarFu = adm.pending.find(f=>f.agent==='Tarun');
+const tarFu = adm.pending.find(f=>f.customer==='A');
+ok(tarFu.agent==='Unassigned','admin-held follow-up shows Unassigned, never Tarun');
 ok(tarFu.priority[1].includes('High'),'overdue follow-up is High priority');
 ok(html.includes('latest 1000 records'),'1000-row cap note visible');
 ok(html.includes('Could not refresh'),'stale/error label on refresh failure');

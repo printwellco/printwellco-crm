@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs';
+const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const api = readFileSync(new URL('../api/db.js', import.meta.url), 'utf8');
+let n = 0; const ok = (c, m) => { n++; if (!c) { console.error('FAIL', m); process.exit(1); } };
+ok(h.includes('function openAgentReport(name)'), 'openAgentReport exists');
+ok(h.includes("name==='Unassigned'?'__unassigned'"), 'unassigned bucket');
+ok(h.includes("showView('agents');renderAgentsView();"), 'opens agents tab');
+ok(h.includes("onclick:'openAgentReport(window._anAgentRows['+i+'])'"), 'leaderboard clickable');
+ok(h.includes('onclick="openAgentReport(window._anAgentRows[\'+ri+\'])"'), 'pivot row clickable');
+ok((h.match(/camp-clickable/g) || []).length >= 6, 'clickable styling reused');
+ok(h.includes('click an agent for the full report'), 'leaderboard hint');
+ok(h.includes("window._crmView==='agents'"), 'agents view live refresh');
+ok(api.includes('value,notes,requirement'), 'probe hashes lead notes');
+ok(api.includes('done,time,agent,note'), 'probe hashes followup note');
+ok(api.includes("crm_users?select=id,name,role,rights&id=eq."), 'probe hashes own user row');
+ok(api.includes('agents read orders too'), 'probe orders visible to agents read-only (merged batch)');
+/* Reviewer additions: isolation guard, keyboard/aria, agent nav, sig-only */
+ok(h.includes("function agSetSel(v){if(!agIsAdmin()){selAgent=localStorage.getItem('pwc_user')"), 'non-admin selection forced to own name');
+ok(h.includes("const sel=admin?(selAgent==null?agSel():selAgent):me;"), 'non-admin history always own report');
+ok((h.match(/aria-label="View agent report: /g) || []).length >= 1 && h.includes("aria:'View agent report: '+r.agent"), 'agent rows labelled for screen readers');
+ok((h.match(/tabindex="0" role="button"/g) || []).length >= 4, 'clickable rows/bars keyboard-focusable');
+ok(h.includes('.camp-clickable:focus-visible'), 'visible keyboard focus style');
+ok(!/Settings\|Agents\|Shopify/.test(h), 'Agents nav visible to agents (own report only)');
+ok(api.includes("sig: crypto.createHash('sha256')"), 'probe returns signature only, never rows');
+ok(!/9879876460|9891773857/.test(h + api), 'no business/personal number in UI or probe code');
+console.log('agent-click', n, 'checks PASS');

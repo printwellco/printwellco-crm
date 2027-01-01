@@ -1,5 +1,5 @@
 // Kiara quality + human-handoff + WhatsApp env-name acceptance tests.
-// Fully offline: catalog is passed in, fetch is stubbed, test numbers only.
+// Fully offline: catalog is passed in, fetch is stubbed, dummy numbers only.
 // Run: node tests/kiara.test.mjs
 import crypto from 'node:crypto';
 import assert from 'node:assert';
@@ -19,7 +19,7 @@ const products = [
   { title: 'Fridge Magnet', price: 149, url: 'https://example.invalid/fridge' },
 ];
 let seq = 0;
-const fresh = () => '9190000000' + String(++seq).padStart(2, '0'); // test customer
+const fresh = () => '9190000000' + String(++seq).padStart(2, '0'); // dummy customer
 const say = (text, from) => replyFor(text, products, 'Test Customer', from || fresh());
 
 // 1) Magnetic badge is a name badge, never a fridge magnet; per-piece + total
@@ -236,13 +236,14 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.includes('crm_users')) return json([{ id: 2, name: 'Agent A', role: 'Agent', phone: '9000000002' }]);
   if (u.includes('crm_followups') && (!opts.method || opts.method === 'GET'))
     return json([{ id: 11, name: 'Due', agent: 'Agent A', note: 'call',
-      time: new Date(Date.now() + 3 * 60000).toISOString(), done: false }]);
+      // Fixed daytime (12:00 IST): quiet hours gate reminders at night.
+      time: new Date(Date.parse('2027-01-02T06:30:00Z') + 3 * 60000).toISOString(), done: false }]);
   if (u.includes('graph.facebook.com')) { reminderSent.push(u); return json({ messages: [{ id: 'wamid.R' }] }); }
   return json([]);
 };
 const remindersHandler = (await import('../api/reminders.js')).default;
 res = mockRes();
-await remindersHandler({ headers: { 'x-cron-secret': 'test-cron-secret-123456' }, query: {} }, res);
+await remindersHandler({ headers: { 'x-cron-secret': 'test-cron-secret-123456' }, query: {} }, res, Date.parse('2027-01-02T06:30:00Z'));
 ok(res.statusCode === 200 &&
    reminderSent.filter(u => u.includes('/test-wa-phone-id/messages')).length === 1 &&
    res.body.kiara && res.body.kiara.enabled === true && res.body.kiara.token_valid === true,

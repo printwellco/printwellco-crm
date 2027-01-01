@@ -49,7 +49,9 @@ globalThis.fetch = async (url, opts = {}) => {
   return { ok: r.ok, status: r.status,
     text: async () => JSON.stringify(r.body), json: async () => r.body };
 };
-const auditCalls = () => calls.filter(c => c.url.includes('crm_audit_log'));
+// Audit WRITES only: cap-ledger reads also hit crm_audit_log (GET, no body).
+const auditCalls = () => calls.filter(c =>
+  c.url.includes('crm_audit_log') && c.body && c.body.action);
 
 // 1) Password hashing (legacy window)
 const h = hashPassword('correct horse battery');
@@ -94,12 +96,21 @@ r = mockRes();
 await dbHandler({ method: 'POST', query: { table: 'crm_users' }, headers: { cookie: agentCookie },
   body: { name: 'X', email: 'x@x.com', pass: 'password123', role: 'Admin' } }, r);
 assert.equal(r.statusCode, 403);
-for (const table of ['crm_orders', 'crm_campaigns']) {
+// Shopify orders are read-only for agents (Tarun batch): GET allowed,
+// every write still 403. Campaigns stay admin-only.
+r = mockRes();
+await dbHandler({ method: 'GET', query: { table: 'crm_orders' }, headers: { cookie: agentCookie } }, r);
+assert.equal(r.statusCode, 200, 'agent reads orders');
+for (const method of ['POST', 'PATCH']) {
   r = mockRes();
-  await dbHandler({ method: 'GET', query: { table }, headers: { cookie: agentCookie } }, r);
-  assert.equal(r.statusCode, 403, table);
+  await dbHandler({ method, query: { table: 'crm_orders', id: '1' },
+    headers: { cookie: agentCookie }, body: { total: 1 } }, r);
+  assert.equal(r.statusCode, 403, 'agent order ' + method + ' blocked');
 }
-console.log('PASS 5 agent delete always 403, no user-create, no orders/campaigns');
+r = mockRes();
+await dbHandler({ method: 'GET', query: { table: 'crm_campaigns' }, headers: { cookie: agentCookie } }, r);
+assert.equal(r.statusCode, 403, 'crm_campaigns');
+console.log('PASS 5 agent delete always 403, no user-create, orders read-only, campaigns admin-only');
 
 // 6) Agent sees ONLY assigned leads/followups; user list = own row only
 calls = [];
@@ -236,8 +247,10 @@ r = mockRes();
 await otpHandler({ method: 'POST', headers: { 'x-forwarded-for': '10.0.0.4' },
   body: { action: 'reset', email: 'jasmeet@example.com', newpass: 'newpassword1', resetToken: 'sb-token' } }, r);
 assert.equal(r.statusCode, 200);
-assert.ok(!calls.some(c => c.method === 'PATCH' && c.url.includes('crm_users')),
-  'no crm_users password write in supabase mode');
+assert.ok(calls.filter(c => c.method === 'PATCH' && c.url.includes('crm_users'))
+  .every(c => c.body.must_change_password === false &&
+    !('pass' in c.body) && !('pass_hash' in c.body)),
+  'no crm_users password write in supabase mode (only flag clear)');
 delete process.env.AUTH_MODE;
 console.log('PASS 13 OTP reset sets password in Supabase Auth only');
 
@@ -286,8 +299,8 @@ for (const table of ['crm_chats', 'crm_messages']) {
 calls = [];
 await dbHandler({ method: 'GET', query: { table: 'crm_messages' }, headers: { cookie: agentCookie } }, mockRes());
 assert.ok(calls.some(c => c.url.includes('crm_chats?select=phone&agent=eq.Jasmeet')) &&
-  calls.some(c => c.url.includes('crm_messages?select=*&agent=eq.Jasmeet')),
-  'agent GET messages scoped to own chats + own rows (Kiara visible, group 28)');
+  !calls.some(c => c.url.includes('crm_messages?select=*&agent=eq.Jasmeet')),
+  'agent GET messages scoped to own+pool chat identities only; no own-outbound merge after reassignment');
 r = mockRes();
 await dbHandler({ method: 'POST', query: { table: 'crm_messages' }, headers: { cookie: adminCookie },
   body: { phone: '+919999999999', sender: 'admin', agent: 'Jasmeet' } }, r);
@@ -338,8 +351,10 @@ await authHandler({ method: 'POST', headers: { cookie: adminCookie, 'x-forwarded
 assert.equal(r.statusCode, 200, 'supabase admin reset ok');
 assert.ok(calls.some(c => c.method === 'PUT' && c.url.includes('/auth/v1/admin/users/auth-uuid-2') &&
   c.body.password === 'temporary456'), 'password set via Supabase Auth Admin API, no SMTP');
-assert.ok(!calls.some(c => c.method === 'PATCH' && c.url.includes('crm_users')),
-  'no crm_users password write in supabase mode');
+assert.ok(calls.filter(c => c.method === 'PATCH' && c.url.includes('crm_users'))
+  .every(c => c.body.must_change_password === true &&
+    !('pass' in c.body) && !('pass_hash' in c.body)),
+  'supabase reset: only must_change_password flag written, no password column');
 delete process.env.AUTH_MODE;
 console.log('PASS 16 admin-reset-password admin-only, legacy + Supabase, audit');
 
@@ -425,7 +440,12 @@ assert.ok(!('name' in fuPatch.body) && !('phone' in fuPatch.body) && !('agent' i
   'agent cannot rename/re-phone/reassign a follow-up');
 assert.equal(fuPatch.body.note, 'called', 'normal edit still works');
 for (const cookie of [agentCookie, adminCookie]) {
-  route = () => ({ ok: true, status: 201, body: [{ id: 6 }] });
+  // assignmentError fails closed on an unreadable team list (merge batch),
+  // so the stub must answer the crm_users read with a real team.
+  route = (c) => c.method === 'GET' && c.url.includes('crm_users')
+    ? { ok: true, status: 200, body: [
+        { name: 'Tarun', role: 'Admin' }, { name: 'Jasmeet', role: 'Agent' }] }
+    : { ok: true, status: 201, body: [{ id: 6 }] };
   calls = [];
   r = mockRes();
   await dbHandler({ method: 'POST', query: { table: 'crm_followups' }, headers: { cookie },
@@ -679,7 +699,10 @@ assert.equal(leadWrite.body.source_lead_id, 'real-1', 'admin may set source_lead
 assert.ok(auditCalls().some(c => c.body.action === 'update' &&
   ['phone', 'source', 'source_lead_id'].every(f => c.body.detail.fields.includes(f))),
   'admin identity edit audit-logged with field names');
-route = () => ({ ok: true, status: 201, body: [{ id: 12 }] });
+route = (c) => c.method === 'GET' && c.url.includes('crm_users')
+  ? { ok: true, status: 200, body: [
+      { name: 'Tarun', role: 'Admin' }, { name: 'Jasmeet', role: 'Agent' }] }
+  : { ok: true, status: 201, body: [{ id: 12 }] };
 calls = [];
 r = mockRes();
 await dbHandler({ method: 'POST', query: { table: 'crm_leads' },
@@ -948,6 +971,8 @@ const sendHandler = (await import('../api/_send-message.js')).default; // merged
 route = (c) => {
   if (c.url.includes('crm_chats') && c.method === 'GET')
     return { ok: true, status: 200, body: [{ id: 5, phone: '+919999999999', agent: 'Other Agent' }] };
+  if (c.url.includes('crm_messages') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ phone: '9999999999', sender: 'customer', created_at: new Date().toISOString() }] };
   if (c.url.includes('graph.facebook.com'))
     return { ok: true, status: 200, body: { messages: [{ id: 'wamid.SEND1' }] } };
   return { ok: true, status: 201, body: [{ id: 91 }] };
@@ -960,6 +985,8 @@ assert.ok(!calls.some(c => c.url.includes('graph.facebook.com')), 'nothing sent 
 route = (c) => {
   if (c.url.includes('crm_chats') && c.method === 'GET')
     return { ok: true, status: 200, body: [{ id: 5, phone: '+919999999999', agent: 'Jasmeet' }] };
+  if (c.url.includes('crm_messages') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ phone: '9999999999', sender: 'customer', created_at: new Date().toISOString() }] };
   if (c.url.includes('graph.facebook.com'))
     return { ok: true, status: 200, body: { messages: [{ id: 'wamid.SEND1' }] } };
   return { ok: true, status: 201, body: [{ id: 91 }] };
@@ -1031,6 +1058,8 @@ process.env.PAGE_ACCESS_TOKEN = 'test-page-token';
 route = (c) => {
   if (c.url.includes('crm_chats') && c.method === 'GET')
     return { ok: true, status: 200, body: [{ id: 5, phone: 'fb:111222333', agent: 'Jasmeet' }] };
+  if (c.url.includes('crm_messages') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ phone: 'fb:111222333', sender: 'customer', created_at: new Date().toISOString() }] };
   if (c.url.includes('graph.facebook.com')) return { ok: true, status: 200, body: { message_id: 'mid.ADMIN1' } };
   return { ok: true, status: 201, body: [{ id: 92 }] };
 };
@@ -1050,7 +1079,7 @@ assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') 
 route = (c) => {
   if (c.url.includes('crm_chats')) return { ok: true, status: 200,
     body: [{ phone: '+919999999999' }, { phone: 'fb:111222333' }] };
-  if (c.url.includes('phone=in.')) return { ok: true, status: 200, body: [
+  if (c.url.includes('crm_messages')) return { ok: true, status: 200, body: [
     { id: 1, phone: '+919999999999', sender: 'customer', agent: 'Jasmeet', body: 'rate?' },
     { id: 2, phone: '+919999999999', sender: 'kiara', agent: '', body: 'Kiara reply' },
     { id: 3, phone: 'fb:111222333', sender: 'agent', agent: '', body: 'echo' }] };
@@ -1132,6 +1161,8 @@ process.env.WHATSAPP_ACCESS_TOKEN = 'test-wa-token';
 route = (c) => {
   if (c.url.includes('crm_chats') && c.method === 'GET')
     return { ok: true, status: 200, body: [{ id: 5, phone: '+919999999999', agent: 'Jasmeet' }] };
+  if (c.url.includes('crm_messages') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ phone: '9999999999', sender: 'customer', created_at: new Date().toISOString() }] };
   if (c.url.includes('graph.facebook.com'))
     return { ok: true, status: 200, body: { messages: [{ id: 'wamid.SEND2' }] } };
   return { ok: true, status: 201, body: [{ id: 93 }] };
@@ -1939,7 +1970,7 @@ console.log('PASS 36 sync repair: canonical order_no, name summary, Meta cron au
   assert.equal(db37.crm_leads[0].agent, '', 'orphan lead -> Unassigned');
   assert.equal(db37.crm_leads[1].agent, 'OtherAgent', 'active agent untouched');
   assert.equal(db37.crm_chats[0].agent, '', 'orphan chat -> Unassigned');
-  assert.equal(db37.crm_followups[0].agent, 'Tarun', 'pending follow-up -> admin');
+  assert.equal(db37.crm_followups[0].agent, '', 'pending follow-up -> Unassigned, never admin');
   assert.equal(db37.crm_followups[1].agent, 'Jasmeet', 'done follow-up is history');
   // Assignment guard: removed name rejected, active + Unassigned allowed.
   r = mockRes();
@@ -1966,7 +1997,7 @@ console.log('PASS 36 sync repair: canonical order_no, name summary, Meta cron au
   assert.deepEqual(r.body.reassigned, { leads: 2, chats: 1, followups: 1 });
   assert.ok(!db37.crm_users.some(u => u.name === 'OtherAgent'), 'user deleted');
   assert.ok(db37.crm_leads.every(l => l.agent === ''), 'all leads unassigned after removal');
-  assert.equal(db37.crm_followups.find(f => f.id === 33).agent, 'Tarun');
+  assert.equal(db37.crm_followups.find(f => f.id === 33).agent, '', 'removed agent follow-up -> Unassigned, never admin');
 
   // Native GET Excel download: every type, several presets, and a DB that
   // rejects optional columns (core-column fallback must still download).

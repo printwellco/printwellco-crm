@@ -12,20 +12,38 @@
 import crypto from 'node:crypto';
 import { sb, supaAuth, authMode, verifyPassword, hashPassword, issueSession, clearSession,
   readSession, sanitizeUser, dbConfig, rateLimited, tooMany, audit,
-  previewTempPasswordMatches } from './_lib.js';
+  previewTempPasswordMatches, withDefaultAgentRights, parseRightsValue } from './_lib.js';
+import { distributeUnassignedWork } from './_lead.js';
 
 async function findUser(email) {
   const r = await sb('crm_users?email=eq.' + encodeURIComponent(email) + '&select=*');
   return Array.isArray(r.body) ? r.body[0] : null;
 }
 
+// must_change_password lives in sql/007. Before that SQL runs the column
+// may not exist: writes are best-effort and never block login/password
+// change (the flag simply starts persisting once 007 is applied).
+async function setMustChange(userId, value) {
+  try {
+    await sb('crm_users?id=eq.' + encodeURIComponent(userId), {
+      method: 'PATCH', body: JSON.stringify({ must_change_password: !!value }),
+    });
+  } catch { /* column may not exist yet */ }
+}
 export default async function handler(req, res) {
   if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
   try {
     if (req.method === 'GET') {
       const s = readSession(req);
       if (!s) return res.status(401).json({ error: 'Not signed in.' });
-      return res.status(200).json({ user: { id: s.uid, email: s.email, name: s.name, role: s.role, preview: !!s.preview } });
+      let mcp = !!s.mcp;
+      if (!s.preview && s.email) {
+        try {
+          const u = await findUser(String(s.email).toLowerCase());
+          if (u) mcp = !!u.must_change_password;
+        } catch { /* session flag stands */ }
+      }
+      return res.status(200).json({ user: { id: s.uid, email: s.email, name: s.name, role: s.role, preview: !!s.preview, must_change_password: mcp } });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
     const { action } = req.body || {};
@@ -79,11 +97,43 @@ export default async function handler(req, res) {
         await audit(req, null, 'login_failed', 'crm_users', user && user.id, { email_domain: email.split('@')[1] || '' });
         return res.status(401).json({ error: 'Incorrect email or password.' });
       }
+      // Future-agent auto-setup: an agent whose rights were never set
+      // (or predate a right key) gets the defaults saved automatically
+      // on login — no manual Settings step before they can work.
+      if (!preview && user.role === 'Agent') {
+        const merged = withDefaultAgentRights(user.rights);
+        if (JSON.stringify(merged) !== JSON.stringify(parseRightsValue(user.rights))) {
+          try {
+            const up = await sb('crm_users?id=eq.' + encodeURIComponent(user.id), {
+              method: 'PATCH', body: JSON.stringify({ rights: JSON.stringify(merged) }),
+            });
+            if (up.ok) user.rights = JSON.stringify(merged);
+          } catch { /* defaults also apply server-side when missing */ }
+        }
+      }
       if (!issueSession(res, user, { preview })) {
         return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
       }
       await audit(req, { email: user.email, role: user.role }, 'login', 'crm_users', user.id, { mode: preview ? 'preview-temp' : authMode() });
-      return res.status(200).json({ user: { ...sanitizeUser(user), preview } });
+      // Self-heal empty agent dashboards: distribute any Unassigned
+      // backlog (leads/follow-ups/chats/carts) across current agents by
+      // department / priority weight / daily cap before the CRM loads.
+      // This is what gives an already-created agent (e.g. Mansi) her
+      // share on next sign-in. Preview sessions never mutate data.
+      // Best-effort: a distribution failure must never block sign-in.
+      let distribution = null;
+      if (!preview) {
+        try {
+          distribution = await distributeUnassignedWork();
+          const moved = distribution.leads + distribution.followups +
+            distribution.chats + distribution.carts;
+          if (moved) await audit(req, { email: user.email, role: user.role },
+            'distribute_unassigned', 'crm_users', user.id,
+            { trigger: 'login', ...distribution });
+        } catch { distribution = null; }
+      }
+      return res.status(200).json({ user: { ...sanitizeUser(user), preview },
+        distribution });
     }
 
     if (action === 'change-password') {
@@ -94,6 +144,10 @@ export default async function handler(req, res) {
       const current = String(req.body.currentPassword || '');
       const next = String(req.body.newPassword || '');
       if (next.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      // The temporary/current password can never be re-set as the new
+      // one — that would defeat the forced first-login change.
+      if (next === current) return res.status(400).json({
+        error: 'New password must be different from your current (temporary) password.' });
       const user = await findUser(String(s.email).toLowerCase());
       if (!user) return res.status(401).json({ error: 'Current password is incorrect.' });
       if (authMode() === 'supabase') {
@@ -118,8 +172,12 @@ export default async function handler(req, res) {
         });
         if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
       }
+      await setMustChange(user.id, false);
+      // Re-issue the session without the forced-change flag so the
+      // agent can work immediately after setting their own password.
+      issueSession(res, { ...user, must_change_password: false }, {});
       await audit(req, s, 'change_password', 'crm_users', user.id, { mode: authMode() });
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, must_change_password: false });
     }
 
     if (action === 'admin-reset-password') {
@@ -171,6 +229,7 @@ export default async function handler(req, res) {
         });
         if (!up.ok) return res.status(502).json({ error: 'Password could not be saved. Try again.' });
       }
+      await setMustChange(target.id, true);
       await audit(req, s, 'admin_reset_password', 'crm_users', target.id, { mode: authMode() });
       return res.status(200).json({ ok: true, user: sanitizeUser(target) });
     }

@@ -39,9 +39,14 @@ export function agentAssignSettings(u) {
   const department = DEPARTMENTS.includes(a.department) ? a.department : 'General';
   return { department, weight, daily_cap: cap };
 }
-export function chooseAgent(agents, counts, department) {
+export function chooseAgent(agents, counts, department, capCounts) {
   // agents: [{name, department, weight, daily_cap}] in id order.
-  let pool = agents.filter(a => !a.daily_cap || (counts[a.name] || 0) < a.daily_cap);
+  // counts = workload score (open assigned leads); capCounts = leads
+  // assigned today (daily-cap check). They differ during backfill of old
+  // unassigned leads: fairness uses total open workload, the cap uses
+  // today's assignments only. Defaults keep the original behaviour.
+  const cap = capCounts || counts;
+  let pool = agents.filter(a => !a.daily_cap || (cap[a.name] || 0) < a.daily_cap);
   if (!pool.length) return '';
   const dept = pool.filter(a => a.department === department);
   if (dept.length) pool = dept;
@@ -61,6 +66,25 @@ function istDayStartUtc() {
   ist.setUTCHours(0, 0, 0, 0);
   return new Date(ist.getTime() - 5.5 * 3600 * 1000).toISOString();
 }
+// Cap-consuming backlog assignments recorded today (see distributor).
+// Returns {agentName: count}; best-effort, {} on any read failure.
+async function readCapLedger(dayStart) {
+  const out = {};
+  try {
+    const led = await sb('crm_audit_log?select=detail' +
+      '&action=eq.distribute_cap_ledger&created_at=gte.' +
+      encodeURIComponent(dayStart) + '&limit=500');
+    if (led.ok && Array.isArray(led.body)) {
+      for (const row of led.body) {
+        const per = (row.detail && row.detail.perAgent) || {};
+        for (const [name, n] of Object.entries(per)) {
+          if (Number(n) > 0) out[name] = (out[name] || 0) + Number(n);
+        }
+      }
+    }
+  } catch { /* best-effort */ }
+  return out;
+}
 export async function pickAgent(contextText) {
   const r = await sb('crm_users?select=name,role,rights&order=id.asc');
   const users = Array.isArray(r.body) ? r.body : [];
@@ -72,7 +96,347 @@ export async function pickAgent(contextText) {
   for (const row of (Array.isArray(today.body) ? today.body : [])) {
     if (row.agent) counts[row.agent] = (counts[row.agent] || 0) + 1;
   }
+  // Backlog assigned today also counts against the daily cap, so a new
+  // lead cannot push an agent past cap after a distribution filled it.
+  const ledger = await readCapLedger(istDayStartUtc());
+  for (const [name, n] of Object.entries(ledger))
+    counts[name] = (counts[name] || 0) + n;
   return chooseAgent(agents, counts, detectDepartment(contextText));
+}
+
+// ---- Unassigned-work distribution (new-agent fix, 2 Jan 2027) ------------
+// Root cause of "new agent login is empty": agent scope is own-name only
+// (api/db.js), and nothing ever assigned the existing Unassigned backlog
+// (181 leads) when an agent was created or first signed in. This planner
+// distributes that backlog across ALL current agents by department match,
+// then priority weight against open workload, respecting the daily cap
+// (cap counts today's assignments, including this run). Admin never gets
+// work; rows held by an admin or a removed/unknown name count as
+// unassigned. Linked follow-ups/chats follow their lead's agent (phone
+// match) so an agent never gets a lead without its reminder, or a chat
+// for another agent's customer. Pure function: fully unit-tested.
+const CLOSED_LEAD = ['lost', 'order confirmed', 'order confirm', 'delivered', 'closed'];
+const CLOSED_CART = ['converted', 'cancelled', 'expired'];
+const last10Of = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+const identityOf = (v) => {
+  const raw = String(v || '').trim();
+  if (/^(fb|ig):/.test(raw)) return raw;
+  const ch = raw.match(/\((fb:[A-Za-z0-9._-]+|ig:[A-Za-z0-9._-]+)\)/);
+  if (ch) return ch[1];
+  const d = last10Of(raw);
+  return d.length === 10 ? d : '';
+};
+export function planUnassignedDistribution(input = {}) {
+  const agents = Array.isArray(input.agents) ? input.agents : [];
+  const agentNames = new Set(agents.map(a => a.name));
+  const workload = { ...(input.workload || {}) };
+  const capCounts = { ...(input.todayCounts || {}) };
+  const out = { leads: [], followups: [], chats: [], carts: [],
+    remaining: { leads: 0, followups: 0, chats: 0, carts: 0 } };
+  if (!agents.length) {
+    out.remaining = {
+      leads: (input.leads || []).length, followups: (input.followups || []).length,
+      chats: (input.chats || []).length, carts: (input.carts || []).length };
+    return out;
+  }
+  const isFree = (row) => !agentNames.has(String((row && row.agent) || '').trim());
+  const bump = (name, cap = true) => {
+    workload[name] = (workload[name] || 0) + 1;
+    if (cap) capCounts[name] = (capCounts[name] || 0) + 1;
+  };
+  // Leads: open first, newest first (fresh leads are worth most when a cap
+  // limits the run); closed/lost last so they never eat cap ahead of work.
+  const leads = (Array.isArray(input.leads) ? input.leads : []).filter(isFree)
+    .slice().sort((a, b) => {
+      const ca = CLOSED_LEAD.includes(String(a.status || '').trim().toLowerCase()) ? 1 : 0;
+      const cb = CLOSED_LEAD.includes(String(b.status || '').trim().toLowerCase()) ? 1 : 0;
+      return ca - cb || (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
+  const leadAgentByPhone = new Map();
+  // Already-assigned leads anchor their follow-ups/chats. The caller passes
+  // input.anchors restricted to system/Meta/admin-created leads (reviewer
+  // fix): an agent-created lead with another customer's phone must never
+  // pull that customer's chat/follow-ups to its creator (same eligibility
+  // rule as webhook echo credit). Without anchors, derive from leads.
+  const anchorRows = Array.isArray(input.anchors) ? input.anchors
+    : (Array.isArray(input.leads) ? input.leads : []);
+  const unassignedLeadByPhone = new Set();
+  for (const l of anchorRows) {
+    const a = String(l.agent || '').trim();
+    const idn = identityOf(l.phone);
+    if (!idn) continue;
+    if (a && agentNames.has(a)) {
+      if (!leadAgentByPhone.has(idn)) leadAgentByPhone.set(idn, a);
+    } else {
+      // Eligible lead sits Unassigned (or admin/removed-held): its
+      // follow-ups are Unassigned too, never left on a stale agent and
+      // never standalone-assigned away from the lead (reviewer fix).
+      // If the lead itself is distributed below, the assigned anchor
+      // wins and the follow-up follows it in the same plan.
+      unassignedLeadByPhone.add(idn);
+    }
+  }
+  // Preserve NULL agent exactly: PostgREST agent=eq. matches '' only, never
+  // NULL, so a null-agent row planned with from='' would never assign.
+  const fromOf = (row) => row.agent == null ? null : String(row.agent);
+  for (const l of leads) {
+    const dept = detectDepartment([l.campaign, l.requirement, l.form].join(' '));
+    const name = chooseAgent(agents, workload, dept, capCounts);
+    if (!name) { out.remaining.leads++; continue; }
+    out.leads.push({ id: l.id, agent: name, from: fromOf(l) });
+    bump(name);
+    const idn = identityOf(l.phone);
+    if (idn && !leadAgentByPhone.has(idn)) leadAgentByPhone.set(idn, name);
+  }
+  // Abandoned carts (only stuck/due ones are passed in by the caller):
+  // same engine; a cart counts against workload + cap like a lead.
+  const cartAgentByPhone = new Map();
+  for (const c of (Array.isArray(input.carts) ? input.carts : [])) {
+    if (!isFree(c) || CLOSED_CART.includes(String(c.status || '').toLowerCase())) continue;
+    const dept = detectDepartment(c.item_summary || '');
+    const name = chooseAgent(agents, workload, dept, capCounts);
+    if (!name) { out.remaining.carts++; continue; }
+    out.carts.push({ id: c.id, agent: name, from: c.agent == null ? null : String(c.agent) });
+    bump(name);
+    const idn = identityOf(c.phone);
+    if (idn) cartAgentByPhone.set(idn, name);
+  }
+  // Pending follow-ups: the agent ALWAYS follows the linked lead/cart
+  // agent when the customer matches (no double cap count — it is the
+  // same work), even when the stored name is the admin (Tarun) or a
+  // different valid agent left over from before a lead reassignment
+  // (2 Jan bug: leads showed Mansi/Gagan, follow-ups still Tarun).
+  // Standalone follow-ups with no linked lead go through the engine
+  // when unassigned/admin-held/orphaned, and count once. A standalone
+  // follow-up already with a valid agent is left alone. Done
+  // follow-ups are history and never move.
+  const followups = (Array.isArray(input.followups) ? input.followups : [])
+    .filter(f => !f.done)
+    .slice().sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+  for (const f of followups) {
+    const idn = identityOf(f.phone) || identityOf(f.name);
+    const linked = idn && (leadAgentByPhone.get(idn) || cartAgentByPhone.get(idn));
+    if (linked) {
+      if (String(f.agent || '').trim() !== linked)
+        out.followups.push({ id: f.id, agent: linked, from: fromOf(f) });
+      continue;
+    }
+    if (idn && unassignedLeadByPhone.has(idn)) {
+      if (String(f.agent || '').trim() !== '')
+        out.followups.push({ id: f.id, agent: '', from: fromOf(f) });
+      continue;
+    }
+    if (!isFree(f)) continue;
+    const name = chooseAgent(agents, workload,
+      detectDepartment(f.note || ''), capCounts);
+    if (!name) { out.remaining.followups++; continue; }
+    out.followups.push({ id: f.id, agent: name, from: fromOf(f), standalone: true });
+    bump(name);
+  }
+  // Open chats: follow the customer's lead/cart agent; standalone chats
+  // use workload only (daily cap is a lead cap — a waiting customer chat
+  // must always get an owner, and unassigned chats stay claimable anyway).
+  const chatAgentByIdentity = new Map();
+  for (const c of (Array.isArray(input.chats) ? input.chats : [])) {
+    if (!isFree(c) || String(c.status || '').toLowerCase() === 'closed') continue;
+    const idn = identityOf(c.phone);
+    // Duplicate chat rows for one customer must land with ONE agent:
+    // messages are scoped by phone, so splitting duplicates would give
+    // two agents the same customer's thread.
+    const linked = idn && (leadAgentByPhone.get(idn) || cartAgentByPhone.get(idn) ||
+      chatAgentByIdentity.get(idn));
+    const name = linked || chooseAgent(agents, workload,
+      detectDepartment(c.last_message || ''), {});
+    if (!name) { out.remaining.chats++; continue; }
+    out.chats.push({ id: c.id, agent: name, from: fromOf(c) });
+    if (idn && !chatAgentByIdentity.has(idn)) chatAgentByIdentity.set(idn, name);
+    if (!linked) bump(name, false);
+  }
+  return out;
+}
+
+// Apply the plan with guarded updates: every PATCH re-checks the old agent
+// value, so two simultaneous logins/creates can never double-assign or
+// steal a row another run just claimed. Counts come from returned rows.
+async function applyAssignments(table, rows, extra = {}) {
+  const groups = new Map();
+  for (const r of rows) {
+    const key = r.agent + '\u0000' + (r.from === null ? '\u0001null' : r.from);
+    if (!groups.has(key)) groups.set(key, { agent: r.agent, from: r.from, ids: [] });
+    groups.get(key).ids.push(r.id);
+  }
+  const doneIds = new Set();
+  for (const g of groups.values()) {
+    for (let i = 0; i < g.ids.length; i += 100) {
+      const ids = g.ids.slice(i, i + 100).join(',');
+      const guard = g.from === null ? '&agent=is.null'
+        : '&agent=eq.' + encodeURIComponent(g.from);
+      const r = await sb(table + '?id=in.(' + ids + ')' + guard, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ agent: g.agent, ...extra }),
+      });
+      if (r.ok && Array.isArray(r.body)) r.body.forEach(row => doneIds.add(row.id));
+    }
+  }
+  return doneIds;
+}
+
+// Distribute all unassigned work to current agents. Called when an agent
+// is created, when assignment settings change, and on every (non-preview)
+// login — so an agent created before this fix (Mansi) gets the backlog on
+// her next sign-in with no admin step. Idempotent: assigned leads are
+// never touched; a pending follow-up whose stored agent differs from
+// its lead's agent is synced to the lead agent. Best-effort: callers
+// must not fail login/create on this.
+export async function distributeUnassignedWork(nowMs = Date.now()) {
+  const zero = { leads: 0, followups: 0, chats: 0, carts: 0,
+    remaining: { leads: 0, followups: 0, chats: 0, carts: 0 } };
+  const usersR = await sb('crm_users?select=name,role,rights&order=id.asc&limit=200');
+  const users = Array.isArray(usersR.body) ? usersR.body : [];
+  const agents = users.filter(u => u.role === 'Agent' && String(u.name || '').trim())
+    .map(u => ({ name: String(u.name).trim(), ...agentAssignSettings(u) }));
+  if (!agents.length) return zero;
+  const agentNames = new Set(agents.map(a => a.name));
+  const [leadsR, fuR, chatsR, cartsR] = await Promise.all([
+    sb('crm_leads?select=id,agent,status,phone,campaign,requirement,form,created_at,created_by,source,source_lead_id&order=id.desc&limit=2000'),
+    sb('crm_followups?select=id,agent,phone,name,note,time,done&done=eq.false&order=id.desc&limit=2000'),
+    sb('crm_chats?select=id,agent,phone,status,last_message&order=id.desc&limit=1000'),
+    // Table exists only after sql/006; a missing table must not block leads.
+    sb('crm_abandoned_carts?select=id,agent,status,followup_status,followup_id,phone,item_summary,abandoned_at,checkout_id,customer_name,email,cart_value&order=id.desc&limit=1000'),
+  ]);
+  const leads = Array.isArray(leadsR.body) ? leadsR.body : [];
+  const followups = Array.isArray(fuR.body) ? fuR.body : [];
+  const chats = Array.isArray(chatsR.body) ? chatsR.body : [];
+  const allCarts = Array.isArray(cartsR.body) ? cartsR.body : [];
+  // Only carts the +35min engine already failed on (no_agent/failed) or
+  // that are past due: assigning a fresh cart early would flip its status
+  // and block Kiara's +30-minute message in the cart tick.
+  const carts = allCarts.filter(c =>
+    !agentNames.has(String(c.agent || '').trim()) &&
+    !CLOSED_CART.includes(String(c.status || '').toLowerCase()) &&
+    (['no_agent', 'failed'].includes(String(c.followup_status || '')) ||
+     Date.parse(c.abandoned_at || '') <= nowMs - 35 * 60 * 1000));
+  const workload = {}, todayCounts = {};
+  const dayStart = istDayStartUtc();
+  for (const l of leads) {
+    const a = String(l.agent || '').trim();
+    if (!agentNames.has(a)) continue;
+    if (!CLOSED_LEAD.includes(String(l.status || '').trim().toLowerCase()))
+      workload[a] = (workload[a] || 0) + 1;
+    if (String(l.created_at || '') >= dayStart)
+      todayCounts[a] = (todayCounts[a] || 0) + 1;
+  }
+  // Daily-cap ledger (reviewer fix): todayCounts above only sees leads
+  // CREATED today, so old backlog assigned this morning would not count
+  // on the next login and each re-login could hand out another cap-full
+  // batch the same day. Every distribution records its cap-consuming
+  // backlog assignments (old leads, standalone follow-ups, carts whose
+  // lead was not newly created) in crm_audit_log; read today's back here.
+  // Best-effort: a missing/unreadable audit table degrades to the old
+  // behaviour, never blocks distribution.
+  const ledgerCounts = await readCapLedger(dayStart);
+  for (const [name, n] of Object.entries(ledgerCounts)) {
+    if (agentNames.has(name))
+      todayCounts[name] = (todayCounts[name] || 0) + n;
+  }
+  // Anchor eligibility mirrors webhook echo credit: only Meta/admin/system
+  // leads (or legacy Meta leads) may pull a customer's chat/follow-ups to
+  // their agent; an agent-planted lead cannot.
+  const anchors = leads.filter(l =>
+    ['meta', 'admin', 'system'].includes(l.created_by) ||
+    (l.source === 'Meta' && String(l.source_lead_id || '').trim()));
+  const plan = planUnassignedDistribution(
+    { agents, leads, followups, chats, carts, workload, todayCounts, anchors });
+  const counts = { ...zero, remaining: plan.remaining, perAgent: {} };
+  const ledger = (name) => { counts.perAgent[name] = (counts.perAgent[name] || 0) + 1; };
+  const leadById = new Map(leads.map(l => [l.id, l]));
+  const doneLeads = await applyAssignments('crm_leads', plan.leads);
+  counts.leads = doneLeads.size;
+  for (const a of plan.leads) {
+    // Old backlog lead: not in the next run's created-today count, so ledger it.
+    if (doneLeads.has(a.id) &&
+        String((leadById.get(a.id) || {}).created_at || '') < dayStart) ledger(a.agent);
+  }
+  const doneFus = await applyAssignments('crm_followups', plan.followups);
+  counts.followups = doneFus.size;
+  for (const a of plan.followups) {
+    // Standalone follow-ups consumed cap but create no lead row to count.
+    if (a.standalone && doneFus.has(a.id)) ledger(a.agent);
+  }
+  // No updated_at bump on chats: assignment alone must not reset the
+  // Kiara handoff auto-resume clock or reorder the inbox.
+  counts.chats = (await applyAssignments('crm_chats', plan.chats)).size;
+  // Carts: assign + create the lead/follow-up the +35 engine would have
+  // created (dedupe markers identical to api/_abandoned-cart.js), so the
+  // agent sees cart + lead + reminder together, never a bare cart row.
+  const cartById = new Map(carts.map(c => [c.id, c]));
+  for (const a of plan.carts) {
+    const cart = cartById.get(a.id);
+    if (!cart) continue;
+    const guard = a.from === null ? '&agent=is.null'
+      : '&agent=eq.' + encodeURIComponent(a.from);
+    const claimed = await sb('crm_abandoned_carts?id=eq.' + a.id + guard, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ agent: a.agent, status: 'assigned',
+        assigned_at: new Date(nowMs).toISOString(),
+        updated_at: new Date(nowMs).toISOString() }),
+    });
+    if (!claimed.ok || !Array.isArray(claimed.body) || !claimed.body.length) continue;
+    counts.carts++;
+    let leadId = null, followupId = cart.followup_id || null, cartLedgered = false;
+    try {
+      const lead = await sb('crm_leads?on_conflict=source_lead_id', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation,resolution=ignore-duplicates' },
+        body: JSON.stringify({
+          name: cart.customer_name || 'Abandoned cart customer',
+          phone: cart.phone, email: cart.email || '', address: '',
+          platform: 'Shopify', campaign: '', form: '',
+          requirement: 'Abandoned cart: ' + (cart.item_summary || 'item'),
+          notes: 'Abandoned checkout ' + cart.checkout_id,
+          source: 'Abandoned Cart', created_by: 'system', status: 'New',
+          agent: a.agent, value: cart.cart_value || 0,
+          lead_date: new Date(nowMs).toISOString().slice(0, 10),
+          source_lead_id: 'cart:' + cart.checkout_id }) });
+      if (lead.ok && Array.isArray(lead.body) && lead.body[0]) leadId = lead.body[0].id;
+      if (!followupId) {
+        const marker = '[cart:' + cart.checkout_id + ']';
+        const existing = await sb('crm_followups?select=id&note=ilike.*' +
+          encodeURIComponent(marker) + '*&limit=1');
+        followupId = Array.isArray(existing.body) && existing.body[0]
+          ? existing.body[0].id : null;
+        if (!followupId) {
+          const fu = await sb('crm_followups', { method: 'POST', body: JSON.stringify({
+            name: (cart.customer_name || 'Customer') + ' (' + cart.phone + ')',
+            phone: cart.phone, agent: a.agent,
+            time: new Date(nowMs).toISOString(), done: false,
+            note: 'Abandoned cart follow-up: ' + (cart.item_summary || 'item') +
+              ' ' + marker }) });
+          followupId = fu.ok && Array.isArray(fu.body) && fu.body[0]
+            ? fu.body[0].id : null;
+        }
+      }
+      await sb('crm_abandoned_carts?id=eq.' + a.id, { method: 'PATCH',
+        body: JSON.stringify({ ...(leadId ? { lead_id: leadId } : {}),
+          ...(followupId ? { followup_id: followupId } : {}),
+          followup_status: followupId ? 'assigned' : 'failed',
+          updated_at: new Date(nowMs).toISOString() }) });
+    } catch { /* cart is assigned and visible; lead/follow-up repair in tick */ }
+    // A newly created cart lead (created today) counts itself on the next run;
+    // a deduped/failed lead does not, so ledger the cart's cap use.
+    if (!leadId && !cartLedgered) { ledger(a.agent); cartLedgered = true; }
+  }
+  if (Object.keys(counts.perAgent).length) {
+    try {
+      await sb('crm_audit_log', { method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ actor_email: 'system', actor_role: 'System',
+          action: 'distribute_cap_ledger', table_name: 'crm_leads',
+          record_id: null, detail: { perAgent: counts.perAgent } }) });
+    } catch { /* best-effort; see ledger read above */ }
+  }
+  return counts;
 }
 
 const KNOWN = ['full_name', 'name', 'phone_number', 'whatsapp_number', 'email', 'street_address'];

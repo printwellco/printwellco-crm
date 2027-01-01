@@ -262,7 +262,7 @@ const owner = c1.agent === 'Agent A' ? agentA
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: { cookie: sessionCookie(owner) },
-  body: { cart_id: c1.id, note: 'Customer asked for bulk rate on call' } }, r);
+  body: { cart_id: c1.id, note: 'Customer asked for bulk rate on call' } }, r, T0 + 40 * 60e3);
 ok(r.statusCode === 200 && r.body.sent === false &&
    r.body.reason === 'offers_disabled' &&
    db.crm_abandoned_carts.find(c => c.id === c1.id).agent_note.includes('bulk rate'),
@@ -273,30 +273,30 @@ const other = owner.name === 'Agent A'
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: { cookie: sessionCookie(other) },
-  body: { cart_id: c1.id, note: 'steal' } }, r);
+  body: { cart_id: c1.id, note: 'steal' } }, r, T0 + 40 * 60e3);
 ok(r.statusCode === 403, 'agent cannot act on another agent\'s cart');
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
-  headers: {}, body: { cart_id: c1.id } }, r);
+  headers: {}, body: { cart_id: c1.id } }, r, T0 + 40 * 60e3);
 ok(r.statusCode === 401, 'offer without session is 401');
 // Enable a config offer; customer in window -> Kiara sends it once
 db.crm_settings[0].value.offers_enabled = true;
 db.crm_settings[0].value.offers = [{ id: 'offer-1', label: 'Configured offer',
   text: 'Hi {name}, about your {item}: {checkout_url}' }];
 db.crm_messages.push({ id: 901, phone: '+919000000009', sender: 'customer',
-  body: 'hoodie chahiye', created_at: iso(Date.now() - 3600e3) });
+  body: 'hoodie chahiye', created_at: iso(T0 - 3600e3) });
 const beforeOffer = graphSends.length;
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: { cookie: sessionCookie(owner) },
-  body: { cart_id: c1.id, note: 'Send configured offer', offer_id: 'offer-1' } }, r);
+  body: { cart_id: c1.id, note: 'Send configured offer', offer_id: 'offer-1' } }, r, T0 + 40 * 60e3);
 ok(r.body.sent === true && graphSends.length === beforeOffer + 1 &&
    /Custom Hoodie/.test(graphSends[graphSends.length - 1].text.body),
   'config offer sent by Kiara with item context');
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: { cookie: sessionCookie(owner) },
-  body: { cart_id: c1.id, offer_id: 'offer-1' } }, r);
+  body: { cart_id: c1.id, offer_id: 'offer-1' } }, r, T0 + 40 * 60e3);
 ok(r.body.sent === false && graphSends.length === beforeOffer + 1,
   'offer is sent only once per cart');
 
@@ -345,7 +345,7 @@ const beforeFailedOffer = graphSends.length;
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: { cookie: sessionCookie(owner) },
-  body: { cart_id: c1.id, offer_id: 'offer-1' } }, r);
+  body: { cart_id: c1.id, offer_id: 'offer-1' } }, r, T0 + 40 * 60e3);
 ok(r.body.sent === false && graphSends.length === beforeFailedOffer,
   'failed offer is not retried blindly (no duplicate offer risk)');
 

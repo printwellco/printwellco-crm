@@ -39,6 +39,83 @@ export function whatsappEnv() {
 // turn her off: only an explicit KIARA_ENABLED=false|0|off kill switch
 // stops auto-replies (recording + lead creation still run). Unset/typo =
 // ON — fail-safe towards answering the customer.
+// WhatsApp Business Account ids for subscription: WHATSAPP_ACCOUNT_IDS
+// (comma list) or a single-id alias. Numeric ids only, deduped. The
+// subscribe token prefers a permanent system-user token env over the
+// Page token; values stay server-side and are never returned.
+export function whatsappAccountIds() {
+  const raw = process.env.WHATSAPP_ACCOUNT_IDS ||
+    process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || process.env.WABA_ID || '';
+  return [...new Set(String(raw).split(',').map(x => x.trim())
+    .filter(x => /^\d+$/.test(x)))];
+}
+export function whatsappSubscribeToken() {
+  return process.env.WHATSAPP_SYSTEM_TOKEN ||
+    process.env.META_SYSTEM_USER_TOKEN || process.env.WHATSAPP_TOKEN ||
+    process.env.WHATSAPP_ACCESS_TOKEN || process.env.PAGE_ACCESS_TOKEN || '';
+}
+// Default rights for a newly created agent: full day-to-day editing of
+// their own leads, no reassignment. Admin can tighten any of these in
+// Settings; an explicitly saved false is never overwritten by defaults.
+export const AGENT_RIGHT_KEYS = ['add_lead', 'edit_requirement',
+  'edit_status', 'assign_agent', 'edit_value', 'edit_notes'];
+export function parseRightsValue(v) {
+  if (v && typeof v === 'object') return { ...v };
+  if (typeof v === 'string' && v.trim()) {
+    try { const o = JSON.parse(v); return (o && typeof o === 'object') ? o : {}; }
+    catch { return {}; }
+  }
+  return {};
+}
+export function withDefaultAgentRights(v) {
+  const rights = parseRightsValue(v);
+  for (const k of AGENT_RIGHT_KEYS) {
+    if (!(k in rights)) rights[k] = k !== 'assign_agent';
+  }
+  if (!rights.assign || typeof rights.assign !== 'object') {
+    rights.assign = { department: 'General', weight: 1, daily_cap: 0 };
+  }
+  return rights;
+}
+export function agentHasRight(rightsValue, key) {
+  const rights = withDefaultAgentRights(rightsValue);
+  // An explicit admin-saved false ALWAYS wins, even over rights.all.
+  if (rights[key] === false) return false;
+  return rights.all === true || rights[key] === true;
+}
+// Canonical customer identity: fb:/ig: exact; Indian phone numbers in
+// any format (+91 / 91 / 0 prefix, spaces, dashes) -> +91 + last 10.
+export function canonicalPhone(v) {
+  const t = String(v || '').trim();
+  if (/^(fb|ig):/.test(t)) return t;
+  const d = t.replace(/\D/g, '');
+  const last = d.length >= 10 ? d.slice(-10) : '';
+  return last ? '+91' + last : '';
+}
+export function identityKey(v) {
+  const t = String(v || '').trim();
+  if (/^(fb|ig):/.test(t)) return t;
+  const c = canonicalPhone(t);
+  return c ? 'ph:' + c.slice(3) : (t ? 'raw:' + t : '');
+}
+// Agent target (admin-set, stored in rights.target and mirrored to
+// sql/008 columns when present): Business Generated rupees and/or
+// matured-lead count for the selected period. 0 = not set.
+export function parseAgentTarget(rightsValue) {
+  const t = parseRightsValue(rightsValue).target;
+  const o = (t && typeof t === 'object') ? t : {};
+  return {
+    amount: Math.max(0, Math.min(100000000, Math.round(Number(o.amount) || 0))),
+    matured: Math.max(0, Math.min(100000, Math.floor(Number(o.matured) || 0))),
+  };
+}
+export function targetBand(pct) {
+  if (!Number.isFinite(pct)) return { band: 'none', color: '#6b7280', label: 'No target set' };
+  if (pct < 50) return { band: 'red', color: '#dc2626', label: 'Below 50% of target' };
+  if (pct < 70) return { band: 'yellow', color: '#eab308', label: '50-69% of target' };
+  if (pct < 100) return { band: 'orange', color: '#f97316', label: '70-99% of target' };
+  return { band: 'green', color: '#16a34a', label: 'Target achieved (100%+)' };
+}
 export function kiaraEnabled() {
   const v = String(process.env.KIARA_ENABLED ?? process.env.PRIYA_ENABLED ?? '').trim().toLowerCase();
   return v !== 'false' && v !== '0' && v !== 'off';
@@ -51,6 +128,44 @@ export function handoffResumeMs() {
   const h = Number(process.env.KIARA_HANDOFF_RESUME_HOURS ?? process.env.PRIYA_HANDOFF_RESUME_HOURS);
   const hours = (Number.isFinite(h) && h >= 1 && h <= 72) ? h : 6;
   return hours * 60 * 60 * 1000;
+}
+
+// Quiet hours (Tarun, 2027-01-02 03:35 IST): NO message to a live
+// customer at night for now, but nothing is switched off. Between
+// 21:00 and 09:00 Asia/Kolkata every PROACTIVE outbound is deferred
+// (follow-up reminders, admin escalation, abandoned-cart message/
+// offer, agent alerts, template/bulk, and a manual CRM message to a
+// customer who has not messaged in the last 24 hours). Deferred work
+// stays queued/visible (pending follow-ups, pending carts, audit
+// log) and resumes at 09:00 IST — never silently dropped. A reply to
+// a customer-initiated message IS allowed at night: Kiara's webhook
+// reply, and a manual agent/admin reply when the customer's last
+// inbound message is within 24 hours. Internal reminders go only to
+// agent/admin numbers from crm_users, never to customer numbers.
+// IST is a fixed UTC+05:30 offset (no DST), so the conversion is exact
+// arithmetic and never depends on the server timezone (UTC on Vercel).
+// Accepts a Date, epoch ms, or a date string; defaults to now.
+// An unparseable time fails closed (treated as quiet) so a proactive
+// send can never slip out on a broken clock value.
+export const QUIET_HOURS_START_IST = 21; // 21:00 IST inclusive
+export const QUIET_HOURS_END_IST = 9;    // 09:00 IST exclusive (resume)
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+export function quietHoursResumeIST(now = Date.now()) {
+  const ms = now instanceof Date ? now.getTime()
+    : typeof now === 'number' ? now : Date.parse(now);
+  if (!Number.isFinite(ms)) return null;
+  const ist = new Date(ms + IST_OFFSET_MS);
+  const resume = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(),
+    ist.getUTCDate(), QUIET_HOURS_END_IST, 0, 0) - IST_OFFSET_MS);
+  if (resume.getTime() <= ms) resume.setUTCDate(resume.getUTCDate() + 1);
+  return resume.toISOString();
+}
+export function isQuietHoursIST(now = Date.now()) {
+  const ms = now instanceof Date ? now.getTime()
+    : typeof now === 'number' ? now : Date.parse(now);
+  if (!Number.isFinite(ms)) return true; // fail closed: send nothing
+  const istHour = new Date(ms + IST_OFFSET_MS).getUTCHours();
+  return istHour >= QUIET_HOURS_START_IST || istHour < QUIET_HOURS_END_IST;
 }
 
 export async function sb(path, options = {}) {
@@ -156,7 +271,8 @@ export function issueSession(res, user, options = {}) {
     iss: 'printwellco-crm', aud: 'printwellco-crm',
     sub: String(user.id), uid: user.id, email: user.email,
     name: user.name, role: user.role,
-    ...(options.preview ? { preview: true } : {}),
+     ...(options.preview ? { preview: true } : {}),
+    ...(user.must_change_password && !options.preview ? { mcp: true } : {}),
     iat: now, exp: now + ttlSec,
   }));
   const sig = crypto.createHmac('sha256', secret).update(header + '.' + payload).digest('base64url');
