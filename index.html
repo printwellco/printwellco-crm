@@ -53,7 +53,7 @@ input,select{font-size:16px!important}
 .kpi{padding:15px}.kpi .num{font-size:24px}
 .pipe{grid-template-columns:repeat(2,1fr)}
 .card{padding:16px;border-radius:16px}
-#inbox>div:nth-of-type(2){display:flex!important;flex-direction:column}
+#inboxGrid{display:flex!important;flex-direction:column}
 #chatlist{max-height:300px}
 #custinfo{border-left:none!important;border-top:1px solid #eee9fb}
 table{display:block;overflow-x:auto;white-space:nowrap}
@@ -145,7 +145,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="priyaDummyTest()">Test Priya (Dummy Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
-<div style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
+<div id="inboxGrid" style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
 <div style="padding:14px;background:#f7f5ff;border-bottom:1px solid #eee9fb">
 <input id="chatSearch" oninput="renderList()" placeholder="🔍 Search by name, number or channel" style="width:100%;padding:11px 14px;border:1px solid #e2ddf5;border-radius:12px;font:inherit;background:#fff">
@@ -352,7 +352,7 @@ function saveSettings(){localStorage.setItem('pwc_adminnum',document.getElementB
 function agentData(){try{return JSON.parse(localStorage.getItem('pwc_agents')||'[]')}catch(e){return[]}}
 async function addAgent(){const name=document.getElementById('newagname').value.trim();const email=document.getElementById('newagemail').value.trim().toLowerCase();const phone=document.getElementById('newagnum').value.trim();const pass=document.getElementById('newagpass').value;
 if(!name||!email||pass.length<8){alert('Name, email and 8+ character password required');return;}
-const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}}})});
+const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,phone:phone,pass:pass,role:'Agent',rights:JSON.stringify({assign:{department:document.getElementById('newagdept').value,weight:Number(document.getElementById('newagweight').value)||1,daily_cap:Number(document.getElementById('newagcap').value)||0}})})});
 const j=await r.json().catch(function(){return{}});
 if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
@@ -773,7 +773,7 @@ document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRigh
 <script>
 async function loadDBAll(){try{
  var c=await (await fetch('/api/db?table=crm_campaigns')).json();
- if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+ if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+(window._metaInsightsError?' · '+window._metaInsightsError:'');}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
  if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
  return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.customer_name||x.name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
@@ -2146,7 +2146,8 @@ async function autoSync30(){
      var cs=j&&j.campaign_sync;
      var insErr=cs&&cs.insights_ok===false;
      var sl=document.getElementById('metaSyncLabel');
-     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'');
+     window._metaInsightsError=insErr?('Campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+' — verified 31 Dec impressions/reach stay shown, clicks stay — until insights succeed. '+(cs.insights_hint||'')):null;
+     if(sl&&insErr)sl.textContent='Auto-sync every 30 seconds · '+window._metaInsightsError;
     if(so&&j&&j.ok===false)so.textContent='Auto-sync: Meta lead fetch is blocked'+(j.graph_error&&j.graph_error.code?' (Graph error '+j.graph_error.code+')':'')+'. '+(j.hint||'Check Leads Access for the Page, then Import Meta Form Leads.')+(insErr?' Insights: '+(cs.insights_hint||'sync failed.'):'');
     else if(so&&insErr)so.textContent='Auto-sync: campaign insights sync failed'+(cs.insights_error&&cs.insights_error.code?' (Graph error '+cs.insights_error.code+')':'')+'. '+(cs.insights_hint||'');
     else if(so&&j&&j.inserted>0)so.textContent='Auto-sync: '+j.inserted+' new Meta lead(s) imported.';

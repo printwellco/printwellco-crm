@@ -306,7 +306,7 @@ const DEFS = {
       'Results', 'Spent (INR)', 'Budget (INR)', 'Cost per Result (INR)'],
     row: (c) => { const res = parseFloat(c.result) || 0, spent = Number(c.spent) || 0;
       return [c.name, String(c.start_date || '').slice(0, 10), c.status, num(c.views),
-        num(c.reach), num(c.clicks), c.result, num(c.spent), num(c.budget),
+        num(c.reach), (Number(c.clicks)||0)>0?num(c.clicks):'', c.result, num(c.spent), num(c.budget),
         res ? Math.round(spent / res * 100) / 100 : '']; } },
   followups: { table: 'crm_followups', dateField: 'time', title: 'Follow-ups',
     cols: 'id,name,phone,agent,time,note,done,created_at',

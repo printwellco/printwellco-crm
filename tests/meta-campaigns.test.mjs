@@ -44,4 +44,6 @@ assert.ok(health.includes('official_number') && health.includes('not-displayed')
 for (const src of [mb, rep, health]) {
   assert.ok(!/\b\d{10}\b/.test(src.replace(/4065868013678941|4274969532802667/g,'')), 'no 10-digit phone number in code');
 }
+assert.ok(rep.includes("(Number(c.clicks)||0)>0?num(c.clicks):''"),
+  'Excel clicks blank when unknown, never 0');
 console.log('META CAMPAIGNS TESTS PASSED');

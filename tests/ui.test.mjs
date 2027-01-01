@@ -401,4 +401,9 @@ ok(html.includes('impressions 605 and reach 531 are the verified 31 Dec check') 
     [{...hoodie,clicks:20,spent:400}],[],x=>String(x==null?'':x),els2);
   ok(out2.metaTotals.innerHTML.includes('₹20.00'),'avg CPC spent/clicks 400/20=20');
 }
+ok(html.includes('id="inboxGrid"') && html.includes('#inboxGrid{display:flex') &&
+   !html.includes('#inbox>div:nth-of-type(2)'),
+  'mobile inbox grid selector survives WhatsApp buttons/status divs');
+ok(html.includes('_metaInsightsError'),
+  'insights error persists across loadDBAll sync-label refresh');
 console.log('META CAMPAIGNS FIX UI CHECKS PASSED');
