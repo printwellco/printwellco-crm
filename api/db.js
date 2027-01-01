@@ -18,7 +18,7 @@
 //    AND agent = the follow-up's own agent, to that customer's exact
 //    identity (phone, or fb:<PSID>/ig:<IGSID>), at/after follow-up creation
 //    (else HTTP 409). Historical replies, another agent's reply, inbound
-//    customer messages and Priya bot replies (sender='priya') never unlock it.
+//    customer messages and Kiara bot replies (sender='kiara') never unlock it.
 //    Admin may override (owner account); every override is audit-logged.
 //  - Follow-up identity is immutable for agents: PATCH strips name/phone/agent
 //    (renaming a follow-up to a phone with an old outbound reply was a bypass).
@@ -272,7 +272,7 @@ export default async function handler(req, res) {
       const newest = (rows) => Array.isArray(rows) ? rows.slice().reverse() : rows;
       if (scoped && table === 'crm_messages') {
         // Agent sees the full thread of chats assigned to them: customer,
-        // Priya (sender='priya', agent='') and echo rows included. Scope is
+        // Kiara (sender='kiara', agent='') and echo rows included. Scope is
         // by assigned chat identity, never by message agent alone. Own
         // agent rows are merged too (chat reassigned since). Nothing from
         // another agent's chats is ever queried.

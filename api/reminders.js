@@ -115,7 +115,7 @@ export default async function handler(req, res) {
       } catch { console.error('reminders: marker write failed', 'network'); }
     }
   }
-  // Abandoned-cart due actions (+30 Priya / +35 assignment) ride the same
+  // Abandoned-cart due actions (+30 Kiara / +35 assignment) ride the same
   // scheduler cadence, best-effort: cart failure (e.g. sql/006 not run yet,
   // feature disabled) never breaks reminders. Tick every minute for 30/35.
   let cart = null;

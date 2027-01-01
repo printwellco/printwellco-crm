@@ -1,23 +1,23 @@
-// Print Well Co — Priya pipeline v13 + CRM message ingestion (best-effort).
+// Print Well Co — Kiara pipeline v13 + CRM message ingestion (best-effort).
 // Every WhatsApp event is also recorded in crm_chats/crm_messages so the CRM
 // chat view and the Mark Done gate have a real writer:
 //   inbound customer message  -> sender='customer', agent=assigned agent
-//   Priya bot reply (API send)-> sender='priya',    agent='' (never unlocks Mark Done)
+//   Kiara bot reply (API send)-> sender='kiara',    agent='' (never unlocks Mark Done)
 //   agent reply echo          -> sender='agent',    agent=assigned agent
 //     (WhatsApp coexistence 'smb_message_echoes': replies typed in the shared
 //      WhatsApp Business inbox; the echo carries no agent identity, so the
 //      customer's assigned agent is credited — see REPORT blockers.)
-// Recording NEVER breaks Priya: every DB step is isolated, time-boxed, and a
+// Recording NEVER breaks Kiara: every DB step is isolated, time-boxed, and a
 // failure only skips the CRM row. Dedupe: wa_message_id UNIQUE (sql/004) with
 // ignore-duplicates; before 004 runs, inserts fall back to core columns.
-// Human handoff (bulk 30+/discount/urgent/design/complaint/unknown): Priya
+// Human handoff (bulk 30+/discount/urgent/design/complaint/unknown): Kiara
 // sends ONE acknowledgement, then stays silent. The state is persisted in
 // the existing crm_chats.status column as 'Needs Human' (no schema change),
 // so it survives cold starts / other instances and the CRM inbox shows it
 // next to the assigned agent. An agent reply echo keeps the handoff (the
-// human is handling it); Priya resumes only when an admin sets the chat
+// human is handling it); Kiara resumes only when an admin sets the chat
 // status back to 'Open' in the CRM. If the DB is unreachable the in-memory
-// session still stops Priya on this instance, and persistence is retried on
+// session still stops Kiara on this instance, and persistence is retried on
 // the customer's next message.
 import crypto from 'node:crypto';
 import { sb, dbConfig, whatsappEnv } from './_lib.js';
@@ -63,7 +63,7 @@ export function understand(raw, sess){
  else if(has('address','location','kahan hai','shop','store','पता')) u.ask='address';
  else if(has('who is this','who are you','kaun ho','kaun hai','kiska number','कौन')) u.ask='who';
  // Design help a human must judge (not merely "logo ke saath print" / sending
- // a logo, which is the normal order flow Priya can collect).
+ // a logo, which is the normal order flow Kiara can collect).
  u.designAsk=has('design bana','design banwa','logo bana','logo banwa','logo design','design chahiye',
   'artwork change','design change','design me change','custom design','डिजाइन बना','लोगो बना');
  u.greet=/^\s*(hi|hello|hey|hii+|namaste|नमस्ते|good morning|good evening)\b/.test(t)&&raw.length<35&&!u.category;
@@ -75,9 +75,9 @@ export function understand(raw, sess){
  return u;
 }
 
-// Human-handoff triggers (Priya standard): bulk 30+, discount, urgent,
+// Human-handoff triggers (Kiara standard): bulk 30+, discount, urgent,
 // design, complaint, unknown. Returns the reason or null. Pure: unit-tested
-// offline in tests/priya.test.mjs.
+// offline in tests/kiara.test.mjs.
 export function detectHandoff(u, sess){
  const q=u.qty||(sess&&sess.qty)||null;
  if(u.ask==='complaint')return 'complaint';
@@ -98,17 +98,17 @@ function trainingReply(u, sess, products, name){
  const find=(re,n=3)=>products.filter(p=>re.test(p.title)).slice(0,n);
  const priceLine=(p,q)=>p.title+' — ₹'+p.price+' per piece'+(q?', '+q+' piece approx ₹'+(p.price*q):'');
  // Human already handling this chat (persisted 'Needs Human' or in-memory):
- // Priya stays silent — no repeated "team check kar rahi hai" on every msg.
+ // Kiara stays silent — no repeated "team check kar rahi hai" on every msg.
  if(sess.human) return {text:'',silent:true,handoff:sess.humanReason||'human'};
  // sawaal pehle, category baad me — jo poocha wahi jawab
  if(u.ask==='who') return {text:L(u,
-  `Hello${first}! I am Priya from Print Well Co 😊 We do custom printing and gifting — T-shirts, hoodies, mugs, trophies, badges, LED boards and more. Tell me, what would you like to make?`,
-  `नमस्ते${first}! मैं प्रिया, Print Well Co से 😊 हम कस्टम प्रिंटिंग और गिफ्टिंग करते हैं — टी-शर्ट, हुडी, मग, ट्रॉफी, बैज, LED बोर्ड सब। बताइए, आपको क्या बनाना है?`,
-  `Namaste${first}! Main Priya, Print Well Co se 😊 Hum custom printing aur gifting karte hain — T-shirt, hoodie, mug, trophy, badge, LED board sab. Bataiye, aapko kya banana hai?`)};
+  `Hello${first}! I am Kiara from Print Well Co 😊 We do custom printing and gifting — T-shirts, hoodies, mugs, trophies, badges, LED boards and more. Tell me, what would you like to make?`,
+  `नमस्ते${first}! मैं कियारा, Print Well Co से 😊 हम कस्टम प्रिंटिंग और गिफ्टिंग करते हैं — टी-शर्ट, हुडी, मग, ट्रॉफी, बैज, LED बोर्ड सब। बताइए, आपको क्या बनाना है?`,
+  `Namaste${first}! Main Kiara, Print Well Co se 😊 Hum custom printing aur gifting karte hain — T-shirt, hoodie, mug, trophy, badge, LED board sab. Bataiye, aapko kya banana hai?`)};
  if(u.greet) return {text:L(u,
-  `Hello${first}! 👋 I am Priya from Print Well Co. Tell me, what would you like to make — a gift, a T-shirt, or something for your business?`,
-  `नमस्ते${first}! 👋 मैं प्रिया, Print Well Co से। बताइए, क्या बनाना है — गिफ्ट, टी-शर्ट, या बिज़नेस के लिए कुछ?`,
-  `Namaste${first}! 👋 Main Priya, Print Well Co se. Bataiye, kya banana hai — gift, T-shirt, ya business ke liye kuch?`)};
+  `Hello${first}! 👋 I am Kiara from Print Well Co. Tell me, what would you like to make — a gift, a T-shirt, or something for your business?`,
+  `नमस्ते${first}! 👋 मैं कियारा, Print Well Co से। बताइए, क्या बनाना है — गिफ्ट, टी-शर्ट, या बिज़नेस के लिए कुछ?`,
+  `Namaste${first}! 👋 Main Kiara, Print Well Co se. Bataiye, kya banana hai — gift, T-shirt, ya business ke liye kuch?`)};
  if(u.thanks) return {text:L(u,
   'Thank you so much 😊 If you need anything else, just message here.',
   'बहुत धन्यवाद 😊 और कुछ चाहिए हो तो बस यहीं message कर दीजिएगा।',
@@ -123,7 +123,7 @@ function trainingReply(u, sess, products, name){
   'माफ़ी चाहती हूँ 🙏 आपकी बात मैंने टीम को भेज दी है, एजेंट यहीं reply करके solution देगा। Order number या फोटो हो तो भेज दीजिए, उससे जल्दी होगा।',
   'Maafi chahti hoon ji 🙏 Aapki baat maine team ko bhej di hai, agent yahin reply karke solution degi. Order number ya photo ho to bhej dijiye, usse jaldi hoga.')};
  // Discount: price clarity first (per piece + total), never a discount
- // promise from Priya — a human decides. Handoff either way.
+ // promise from Kiara — a human decides. Handoff either way.
  if(u.ask==='discount'){
    const lp=sess.lastProduct,q=sess.qty||u.qty||1;
    const price=lp?L(u,' Let me first make the price clear — ',' पहले price clear कर देती हूँ — ',' Pehle price clear kar deti hoon — ')+priceLine(lp,q)+'.':'';
@@ -146,7 +146,7 @@ function trainingReply(u, sess, products, name){
   'Sure 😊 Design help is handled by our team — an agent will reply here. Please share your logo/photo and what you have in mind, so they can start from that.',
   'ज़रूर 😊 Design में हमारी टीम help करेगी — एजेंट यहीं reply करेगा। अपना लोगो/फोटो और जो सोचा है वो भेज दीजिए, उसी से शुरुआत होगी।',
   'Zaroor ji 😊 Design me hamari team help karegi — agent yahin reply karega. Apna logo/photo aur jo socha hai wo bhej dijiye, usi se shuruaat hogi.')};
- // Urgent delivery/status: never promise a date Priya cannot verify.
+ // Urgent delivery/status: never promise a date Kiara cannot verify.
  if(u.urgent&&(u.ask==='delivery'||u.ask==='status')) return {handoff:'urgent',text:L(u,
   'I understand it is urgent 🙏 I will not promise a date without checking — our team will confirm here whether it is possible. Please share your city and order details, if any.',
   'समझ सकती हूँ, urgent है 🙏 बिना check किए date का promise नहीं करूँगी — टीम यहीं confirm करेगी कि possible है या नहीं। अपना शहर और order detail भेज दीजिए।',
@@ -206,7 +206,7 @@ function trainingReply(u, sess, products, name){
   'The rate depends on the item and quantity 😊 Tell me what you would like to make and how many pieces, I will clearly share both the per-piece price and the total.',
   'Rate चीज़ और quantity पर depend करता है 😊 बताइए क्या बनाना है और कितने piece, मैं per piece और total दोनों clear बता दूँगी।',
   'Rate cheez aur quantity par depend karta hai ji 😊 Bataiye kya banana hai aur kitne piece, main per piece aur total dono clear bata dungi.')};
- // Unknown: Priya does not guess. One acknowledgement, human takes over.
+ // Unknown: Kiara does not guess. One acknowledgement, human takes over.
  return {handoff:'unknown',text:L(u,
   'I have noted this 👍 I have passed it to our team so you get the correct answer — an agent will reply here. Please share a little more detail meanwhile: what exactly you need, how many pieces, and by when.',
   'नोट कर लिया 👍 सही जवाब मिले इसलिए मैंने ये टीम को भेज दिया है — एजेंट यहीं reply करेगा। तब तक थोड़ा detail भेज दीजिए: exactly क्या चाहिए, कितने piece, और कब तक।',
@@ -237,7 +237,7 @@ function humanizeVerify(draft, u, sess){
 }
 
 // ---------- STAGE 4: FINAL ----------
-// Returns {text, handoff} — text '' means Priya stays silent (a human is
+// Returns {text, handoff} — text '' means Kiara stays silent (a human is
 // handling the chat, or a reply would be a verbatim repeat).
 // opts.handoff seeds the session from the persisted crm_chats.status so a
 // cold start / new instance still honours an earlier handoff.
@@ -265,7 +265,9 @@ export function replyFor(raw, products, name, from, opts={}){
  return {text,handoff};
 }
 // Test-only: clear in-memory sessions to simulate a cold start.
-export function resetPriyaSessions(){for(const k of Object.keys(sessions))delete sessions[k];}
+export function resetKiaraSessions(){for(const k of Object.keys(sessions))delete sessions[k];}
+// Legacy export name kept for backward compatibility (pre-Kiara rename).
+export const resetPriyaSessions = resetKiaraSessions;
 async function sendWhatsApp(to,body){const {token,phoneNumberId:phoneId}=whatsappEnv();if(!token||!phoneId)return null;
  try{const r=await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to,type:'text',text:{body}})});
   const d=await r.json().catch(()=>null);return (d&&d.messages&&d.messages[0]&&d.messages[0].id)||null;}catch{return null;}}
@@ -347,7 +349,7 @@ async function recordMessage({digits,name,sender,agent,body,waId,tsSec,chatStatu
   let ins=await withTimeout(sb(path,{method:'POST',headers,body:JSON.stringify(ext)}),3000);
   if(!ins||!ins.ok){ // schema not migrated yet: core columns only, still recorded
    ins=await withTimeout(sb('crm_messages',{method:'POST',body:JSON.stringify(core)}),3000);}
- }catch{/* CRM recording must never break Priya */}
+ }catch{/* CRM recording must never break Kiara */}
 }
 function msgText(m){
  if(m.text&&m.text.body)return m.text.body;
@@ -463,7 +465,7 @@ export default async function handler(req,res){
   let parsed={};try{parsed=JSON.parse(raw.toString('utf8'));}catch{}
   const entries=parsed?.entry||[];
   const changes=entries.flatMap(e=>e.changes||[]);
-  let replied=false; // Priya behaviour unchanged: one reply per webhook post
+  let replied=false; // Kiara behaviour unchanged: one reply per webhook post
   for(const change of changes){
    const value=change?.value||{};
    // Lead Ads events arriving on this callback too (same app subscription).
@@ -493,7 +495,7 @@ export default async function handler(req,res){
      const reply=replyFor(text,products,name,msg.from,{handoff:ctx.status===HANDOFF_STATUS});
      if(reply.text){
       const waId=await sendWhatsApp(msg.from,reply.text);
-      await recordMessage({digits,name,sender:'priya',agent:'',body:reply.text,waId,tsSec:null,
+      await recordMessage({digits,name,sender:'kiara',agent:'',body:reply.text,waId,tsSec:null,
        chatStatus:reply.handoff?HANDOFF_STATUS:undefined});
      }else if(reply.handoff&&ctx.status!==HANDOFF_STATUS){
       // Silent handoff (e.g. persistence failed earlier): retry persisting

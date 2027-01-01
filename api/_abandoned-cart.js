@@ -1,4 +1,4 @@
-// Print Well Co. CRM — Abandoned Cart recovery (Priya + agent follow-up).
+// Print Well Co. CRM — Abandoned Cart recovery (Kiara + agent follow-up).
 // Underscore file = NOT a Vercel function (Hobby caps deployments at 12
 // functions and the CRM already uses all 12). Routed as
 // /api/abandoned-cart via a vercel.json rewrite to
@@ -13,11 +13,11 @@
 //   alone cannot push data to the CRM, so the caller that already syncs
 //   Shopify orders also fetches tagged abandoned checkouts and posts
 //   them, and posts action=cancel when the tag is removed / order placed.
-//   abandon + 30 min -> Priya WhatsApp message naming the item.
+//   abandon + 30 min -> Kiara WhatsApp message naming the item.
 //   abandon + 35 min -> round-robin agent (existing _lead.js pickAgent),
 //     lead + follow-up created, agent alerted on WhatsApp.
 //   Order placed at any point -> converted/cancelled, nothing more sent.
-//   Agent reads the follow-up, adds a note, and Priya sends a
+//   Agent reads the follow-up, adds a note, and Kiara sends a
 //   config-defined offer (action=offer, signed-in agent/admin only).
 //
 // Safety rules (strict, fail closed):
@@ -31,7 +31,7 @@
 //     opt-in inside that window. Outside the window ONLY an approved
 //     template, and a template is sent ONLY with explicit opt-in —
 //     no opt-in + no window = no message at all. A customer STOP
-//     always wins. Priya never promises a discount: template text,
+//     always wins. Kiara never promises a discount: template text,
 //     free-form text and offer text are config placeholders Tarun sets;
 //     nothing offer-shaped is hard-coded here.
 //   - Idempotent per checkout_id: the 30-minute message and the
@@ -266,10 +266,10 @@ async function sendWhatsApp(phone, payload) {
   } catch { return null; }
 }
 
-// Record a Priya outbound in the shared inbox (sender='priya', agent=''
+// Record a Kiara outbound in the shared inbox (sender='kiara', agent=''
 // so it can never unlock an agent's Mark Done gate) and keep the chat
 // row's last_message fresh. Best-effort: recording never blocks sending.
-async function recordPriyaMessage(cart, body, waId) {
+async function recordKiaraMessage(cart, body, waId) {
   try {
     const phone = '+91' + last10(cart.phone);
     const found = await sb('crm_chats?select=id,agent&phone=eq.' +
@@ -288,7 +288,7 @@ async function recordPriyaMessage(cart, body, waId) {
         updated_at: iso(Date.now()) }) });
       chatId = ins.ok && Array.isArray(ins.body) && ins.body[0] ? ins.body[0].id : null;
     }
-    const core = { phone, sender: 'priya', body, agent: '' };
+    const core = { phone, sender: 'kiara', body, agent: '' };
     const ext = { ...core, text: body, direction: 'outbound',
       created_at: iso(Date.now()),
       ...(chatId ? { chat_id: chatId } : {}),
@@ -362,7 +362,7 @@ async function patchCart(id, patch, extraFilter) {
   return r.ok && Array.isArray(r.body) ? r.body : null;
 }
 
-// ---------- +30 min: Priya message ----------
+// ---------- +30 min: Kiara message ----------
 async function processMessage(cart, cfg, nowMs, counts) {
   const orderNo = await convertedOrder(cart);
   if (orderNo) {
@@ -412,7 +412,7 @@ async function processMessage(cart, cfg, nowMs, counts) {
   await patchCart(cart.id, { message_status: 'sent', message_sent_at: iso(nowMs),
     message_wa_id: waId, status: cart.agent ? 'assigned' : 'message_sent' },
     '&status=in.(pending,message_sent,assigned)');
-  await recordPriyaMessage(cart, body, waId);
+  await recordKiaraMessage(cart, body, waId);
   counts.message_sent++;
 }
 
@@ -439,7 +439,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
     '&agent=is.null&status=in.(pending,message_sent)');
   if (!claimed || !claimed.length) return;
   const assigned = { ...cart, agent };
-  // Give the agent the customer's chat in the CRM inbox (Priya's +30 record
+  // Give the agent the customer's chat in the CRM inbox (Kiara's +30 record
   // leaves agent=''), otherwise send-message 403s and the agent cannot
   // reply from the CRM or unlock Mark Done. Never steal another agent's
   // existing chat. No message is sent here.
@@ -491,7 +491,7 @@ async function processAssign(cart, cfg, nowMs, counts) {
     phone: cart.phone, agent, time: iso(nowMs), done: false,
     note: 'Abandoned cart follow-up: ' + (cart.item_summary || 'item') +
       (cart.cart_value ? ' (₹' + Number(cart.cart_value).toLocaleString('en-IN') + ')' : '') +
-      '. Priya message: ' + (cart.message_status || 'pending') +
+      '. Kiara message: ' + (cart.message_status || 'pending') +
       (cart.checkout_url ? '. Checkout: ' + cart.checkout_url : '') +
       ' [cart:' + cart.checkout_id + ']',
   }) });
@@ -626,8 +626,8 @@ export async function runCartTick(nowMs = Date.now()) {
   return counts;
 }
 
-// ---------- Agent note -> Priya offer (config-driven stub) ----------
-// The agent's follow-up note is stored as Priya's context. Offers come
+// ---------- Agent note -> Kiara offer (config-driven stub) ----------
+// The agent's follow-up note is stored as Kiara's context. Offers come
 // only from config (empty/disabled by default): with offers off, this
 // saves the note and sends nothing. One offer send per cart, claimed
 // atomically, same opt-in/window/template rules as the +30 message.
@@ -655,11 +655,11 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
     if (cart.offer_status === 'disabled' || cart.offer_status === 'pending')
       await patchCart(cart.id, { offer_status: 'disabled' });
     return { status: 200, body: { ok: true, sent: false, reason: 'offers_disabled',
-      message: 'Note saved for Priya. Offers are not configured yet, so nothing was sent.' } };
+      message: 'Note saved for Kiara. Offers are not configured yet, so nothing was sent.' } };
   }
   if (cart.offer_status === 'sent')
     return { status: 200, body: { ok: true, sent: false, reason: 'already_sent',
-      message: 'Priya already sent an offer for this cart.' } };
+      message: 'Kiara already sent an offer for this cart.' } };
   // A failed/opted-out offer is never retried blindly: Meta may have
   // accepted a send whose response was lost, and a STOP must stay final
   // for this cart. Retry is allowed only from config/consent skips.
@@ -700,7 +700,7 @@ export async function sendOffer({ cartId, note, offerId, session, nowMs = Date.n
     return { status: 502, body: { error: 'WhatsApp could not send the offer. Nothing was promised to the customer.' } };
   }
   await patchCart(cart.id, { offer_status: 'sent', offer_sent_at: iso(nowMs) });
-  await recordPriyaMessage({ ...cart }, body, waId);
+  await recordKiaraMessage({ ...cart }, body, waId);
   return { status: 200, body: { ok: true, sent: true } };
 }
 

@@ -21,13 +21,14 @@ export default async function handler(req, res) {
       ok: true, whatsapp: {
         integrated,
         configured,
-        priya: 'dummy-test-available',
+        kiara: 'dummy-test-available',
+        priya: 'dummy-test-available', // legacy key kept for backward compatibility (pre-Kiara rename)
         inbox: integrated ? 'shared-inbox-connected' : 'shared-inbox-not-configured',
         official_number: 'untouched-not-displayed',
         shared_number: 'not-displayed',
         note: integrated
-          ? 'Shared inbox is configured. Priya dummy test sends nothing.'
-          : 'WhatsApp is not fully configured on the server yet. Priya dummy test sends nothing.',
+          ? 'Shared inbox is configured. Kiara dummy test sends nothing.'
+          : 'WhatsApp is not fully configured on the server yet. Kiara dummy test sends nothing.',
       },
     });
   }

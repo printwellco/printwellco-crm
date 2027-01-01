@@ -287,7 +287,7 @@ calls = [];
 await dbHandler({ method: 'GET', query: { table: 'crm_messages' }, headers: { cookie: agentCookie } }, mockRes());
 assert.ok(calls.some(c => c.url.includes('crm_chats?select=phone&agent=eq.Jasmeet')) &&
   calls.some(c => c.url.includes('crm_messages?select=*&agent=eq.Jasmeet')),
-  'agent GET messages scoped to own chats + own rows (Priya visible, group 28)');
+  'agent GET messages scoped to own chats + own rows (Kiara visible, group 28)');
 r = mockRes();
 await dbHandler({ method: 'POST', query: { table: 'crm_messages' }, headers: { cookie: adminCookie },
   body: { phone: '+919999999999', sender: 'admin', agent: 'Jasmeet' } }, r);
@@ -438,7 +438,7 @@ for (const cookie of [agentCookie, adminCookie]) {
 console.log('PASS 19 follow-up rename/phone/agent immutable for agent, POST done forced false');
 
 // 20) Mark Done gate bound to this agent + after follow-up creation:
-// historical / other-agent / Priya / customer / wrong-phone replies -> 409,
+// historical / other-agent / Kiara / customer / wrong-phone replies -> 409,
 // own reply after creation -> 200, admin override -> 200 + audit
 function gateRoute(messages) {
   return (c) => {
@@ -464,8 +464,11 @@ assert.equal((await markDone(agentCookie, [msg({ created_at: '2027-01-01T09:00:0
   409, 'historical reply before follow-up creation -> 409');
 assert.equal((await markDone(agentCookie, [msg({ agent: 'OtherAgent' })])).statusCode,
   409, "another agent's reply -> 409");
+assert.equal((await markDone(agentCookie, [msg({ sender: 'kiara', agent: '' })])).statusCode,
+  409, 'Kiara bot reply -> 409');
+// Legacy bot rows (sender stored under the pre-rename name) never unlock either.
 assert.equal((await markDone(agentCookie, [msg({ sender: 'priya', agent: '' })])).statusCode,
-  409, 'Priya bot reply -> 409');
+  409, 'legacy bot reply (old sender value) -> 409');
 assert.equal((await markDone(agentCookie, [msg({ sender: 'customer' })])).statusCode,
   409, 'inbound customer message -> 409');
 assert.equal((await markDone(agentCookie, [msg({ phone: '+918888888888' })])).statusCode,
@@ -480,8 +483,8 @@ assert.equal(r.statusCode, 200, 'admin override allowed');
 assert.ok(auditCalls().some(c => c.body.action === 'mark_done_admin_override'), 'admin override audit-logged');
 console.log('PASS 20 Mark Done gate: own-agent + after-creation only, admin override audited');
 
-// 21) Webhook writer: inbound + Priya outbound + agent echo recorded in
-// crm_chats/crm_messages with dedupe id; DB failure never breaks Priya;
+// 21) Webhook writer: inbound + Kiara outbound + agent echo recorded in
+// crm_chats/crm_messages with dedupe id; DB failure never breaks Kiara;
 // bad signature writes nothing
 process.env.WHATSAPP_APP_SECRET = 'test-wa-secret';
 process.env.WHATSAPP_TOKEN = 'test-wa-token';
@@ -519,15 +522,15 @@ const msgInserts = () => calls.filter(c => c.method === 'POST' && c.url.includes
 assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_chats') &&
   c.body.phone === '+919999999999' && c.body.agent === 'Jasmeet'), 'chat created, assigned agent credited');
 let ins = msgInserts();
-assert.equal(ins.length, 2, 'inbound + Priya outbound both recorded');
+assert.equal(ins.length, 2, 'inbound + Kiara outbound both recorded');
 assert.equal(ins[0].body.sender, 'customer');
 assert.equal(ins[0].body.wa_message_id, 'wamid.IN1');
 assert.equal(ins[0].body.agent, 'Jasmeet', 'inbound visible to assigned agent');
 assert.ok(ins[0].url.includes('on_conflict=wa_message_id'), 'dedupe on WhatsApp message id');
-assert.equal(ins[1].body.sender, 'priya', 'bot reply recorded as priya, not agent');
-assert.equal(ins[1].body.agent, '', 'Priya reply credits no agent (cannot unlock Mark Done)');
+assert.equal(ins[1].body.sender, 'kiara', 'bot reply recorded as kiara, not agent');
+assert.equal(ins[1].body.agent, '', 'Kiara reply credits no agent (cannot unlock Mark Done)');
 assert.equal(ins[1].body.wa_message_id, 'wamid.OUT1');
-assert.ok(calls.some(c => c.url.includes('graph.facebook.com')), 'Priya reply still sent');
+assert.ok(calls.some(c => c.url.includes('graph.facebook.com')), 'Kiara reply still sent');
 // Agent echo (shared-inbox reply) -> sender agent, assigned agent credited
 const echoPayload = { entry: [{ changes: [{ field: 'smb_message_echoes', value: {
   message_echoes: [{ from: '910000000000', to: '919999999999', id: 'wamid.ECHO1',
@@ -542,12 +545,12 @@ assert.equal(ins.length, 1);
 assert.equal(ins[0].body.sender, 'agent');
 assert.equal(ins[0].body.agent, 'Jasmeet', 'echo credited to assigned agent (gate can unlock)');
 assert.equal(ins[0].body.wa_message_id, 'wamid.ECHO1');
-// DB down: Priya reply still goes out, webhook still 200
+// DB down: Kiara reply still goes out, webhook still 200
 route = webhookRoute(false); calls = [];
 r = mockRes();
 await webhookHandler(webhookReq(inboundPayload, 'test-wa-secret'), r);
 assert.equal(r.statusCode, 200, 'DB failure does not fail the webhook');
-assert.ok(calls.some(c => c.url.includes('graph.facebook.com')), 'Priya reply sent despite DB failure');
+assert.ok(calls.some(c => c.url.includes('graph.facebook.com')), 'Kiara reply sent despite DB failure');
 // Bad signature: 401, nothing recorded, no reply
 route = webhookRoute(true); calls = [];
 r = mockRes();
@@ -570,7 +573,7 @@ assert.equal(ins.length, 2, 'extended insert failed -> core fallback insert');
 assert.ok(!('wa_message_id' in ins[1].body) && ins[1].body.sender === 'agent',
   'core fallback still records the agent reply');
 delete process.env.WHATSAPP_APP_SECRET;
-console.log('PASS 21 webhook records inbound/Priya/echo, dedupe id, DB failure safe, bad sig 401');
+console.log('PASS 21 webhook records inbound/Kiara/echo, dedupe id, DB failure safe, bad sig 401');
 
 // 22) Partial unique indexes break PostgREST on_conflict (42P10): sql/001 +
 // sql/004 must create NON-partial unique indexes on source_lead_id /
@@ -980,7 +983,7 @@ console.log('PASS 27 FB/IG/WhatsApp lead ingestion, CRM send scope, subscription
 
 
 // 28) Reviewer round-2 regressions: function cap, FB/IG Mark Done, admin-send
-// no-credit, agent sees Priya, cross-channel round-robin, honest P2 fixes
+// no-credit, agent sees Kiara, cross-channel round-robin, honest P2 fixes
 const fnFiles = readdirSync(new URL('../api/', import.meta.url))
   .filter(f => f.endsWith('.js') && !f.startsWith('_'));
 assert.ok(fnFiles.length <= 12, 'Vercel Hobby cap: non-underscore api/*.js <= 12, got ' + fnFiles.length);
@@ -992,7 +995,7 @@ r = mockRes();
 await dbHandler({ method: 'POST', query: { send: 'message' }, headers: {},
   body: { phone: '+919999999999', text: 'hi' } }, r);
 assert.equal(r.statusCode, 401, 'db dispatch reaches send handler (auth first)');
-// FB follow-up: exact channel identity unlocks, wrong id / Priya do not
+// FB follow-up: exact channel identity unlocks, wrong id / Kiara do not
 const fbFu = { id: 7, name: 'FB Cust (fb:111222333)', phone: 'fb:111222333',
   agent: 'Jasmeet', note: 'reply', done: false, created_at: '2027-01-01T10:00:00.000Z' };
 async function markDoneFb(fu, messages) {
@@ -1010,7 +1013,7 @@ const fbMsg = (over) => ({ id: 2, phone: 'fb:111222333', sender: 'agent', agent:
   created_at: '2027-01-01T11:00:00.000Z', ...over });
 assert.equal((await markDoneFb(fbFu, [])).statusCode, 409, 'FB: no reply -> 409');
 assert.equal((await markDoneFb(fbFu, [fbMsg({ phone: 'fb:999000' })])).statusCode, 409, 'FB: reply to other PSID -> 409');
-assert.equal((await markDoneFb(fbFu, [fbMsg({ sender: 'priya', agent: '' })])).statusCode, 409, 'FB: Priya -> 409');
+assert.equal((await markDoneFb(fbFu, [fbMsg({ sender: 'kiara', agent: '' })])).statusCode, 409, 'FB: Kiara -> 409');
 assert.equal((await markDoneFb(fbFu, [fbMsg({ agent: 'Tarun' })])).statusCode, 409, 'FB: admin reply does not credit agent');
 assert.equal((await markDoneFb(fbFu, [fbMsg({ created_at: '2027-01-01T09:00:00.000Z' })])).statusCode, 409, 'FB: reply before creation -> 409');
 assert.equal((await markDoneFb(fbFu, [fbMsg({})])).statusCode, 200, 'FB: own exact-identity reply unlocks');
@@ -1043,20 +1046,20 @@ await sendHandler({ method: 'POST', headers: { cookie: agentCookie },
   body: { phone: 'fb:111222333', text: 'agent reply' } }, r);
 assert.ok(calls.some(c => c.method === 'POST' && c.url.includes('crm_messages') &&
   c.body.agent === 'Jasmeet' && c.body.phone === 'fb:111222333'), 'agent FB reply recorded for gate');
-// Agent sees Priya + customer + echo in own chats, nothing from other chats
+// Agent sees Kiara + customer + echo in own chats, nothing from other chats
 route = (c) => {
   if (c.url.includes('crm_chats')) return { ok: true, status: 200,
     body: [{ phone: '+919999999999' }, { phone: 'fb:111222333' }] };
   if (c.url.includes('phone=in.')) return { ok: true, status: 200, body: [
     { id: 1, phone: '+919999999999', sender: 'customer', agent: 'Jasmeet', body: 'rate?' },
-    { id: 2, phone: '+919999999999', sender: 'priya', agent: '', body: 'Priya reply' },
+    { id: 2, phone: '+919999999999', sender: 'kiara', agent: '', body: 'Kiara reply' },
     { id: 3, phone: 'fb:111222333', sender: 'agent', agent: '', body: 'echo' }] };
   return { ok: true, status: 200, body: [] };
 };
 calls = []; r = mockRes();
 await dbHandler({ method: 'GET', query: { table: 'crm_messages' }, headers: { cookie: agentCookie } }, r);
 assert.equal(r.statusCode, 200);
-assert.ok(r.body.some(m => m.sender === 'priya'), 'agent sees Priya replies in own chats');
+assert.ok(r.body.some(m => m.sender === 'kiara'), 'agent sees Kiara replies in own chats');
 assert.ok(r.body.some(m => m.body === 'echo'), 'agent sees echo rows with empty agent');
 assert.ok(!calls.some(c => c.url.includes('8888888888')), 'no other customer queried');
 // Round-robin rotates across WhatsApp -> Facebook -> Instagram
@@ -1117,7 +1120,7 @@ const itemsIns = calls.find(c => c.method === 'POST' && c.url.includes('crm_orde
 assert.ok(itemsIns && Array.isArray(JSON.parse(itemsIns.body.items)) &&
   itemsIns.body.items.length <= 8000, 'shopify items stored as valid fitted JSON');
 delete process.env.CRON_SECRET;
-console.log('PASS 28 function cap, FB/IG gate, admin no-credit, Priya scope, cross-channel round-robin');
+console.log('PASS 28 function cap, FB/IG gate, admin no-credit, Kiara scope, cross-channel round-robin');
 
 // 29) Reviewer P0s: CRM send env naming + admin-only Resume Assistant PATCH
 // P0-1: only WHATSAPP_-prefixed names set -> agent CRM reply still sends.

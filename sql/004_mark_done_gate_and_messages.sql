@@ -13,7 +13,9 @@
 -- Existing assumed columns (from api/db.js allowlists): crm_followups
 -- (name, note, agent, time, done), crm_chats (name, phone, agent, status,
 -- last_message), crm_messages (chat_id, phone, sender, body, text, agent).
--- sender values written by api/webhook.js: 'customer' | 'priya' | 'agent'.
+-- sender values written by api/webhook.js: 'customer' | 'kiara' | 'agent'
+-- (legacy bot rows written before the Kiara rename carry sender='priya';
+-- readers accept both, new writes use 'kiara' only).
 
 -- 1) Follow-up identity + creation time for the Mark Done gate.
 alter table public.crm_followups add column if not exists phone text;

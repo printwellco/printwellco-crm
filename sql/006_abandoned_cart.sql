@@ -8,7 +8,7 @@
 -- Flow (api/_abandoned-cart.js, routed via /api/reminders?cart=1):
 --   Shopify abandoned checkout (Flow tag signal + sync caller POSTs the
 --   checkout to /api/abandoned-cart?action=ingest with CRON_SECRET)
---   -> abandon + 30 min: Priya WhatsApp message with the item, ONLY under
+--   -> abandon + 30 min: Kiara WhatsApp message with the item, ONLY under
 --      the opt-in / 24-hour-window / approved-template rules in code
 --   -> abandon + 35 min: round-robin agent assignment + alert + follow-up
 --   -> order placed: cancelled/converted, nothing further is sent
@@ -80,7 +80,7 @@ create index if not exists crm_abandoned_carts_phone_idx
 
 -- 2) Server-side settings (admin-only through api/db.js allowlist).
 --    Holds the abandoned_cart config: template name/language, free-form
---    message text, test-mode phone list and Priya offer definitions.
+--    message text, test-mode phone list and Kiara offer definitions.
 create table if not exists public.crm_settings (
   id bigint generated always as identity primary key,
   key text not null unique,

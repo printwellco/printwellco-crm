@@ -370,9 +370,13 @@ ok(html.includes('id="metaExcelBtn"') && html.includes('downloadMetaExcel') &&
    html.includes("type=campaigns") && html.includes("reportType:'campaigns'"),
   'Meta Campaigns visible Download Excel: admin direct, agent approval request');
 ok((html.match(/WhatsApp Integrate \/ Status/g)||[]).length>=2 &&
-   html.includes('Test Priya (Dummy Chat)') && html.includes('priyaDummyTest') &&
+   html.includes('Test Kiara (Dummy Chat)') && html.includes('kiaraDummyTest') &&
    html.includes('/api/health?whatsapp=1'),
-  'WhatsApp Integrate/Status + Priya dummy visible in Settings and Inbox');
+  'WhatsApp Integrate/Status + Kiara dummy visible in Settings and Inbox');
+ok(html.includes('Test Kiara (Dummy Chat)') && html.includes('With Kiara') &&
+   html.includes('Resume Kiara') && html.includes('🤖 Kiara') &&
+   html.includes("m.sender==='kiara'||m.sender==='priya'"),
+  'Kiara labels in inbox; legacy bot sender rows still render as Kiara');
 ok(html.includes('impressions 605 and reach 531 are the verified 31 Dec check') &&
    html.includes('clicks were not recorded'),
   'hoodie seed labelled verified 31 Dec, clicks unknown not invented');
@@ -406,6 +410,14 @@ ok(html.includes('id="inboxGrid"') && html.includes('#inboxGrid{display:flex') &
   'mobile inbox grid selector survives WhatsApp buttons/status divs');
 ok(html.includes('_metaInsightsError'),
   'insights error persists across loadDBAll sync-label refresh');
+// Every inline script block must parse (a missing paren once killed a whole block).
+{
+  const { Script } = await import('node:vm');
+  const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  let parseErr = null;
+  for (const b of blocks) { try { new Script(b); } catch (e) { parseErr = e; break; } }
+  ok(blocks.length > 0 && !parseErr, 'all ' + blocks.length + ' inline script blocks parse' + (parseErr ? ': ' + parseErr.message : ''));
+}
 console.log('META CAMPAIGNS FIX UI CHECKS PASSED');
 
 // Campaign rows clickable (2027-01-02): dashboard Pivot Campaign

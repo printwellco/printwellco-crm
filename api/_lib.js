@@ -18,7 +18,7 @@ export function authMode() {
 
 // WhatsApp (official Meta Cloud API) env names. Vercel may carry either the
 // WHATSAPP_-prefixed names or the older short names; accept both so a naming
-// mismatch never silently disables Priya/reminders. Read at call time (env
+// mismatch never silently disables Kiara/reminders. Read at call time (env
 // can change between invocations/tests), never at module load. Values are
 // secrets/ids from Vercel only — never hard-code them here.
 // Precedence: WHATSAPP_* first for the WhatsApp number/verify token (the

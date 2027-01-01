@@ -181,18 +181,18 @@ ok(counts.message_sent === 1 && graphSends.length === 1 &&
    graphSends[0].type === 'template' &&
    graphSends[0].template.name === 'abandoned_cart_reminder' &&
    graphSends[0].to === '919000000009',
-  'at +30 Priya sends approved template to opted-in customer');
+  'at +30 Kiara sends approved template to opted-in customer');
 const params = graphSends[0].template.components[0].parameters.map(p => p.text);
 ok(params[0] === 'Rahul' && /Custom Hoodie/.test(params[1]),
   'template carries customer name and the item they left');
-ok(db.crm_messages.some(m => m.sender === 'priya' && m.agent === ''),
-  'Priya send recorded sender=priya (never unlocks Mark Done)');
+ok(db.crm_messages.some(m => m.sender === 'kiara' && m.agent === ''),
+  'Kiara send recorded sender=kiara (never unlocks Mark Done)');
 counts = await cart.runCartTick(T0 + 31 * 60e3);
 ok(counts.message_sent === 0 && graphSends.length === 1,
   'second tick does not resend (idempotent claim)');
 
 // ---- +35 assignment: round-robin, lead, follow-up, agent alert
-await cart.ingestCheckouts([{ checkout_id: 'chk-2', customer_name: 'Priya Verma',
+await cart.ingestCheckouts([{ checkout_id: 'chk-2', customer_name: 'Anita Verma',
   phone: '9000000011', items: [{ title: 'Photo Mug', quantity: 1 }],
   cart_value: 499, abandoned_at: iso(T0), whatsapp_opt_in: false }]);
 counts = await cart.runCartTick(T0 + 35 * 60e3);
@@ -201,7 +201,7 @@ const c2 = db.crm_abandoned_carts.find(c => c.checkout_id === 'chk-2');
 ok(counts.assigned === 2 && c1.agent && c2.agent && c1.agent !== c2.agent,
   'at +35 both carts assigned round-robin to different agents');
 ok(c2.message_status === 'skipped_no_optin',
-  'non-opted-in customer got no Priya message but still gets an agent');
+  'non-opted-in customer got no Kiara message but still gets an agent');
 ok(db.crm_followups.length === 2 &&
    db.crm_followups.every(f => f.done === false && /\[cart:chk-/.test(f.note)),
   'follow-up created per cart with checkout marker');
@@ -248,7 +248,7 @@ counts = await cart.runCartTick(T0 + 30 * 60e3);
 const free = graphSends[graphSends.length - 1];
 ok(counts.message_sent === 1 && free.type === 'text' &&
    /Magnetic Name Badge/.test(free.text.body) && /Kiran/.test(free.text.body),
-  'inside 24h window Priya sends free-form naming the item');
+  'inside 24h window Kiara sends free-form naming the item');
 
 // ---- Offer stub: disabled saves note, sends nothing; enabled sends once
 function sessionCookie(user) {
@@ -266,7 +266,7 @@ await cart.default({ method: 'POST', query: { action: 'offer' },
 ok(r.statusCode === 200 && r.body.sent === false &&
    r.body.reason === 'offers_disabled' &&
    db.crm_abandoned_carts.find(c => c.id === c1.id).agent_note.includes('bulk rate'),
-  'offers disabled: agent note saved as Priya context, nothing sent');
+  'offers disabled: agent note saved as Kiara context, nothing sent');
 // Wrong agent cannot touch another agent's cart
 const other = owner.name === 'Agent A'
   ? { id: 3, name: 'Agent B', email: 'b@example.com', role: 'Agent' } : agentA;
@@ -279,7 +279,7 @@ r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: {}, body: { cart_id: c1.id } }, r);
 ok(r.statusCode === 401, 'offer without session is 401');
-// Enable a config offer; customer in window -> Priya sends it once
+// Enable a config offer; customer in window -> Kiara sends it once
 db.crm_settings[0].value.offers_enabled = true;
 db.crm_settings[0].value.offers = [{ id: 'offer-1', label: 'Configured offer',
   text: 'Hi {name}, about your {item}: {checkout_url}' }];
@@ -292,7 +292,7 @@ await cart.default({ method: 'POST', query: { action: 'offer' },
   body: { cart_id: c1.id, note: 'Send configured offer', offer_id: 'offer-1' } }, r);
 ok(r.body.sent === true && graphSends.length === beforeOffer + 1 &&
    /Custom Hoodie/.test(graphSends[graphSends.length - 1].text.body),
-  'config offer sent by Priya with item context');
+  'config offer sent by Kiara with item context');
 r = res();
 await cart.default({ method: 'POST', query: { action: 'offer' },
   headers: { cookie: sessionCookie(owner) },
@@ -325,7 +325,7 @@ await cart.runCartTick(T0 + 30 * 60e3);
 const cStop = db.crm_abandoned_carts.find(c => c.checkout_id === 'chk-stop');
 ok(cStop.message_status === 'skipped_optout' &&
    !graphSends.slice(sendsBeforeStop).some(s => s.to === '919000000015'),
-  'STOP after abandon blocks Priya even if customer messages again later');
+  'STOP after abandon blocks Kiara even if customer messages again later');
 // Crashed mid-assignment: assigned, followup pending, no lead/follow-up
 db.crm_abandoned_carts.push({ id: 777, checkout_id: 'chk-repair',
   customer_name: 'Repair Test', phone: '+919000000016', email: '',
@@ -363,7 +363,7 @@ ok(/unique index[\s\S]*crm_abandoned_carts \(checkout_id\)/.test(sql) &&
    sql.includes('"enabled": false') && sql.includes('"offers": []'),
   'SQL: unique checkout dedupe, RLS forced, config seeded disabled/empty');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-ok(html.includes('Abandoned Carts') && html.includes('Priya Message (30 min)') &&
+ok(html.includes('Abandoned Carts') && html.includes('Kiara Message (30 min)') &&
    html.includes('Agent (35 min)') && html.includes('loadAbandonedCarts') &&
    html.includes('data-view="abandonedcart"'),
   'CRM UI: Abandoned Carts view in nav + mobile nav with 30/35 columns');

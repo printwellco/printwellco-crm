@@ -329,7 +329,7 @@ const DEFS = {
     coreCols: 'id,phone,sender,agent,body,text',
     headers: ['Message ID', 'Phone / Channel', 'Sender', 'Agent', 'Direction',
       'Message', 'Time'],
-    row: (m) => [m.id, channelPhone(m.phone), m.sender, m.agent, m.direction,
+    row: (m) => [m.id, channelPhone(m.phone), m.sender === 'priya' ? 'kiara' : m.sender, m.agent, m.direction, // legacy bot sender value (pre-Kiara rename) displays as kiara
       m.body || m.text, m.created_at ? istDateTime(m.created_at) : ''] },
   users: { table: 'crm_users', dateField: null, title: 'Team Users',
     // Safe fields only: password material / auth ids are never selected.
