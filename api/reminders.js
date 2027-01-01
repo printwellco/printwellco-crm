@@ -7,9 +7,12 @@ function secretMatches(given, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 import shopifySyncHandler from './_shopify-sync.js';
+import abandonedCartHandler, { runCartTick } from './_abandoned-cart.js';
 export default async function handler(req, res) {
   // /api/shopify-sync rewrites here (see vercel.json): Hobby function cap.
   if (req.query && req.query.sync === 'shopify') return shopifySyncHandler(req, res);
+  // /api/abandoned-cart rewrites here (see vercel.json): Hobby function cap.
+  if (req.query && req.query.cart === '1') return abandonedCartHandler(req, res);
   // Fail closed: without CRON_SECRET set in Vercel env, send nothing (503) rather than run unauthenticated.
   // Vercel Cron (vercel.json) sends Authorization: Bearer <CRON_SECRET> automatically,
   // but the Hobby plan allows cron only once/day (daily safety net in vercel.json).
@@ -112,5 +115,10 @@ export default async function handler(req, res) {
       } catch { console.error('reminders: marker write failed', 'network'); }
     }
   }
-  return res.status(200).json({ sent, escalated });
+  // Abandoned-cart due actions (+30 Priya / +35 assignment) ride the same
+  // scheduler cadence, best-effort: cart failure (e.g. sql/006 not run yet,
+  // feature disabled) never breaks reminders. Tick every minute for 30/35.
+  let cart = null;
+  try { cart = await runCartTick(); } catch { cart = { skipped_reason: 'error' }; }
+  return res.status(200).json({ sent, escalated, cart });
 }

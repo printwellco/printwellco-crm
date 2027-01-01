@@ -121,6 +121,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <a href="#shopify" data-view="shopify" onclick="showView('shopify',this);return false">🛍️ Shopify Orders</a>
 <a href="#" data-view="agents" onclick="showView('agents',this);return false">👥 Agents</a>
 <a href="#" data-view="metaleads" onclick="showView('metaleads',this);return false">📣 Meta and Leads</a>
+<a href="#abandonedcart" data-view="abandonedcart" onclick="showView('abandonedcart',this);return false">🛒 Abandoned Carts</a>
 <a href="#" data-view="reports" onclick="showView('reports',this);return false">📊 Reports</a>
 <a href="#" data-view="settings" onclick="showView('settings',this);return false">⚙ Settings</a>
 </nav>
@@ -135,6 +136,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <button class="btn mnav" data-view="shopify" onclick="showView('shopify',this)">Shopify Orders</button>
 <button class="btn mnav" data-view="agents" onclick="showView('agents',this)">Agents</button>
 <button class="btn mnav" data-view="metaleads" onclick="showView('metaleads',this)">Meta and Leads</button>
+<button class="btn mnav" data-view="abandonedcart" onclick="showView('abandonedcart',this)">Abandoned Carts</button>
 <button class="btn mnav" data-view="reports" onclick="showView('reports',this)">Reports</button>
 <button class="btn mnav" data-view="settings" onclick="showView('settings',this)">Settings</button>
 </div>
@@ -320,6 +322,11 @@ shopRender();</script>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><select id="nlRange" onchange="datePresetChange('nlRange','nlFrom','nlTo',renderNewLeads)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select><input id="nlFrom" type="date" onchange="document.getElementById('nlRange').value='custom';renderNewLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><input id="nlTo" type="date" onchange="document.getElementById('nlRange').value='custom';renderNewLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"></div>
 <div id="nlCount" style="color:#6b7280;font-size:13px;margin:8px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:680px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Lead</th><th>Date</th><th>Phone</th><th>Source</th><th>Agent</th><th>Status</th></tr></thead><tbody id="nlRows"></tbody></table></div></div>
+<div class="card" id="abandonedcart" style="display:none"><h3>🛒 Abandoned Carts</h3><div class="sub">Shopify checkouts left incomplete. Priya messages the customer 30 minutes after abandonment (opt-in and 24-hour window rules apply), and an agent is assigned with a follow-up at 35 minutes. Agents see only carts assigned to them.</div>
+<div id="cartSummary" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"></div>
+<div id="cartConfig" style="color:#6b6486;font-size:13px;margin-bottom:10px"></div>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:760px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Item</th><th>Value</th><th>Abandoned</th><th>Priya Message (30 min)</th><th>Agent (35 min)</th><th>Follow-up</th><th>Status</th><th>Agent Note / Offer</th></tr></thead><tbody id="cartRows"><tr><td colspan="9" style="padding:14px;color:#6b7280">Loading abandoned carts…</td></tr></tbody></table></div>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Colour guide: <b style="color:#b45309">● Waiting</b> · <b style="color:#059669">✓ Sent / Assigned</b> · <b style="color:#2563eb">◐ In Progress</b> · <b style="color:#dc2626">✕ Skipped / Failed</b> · <b style="color:#6b7280">✓✓ Converted / Closed</b>. Offers are sent by Priya only when configured by the admin; she never promises a discount on her own.</p></div>
 <div class="card" id="reports"><h3>Reports</h3><div class="sub">Excel reports for the whole CRM. Admin can download any report. Agents can download only their own leads, after admin approval.</div><div id="reportExport" style="margin:14px 0"><p style="color:#6b7280;font-size:13px">Loading export options…</p></div><div id="reportRequests"></div><h4 style="margin:20px 0 4px">Summary</h4><div id="reportBox" style="color:#374151;font-size:14px;line-height:2">Loading report…</div></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
@@ -533,12 +540,12 @@ function winAttach(){alert('Photo/video sending is not available in the CRM yet.
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',abandonedcart:'Abandoned Carts',reports:'Reports',newleads:'New Leads',agents:'Agents'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':v==='abandonedcart'?'Incomplete Shopify checkouts and their recovery status.':'Leads, follow-ups and orders at a glance.';
   
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
-  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','reports','agents','newleads','rightsCard'].includes(c.id))dash.push(c);});
+  document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','abandonedcart','reports','agents','newleads','rightsCard'].includes(c.id))dash.push(c);});
   dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});['crmLegend','kpiExtra'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v==='dashboard'?'':'none');});window._crmView=v;
-  ['inbox','calls','shopify','settings','metaleads','reports','agents','newleads'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
+  ['inbox','calls','shopify','settings','metaleads','abandonedcart','reports','agents','newleads'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
   window.scrollTo(0,0);
 }
 document.addEventListener('DOMContentLoaded',()=>showView('dashboard'));
@@ -1707,6 +1714,7 @@ function refreshAll(force){
   if(typeof loadLeadsDB==='function')loadLeadsDB();
   if(typeof loadDBAll==='function')loadDBAll();
   if(typeof loadChatsDB==='function')loadChatsDB();
+  if(window._crmView==='abandonedcart'&&typeof loadAbandonedCarts==='function')loadAbandonedCarts();
   if(typeof renderReport==='function')renderReport();
   if(typeof applyRole==='function')applyRole();
   populateFuAgents();
@@ -1729,6 +1737,7 @@ showView=function(v,el){
   if(v==='dashboard'){if(typeof syncDashboard==='function')syncDashboard();if(typeof anLoad==='function')anLoad();}
   if(v==='agents'||v==='settings'){if(typeof dbLoad==='function')dbLoad();populateFuAgents();}
   if(v==='shopify'||v==='metaleads'){if(typeof loadDBAll==='function')loadDBAll();if(typeof loadLeadsDB==='function')loadLeadsDB();}
+  if(v==='abandonedcart'&&typeof loadAbandonedCarts==='function')loadAbandonedCarts();
 };
 /* meta sub-tab active state for ALL six buttons + agent scoping */
 function paintMetaSub(which){
@@ -2118,5 +2127,106 @@ async function autoSync30(){
 }
 setInterval(autoSync30,30000);
 setTimeout(autoSync30,4000);
+</script>
+<script>
+/* abandoned-cart view: English-only, labelled colour badges, escaped */
+function cartBadge(kind,label){
+  var colors={wait:['#fef3c7','#b45309'],ok:['#ecfdf5','#059669'],
+    prog:['#eff6ff','#2563eb'],bad:['#fef2f2','#dc2626'],closed:['#f3f4f6','#6b7280']};
+  var c=colors[kind]||colors.closed;
+  return '<span style="font-size:11.5px;font-weight:700;background:'+c[0]+';color:'+c[1]+';padding:4px 10px;border-radius:99px;white-space:nowrap">'+esc(label)+'</span>';
+}
+function cartMsgBadge(r){
+  var m=r.message_status||'pending';
+  if(m==='sent')return cartBadge('ok','✓ Sent');
+  if(m==='pending')return cartBadge('wait','● Waiting');
+  if(m==='claimed')return cartBadge('prog','◐ Sending');
+  if(m==='cancelled')return cartBadge('closed','✓✓ Cancelled');
+  if(m==='failed')return cartBadge('bad','✕ Failed');
+  return cartBadge('bad','✕ Skipped: '+m.replace('skipped_','').replace(/_/g,' '));
+}
+function cartFuBadge(r){
+  var f=r.followup_status||'pending';
+  if(f==='assigned')return cartBadge('prog','◐ Assigned');
+  if(f==='contacted')return cartBadge('prog','◐ Contacted');
+  if(f==='done')return cartBadge('ok','✓ Done');
+  if(f==='cancelled')return cartBadge('closed','✓✓ Cancelled');
+  if(f==='failed'||f==='no_agent')return cartBadge('bad','✕ '+f.replace(/_/g,' '));
+  return cartBadge('wait','● Waiting');
+}
+function cartStatusBadge(r){
+  var st=r.status||'pending';
+  if(st==='converted')return cartBadge('closed','✓✓ Converted');
+  if(st==='cancelled'||st==='expired')return cartBadge('closed','✓✓ '+st);
+  if(st==='assigned')return cartBadge('ok','✓ Assigned');
+  if(st==='message_sent')return cartBadge('prog','◐ Message Sent');
+  return cartBadge('wait','● Waiting');
+}
+async function loadAbandonedCarts(){
+  var box=document.getElementById('cartRows'); if(!box)return;
+  /* 60-second refresh must never wipe a note the agent is typing */
+  var ae=document.activeElement;
+  if(ae&&ae.id&&ae.id.indexOf('cartNote')===0)return;
+  var typed={};
+  document.querySelectorAll('input[id^="cartNote"]').forEach(function(i){typed[i.id]=i.value;});
+  try{
+    var rows=await (await fetch('/api/db?table=crm_abandoned_carts')).json();
+    if(!Array.isArray(rows)){box.innerHTML='<tr><td colspan="9" style="padding:14px;color:#6b7280">Abandoned Carts setup is pending (database table not created yet). No carts can be recorded until admin runs sql/006_abandoned_cart.sql in Supabase. Feature stays disabled and test-mode until then.</td></tr>';return;}
+    rows.sort(function(a,b){return String(b.abandoned_at||'').localeCompare(String(a.abandoned_at||''));});
+    var counts={waiting:0,sent:0,assigned:0,converted:0};
+    rows.forEach(function(r){
+      if(r.status==='pending')counts.waiting++;
+      if(r.message_status==='sent')counts.sent++;
+      if(r.agent)counts.assigned++;
+      if(r.status==='converted')counts.converted++;
+    });
+    document.getElementById('cartSummary').innerHTML=
+      cartBadge('wait','● Waiting: '+counts.waiting)+' '+cartBadge('ok','✓ Priya Sent: '+counts.sent)+' '+
+      cartBadge('prog','◐ Agent Assigned: '+counts.assigned)+' '+cartBadge('closed','✓✓ Converted: '+counts.converted);
+    if(!rows.length){box.innerHTML='<tr><td colspan="9" style="padding:14px;color:#6b7280">No abandoned carts yet. New incomplete Shopify checkouts will appear here automatically.</td></tr>';}
+    else box.innerHTML=rows.map(function(r){
+      var when=r.abandoned_at?new Date(r.abandoned_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' IST':'-';
+      var closed=['converted','cancelled','expired'].indexOf(r.status)>=0;
+      var typedNote=typed['cartNote'+Number(r.id)];
+      var noteCell=closed?esc(r.agent_note||'-'):
+        '<input id="cartNote'+Number(r.id)+'" value="'+esc(typedNote!==undefined?typedNote:(r.agent_note||''))+'" placeholder="Follow-up note for Priya" style="width:170px;padding:8px;border:1px solid #e2ddf5;border-radius:9px;font:inherit;font-size:13px"> '+
+        '<button class="btn" style="padding:8px 12px;font-size:13px" onclick="sendCartOffer('+Number(r.id)+')">Save Note + Send Offer</button>'+
+        (r.offer_status&&r.offer_status!=='disabled'?'<div style="margin-top:5px">'+cartBadge(r.offer_status==='sent'?'ok':'prog','Offer: '+String(r.offer_status).replace(/_/g,' '))+'</div>':'');
+      return '<tr style="border-top:1px solid #eee9fb;vertical-align:top">'
+        +'<td style="padding:10px 8px"><b>'+esc(r.customer_name||'Customer')+'</b><div style="color:#6b7280;font-size:12.5px">'+esc(r.phone||'')+'</div></td>'
+        +'<td style="padding:10px 8px">'+esc(r.item_summary||'-')+'</td>'
+        +'<td style="padding:10px 8px;white-space:nowrap">'+(r.cart_value?'₹'+Number(r.cart_value).toLocaleString('en-IN'):'-')+'</td>'
+        +'<td style="padding:10px 8px;white-space:nowrap">'+esc(when)+'</td>'
+        +'<td style="padding:10px 8px">'+cartMsgBadge(r)+'</td>'
+        +'<td style="padding:10px 8px">'+(r.agent?cartBadge('ok','✓ '+r.agent):cartBadge('wait','● Unassigned'))+(r.agent_alert_status==='failed'?'<div style="margin-top:5px">'+cartBadge('bad','✕ Alert Failed')+'</div>':'')+'</td>'
+        +'<td style="padding:10px 8px">'+cartFuBadge(r)+'</td>'
+        +'<td style="padding:10px 8px">'+cartStatusBadge(r)+'</td>'
+        +'<td style="padding:10px 8px">'+noteCell+'</td></tr>';
+    }).join('');
+    /* admin-only config status line (agents get no settings access) */
+    if(localStorage.getItem('pwc_role')==='Admin'){
+      var settings=await (await fetch('/api/db?table=crm_settings')).json().catch(function(){return null;});
+      var cfg=null;
+      if(Array.isArray(settings)){var row=settings.find(function(x){return x.key==='abandoned_cart';});cfg=row?row.value:null;}
+      var el=document.getElementById('cartConfig');
+      if(el&&cfg)el.textContent='Feature: '+(cfg.enabled?'Enabled':'Disabled')+
+        ' · Test mode: '+(cfg.test_mode?'On (test numbers only)':'Off')+
+        ' · Template: '+(cfg.template_name||'Not set')+
+        ' · Offers: '+(cfg.offers_enabled?'Enabled':'Not configured');
+    }
+  }catch(e){box.innerHTML='<tr><td colspan="9" style="padding:14px;color:#6b7280">Could not load abandoned carts. Check connection and try again.</td></tr>';}
+}
+async function sendCartOffer(id){
+  var input=document.getElementById('cartNote'+id);
+  var note=input?input.value.trim():'';
+  var r=await fetch('/api/abandoned-cart?action=offer',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({cart_id:id,note:note})});
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok){alert(j.error||'Could not save. Check connection and try again.');return;}
+  alert(j.sent?'Priya has sent the configured offer to the customer.':(j.message||'Note saved.'));
+  loadAbandonedCarts();
+}
+setInterval(function(){if(window._crmView==='abandonedcart')loadAbandonedCarts();},60000);
 </script>
 </body></html>

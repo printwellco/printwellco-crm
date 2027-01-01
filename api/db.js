@@ -52,6 +52,12 @@ const TABLES = {
   crm_campaigns: { adminOnlyRead: true, adminOnlyWrite: true, fields: ['name', 'status', 'start_date', 'views', 'reach', 'clicks', 'spent', 'budget', 'result'] },
   crm_chats:     { agentScoped: true, agentReadOnly: true, fields: ['name', 'phone', 'agent', 'status', 'last_message', 'updated_at'] },
   crm_messages:  { agentScoped: true, agentReadOnly: true, fields: ['chat_id', 'phone', 'sender', 'body', 'text', 'agent', 'direction', 'wa_message_id', 'created_at'] },
+  // Abandoned carts: agents see only carts assigned to them and may patch
+  // only their note / follow-up status. Creating a cart is server-only
+  // (ingest with CRON_SECRET); identity, timers and send state are never
+  // client-writable. Settings (template/offer config) are admin-only.
+  crm_abandoned_carts: { agentScoped: true, serverCreateOnly: true, fields: ['agent_note', 'followup_status'] },
+  crm_settings:  { adminOnlyRead: true, adminOnlyWrite: true, fields: ['key', 'value'] },
 };
 
 function pick(table, body) {
@@ -273,6 +279,7 @@ export default async function handler(req, res) {
 
     if (req.method === 'POST') {
       if (TABLES[table].adminOnlyWrite && !isAdmin) return res.status(403).json({ error: 'Admin access required.' });
+      if (TABLES[table].serverCreateOnly) return res.status(403).json({ error: 'This record is created by the system.' });
       const row = pick(table, req.body || {});
       if (scoped) row.agent = session.name; // agent-created rows belong to the agent
       if (table === 'crm_leads') {
@@ -354,6 +361,14 @@ export default async function handler(req, res) {
           delete row.phone;
         }
       }
+      if (table === 'crm_abandoned_carts') {
+        // 'done' is never client-settable: it syncs only from the real
+        // follow-up Mark Done gate below, so the cart badge cannot be faked.
+        if ('followup_status' in row &&
+            !['assigned', 'contacted'].includes(row.followup_status))
+          return res.status(400).json({ error: 'Invalid follow-up status.' });
+        if ('agent_note' in row) row.agent_note = String(row.agent_note || '').slice(0, 2000);
+      }
       if (isAdmin) {
         const aErr = await assignmentError(table, row);
         if (aErr) return res.status(400).json({ error: aErr });
@@ -371,6 +386,16 @@ export default async function handler(req, res) {
         if (isAdmin) await audit(req, session, 'mark_done_admin_override', table, id);
       }
       const r = await sb(table + '?id=eq.' + id, { method: 'PATCH', body: JSON.stringify(row) });
+      if (r.ok && table === 'crm_followups' && 'done' in row) {
+        // Keep the abandoned-cart badge in sync with the gated follow-up.
+        // Best-effort: before sql/006 runs this table may not exist yet.
+        try {
+          await sb('crm_abandoned_carts?followup_id=eq.' + id + '&status=eq.assigned',
+            { method: 'PATCH', body: JSON.stringify({
+              followup_status: row.done ? 'done' : 'assigned',
+              updated_at: new Date().toISOString() }) });
+        } catch { /* cart sync never blocks Mark Done */ }
+      }
       if (r.ok) await audit(req, session, 'update', table, id, { fields: Object.keys(row) });
       return res.status(r.status).json(sanitizeRows(table, r.body));
     }

@@ -297,7 +297,7 @@ async function assignedAgentFromLead(digits){
  // (source='Meta' + source_lead_id, pre-created_by) still qualify; legacy
  // manual leads with no creator marker fail closed (no credit).
  try{const r=await withTimeout(sb('crm_leads?select=agent,phone,source,source_lead_id,created_by&phone=ilike.*'+digits+'*&order=id.desc&limit=20'),3000);
-  const eligible=(x)=>x.created_by==='meta'||x.created_by==='admin'||
+  const eligible=(x)=>x.created_by==='meta'||x.created_by==='admin'||x.created_by==='system'||
    (x.source==='Meta'&&!!String(x.source_lead_id||'').trim());
   const row=Array.isArray(r&&r.body)?r.body.find(x=>last10(x.phone)===digits&&x.agent&&eligible(x)):null;
   if(row)return row.agent;}catch{}

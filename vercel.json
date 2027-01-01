@@ -18,6 +18,10 @@
     {
       "source": "/api/reports",
       "destination": "/api/audit?reports=1"
+    },
+    {
+      "source": "/api/abandoned-cart",
+      "destination": "/api/reminders?cart=1"
     }
   ]
 }
