@@ -19,7 +19,8 @@ const otpHandler = (await import('../api/otp.js')).default;
 const leadgenHandler = (await import('../api/leadgen.js')).default;
 const backfillHandler = (await import('../api/meta-backfill.js')).default;
 const auditHandler = (await import('../api/audit.js')).default;
-const { pickAgent } = await import('../api/_lead.js');
+const { pickAgent, fetchGraphLead, sanitizeGraphError, graphErrorHint, clearPageTokenCache } =
+  await import('../api/_lead.js');
 const webhookHandler = (await import('../api/webhook.js')).default;
 
 function mockRes() {
@@ -41,6 +42,7 @@ let calls = [];
 let route = () => ({ ok: true, status: 200, body: [] });
 globalThis.fetch = async (url, opts = {}) => {
   const call = { url: String(url), method: opts.method || 'GET',
+    headers: opts.headers || {},
     body: opts.body ? JSON.parse(opts.body) : null };
   calls.push(call);
   const r = route(call);
@@ -1117,4 +1119,310 @@ assert.ok(itemsIns && Array.isArray(JSON.parse(itemsIns.body.items)) &&
 delete process.env.CRON_SECRET;
 console.log('PASS 28 function cap, FB/IG gate, admin no-credit, Priya scope, cross-channel round-robin');
 
-console.log('ALL ACCEPTANCE TESTS PASSED (28 groups)');
+// 29) Reviewer P0s: CRM send env naming + admin-only Resume Assistant PATCH
+// P0-1: only WHATSAPP_-prefixed names set -> agent CRM reply still sends.
+const savedWaEnv = { t: process.env.WHATSAPP_TOKEN, p: process.env.PHONE_NUMBER_ID,
+  wp: process.env.WHATSAPP_PHONE_NUMBER_ID, wa: process.env.WHATSAPP_ACCESS_TOKEN };
+delete process.env.WHATSAPP_TOKEN; delete process.env.PHONE_NUMBER_ID;
+process.env.WHATSAPP_PHONE_NUMBER_ID = 'test-wa-phone-id';
+process.env.WHATSAPP_ACCESS_TOKEN = 'test-wa-token';
+route = (c) => {
+  if (c.url.includes('crm_chats') && c.method === 'GET')
+    return { ok: true, status: 200, body: [{ id: 5, phone: '+919999999999', agent: 'Jasmeet' }] };
+  if (c.url.includes('graph.facebook.com'))
+    return { ok: true, status: 200, body: { messages: [{ id: 'wamid.SEND2' }] } };
+  return { ok: true, status: 201, body: [{ id: 93 }] };
+};
+calls = []; r = mockRes();
+await sendHandler({ method: 'POST', headers: { cookie: agentCookie },
+  body: { phone: '+919999999999', text: 'Ji, rate bhej diya' } }, r);
+assert.equal(r.statusCode, 200,
+  'CRM send works with WHATSAPP_PHONE_NUMBER_ID/WHATSAPP_ACCESS_TOKEN only');
+assert.ok(calls.some(c => c.url.includes('graph.facebook.com/v21.0/test-wa-phone-id/messages')),
+  'CRM send posts to WHATSAPP_PHONE_NUMBER_ID');
+if (savedWaEnv.t === undefined) delete process.env.WHATSAPP_TOKEN;
+else process.env.WHATSAPP_TOKEN = savedWaEnv.t;
+if (savedWaEnv.p === undefined) delete process.env.PHONE_NUMBER_ID;
+else process.env.PHONE_NUMBER_ID = savedWaEnv.p;
+if (savedWaEnv.wp === undefined) delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+else process.env.WHATSAPP_PHONE_NUMBER_ID = savedWaEnv.wp;
+if (savedWaEnv.wa === undefined) delete process.env.WHATSAPP_ACCESS_TOKEN;
+else process.env.WHATSAPP_ACCESS_TOKEN = savedWaEnv.wa;
+// P0-2: Resume Assistant = PATCH crm_chats status Open. Agent blocked
+// server-side (no write reaches DB); admin allowed, status reaches DB.
+route = () => ({ ok: true, status: 200, body: [{ id: 5, status: 'Open' }] });
+calls = []; r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_chats', id: '5' },
+  headers: { cookie: agentCookie }, body: { status: 'Open' } }, r);
+assert.equal(r.statusCode, 403, 'agent cannot resume assistant (chat PATCH blocked)');
+assert.ok(!calls.some(c => c.method === 'PATCH' && c.url.includes('/rest/v1/crm_chats')),
+  'agent resume PATCH never reached DB');
+calls = []; r = mockRes();
+await dbHandler({ method: 'PATCH', query: { table: 'crm_chats', id: '5' },
+  headers: { cookie: adminCookie }, body: { status: 'Open' } }, r);
+assert.equal(r.statusCode, 200, 'admin can resume assistant');
+assert.ok(calls.some(c => c.method === 'PATCH' && c.url.includes('crm_chats?id=eq.5') &&
+  c.body.status === 'Open'), 'admin resume PATCH sets crm_chats.status=Open');
+console.log('PASS 29 CRM send WHATSAPP_ env naming, admin-only resume PATCH');
+
+// 30) Meta lead fetch: Page token resolved via /me/accounts (META_PAGE_ID
+// match) is used for form leads + fetchGraphLead; raw token is the fallback.
+const FAKE_PAGE = '61500000000001';
+const fakeLead = (id) => ({ id, created_time: '2026-12-31T10:00:00+0530',
+  campaign_name: 'Hoodies', form_id: '4270000000000001', platform: 'fb',
+  field_data: [{ name: 'full_name', values: ['Test Cust'] },
+    { name: 'phone_number', values: ['+919000000001'] }] });
+const dbOkRoute = (c) => {
+  if (c.url.includes('crm_users')) return { ok: true, status: 200,
+    body: [{ name: 'Jasmeet', role: 'Agent' }] };
+  if (c.url.includes('crm_leads') && c.method === 'POST')
+    return { ok: true, status: 201, body: [{ id: 501 }] };
+  return { ok: true, status: 201, body: [] };
+};
+process.env.PAGE_ACCESS_TOKEN = 'raw-user-token-AAA';
+process.env.META_PAGE_ID = FAKE_PAGE;
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: '61500000000099', access_token: 'other-page-token' },
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('/leads?')) return { ok: true, status: 200,
+    body: { data: [fakeLead('9001')] } };
+  return dbOkRoute(c);
+};
+calls = []; r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+assert.equal(r.body.inserted, 1);
+assert.equal(r.body.token_source, 'page');
+assert.equal(r.body.page_matched, true);
+const formCall = calls.find(c => c.url.includes('/leads?'));
+assert.equal(formCall.headers.Authorization, 'Bearer resolved-page-token',
+  'form leads use resolved Page token, not raw');
+assert.ok(!JSON.stringify(r.body).includes('resolved-page-token') &&
+  !JSON.stringify(r.body).includes('raw-user-token-AAA'), 'no token in response');
+// fetchGraphLead resolves the same way (fresh cache -> accounts lookup again)
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('graph.facebook.com')) return { ok: true, status: 200, body: fakeLead('9002') };
+  return dbOkRoute(c);
+};
+calls = [];
+const gotLead = await fetchGraphLead('9002');
+assert.equal(gotLead.id, '9002');
+assert.equal(calls.find(c => c.url.includes('/9002')).headers.Authorization,
+  'Bearer resolved-page-token', 'fetchGraphLead uses resolved Page token');
+// Fallback: Page not in token accounts -> raw token used, mismatch reported
+process.env.PAGE_ACCESS_TOKEN = 'raw-user-token-BBB';
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: '61500000000099', access_token: 'other-page-token' }] } };
+  if (c.url.includes('/leads?')) return { ok: true, status: 200, body: { data: [] } };
+  return dbOkRoute(c);
+};
+calls = []; r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 200);
+assert.equal(r.body.token_source, 'raw');
+assert.equal(r.body.page_matched, false);
+assert.equal(calls.find(c => c.url.includes('/leads?')).headers.Authorization,
+  'Bearer raw-user-token-BBB', 'fallback uses raw token');
+console.log('PASS 30 Page-token resolution for form leads + fetchGraphLead, raw fallback');
+
+// 31) Graph HTTP 400 surfaces sanitized error + hint (no token/PII), hint map
+const dirtyMsg = '(#200) Permissions error: leads_retrieval missing, token ' +
+  'EAA' + 'x'.repeat(40) + ' raw-user-token-CCC call +91 90000 00001 or a@b.example.com';
+const scrubbed = sanitizeGraphError({ error: { code: 200, error_subcode: 7,
+  type: 'OAuthException', message: dirtyMsg, fbtrace_id: 'trace-secret' } }, 400,
+  ['raw-user-token-CCC']);
+assert.equal(scrubbed.code, 200); assert.equal(scrubbed.error_subcode, 7);
+assert.ok(!/EAA|90000|a@b|raw-user-token|trace-secret/.test(JSON.stringify(scrubbed)),
+  'sanitized error carries no token/PII/trace');
+assert.ok(graphErrorHint({ code: 190 }).includes('expired'));
+assert.ok(graphErrorHint({ code: 10 }).includes('Leads Access'));
+assert.ok(graphErrorHint({ code: 200, message: 'x' }).includes('leads_retrieval'));
+assert.ok(graphErrorHint({ code: 100, error_subcode: 33 }).includes('mismatch'));
+assert.ok(graphErrorHint({}, { pageMatched: false }).includes('META_PAGE_ID'));
+process.env.PAGE_ACCESS_TOKEN = 'raw-user-token-CCC';
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('/leads?')) return { ok: false, status: 400, body: { error: {
+    code: 200, error_subcode: 7, type: 'OAuthException', message: dirtyMsg } } };
+  return dbOkRoute(c);
+};
+calls = []; r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 502);
+assert.equal(r.body.graph_error.code, 200);
+assert.equal(r.body.graph_error.http_status, 400);
+assert.ok(r.body.hint.includes('Leads Access') && r.body.hint.includes('leads_retrieval'));
+assert.ok(!/EAA|90000|a@b|raw-user-token|resolved-page-token/.test(JSON.stringify(r.body)),
+  '502 body carries no token/PII');
+assert.ok(!calls.some(c => c.method === 'POST' && c.url.includes('/rest/v1/crm_leads')),
+  'no import on Graph failure');
+// leadgen_ids all failing (190) -> 502 with rotate hint, per-lead failures
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('graph.facebook.com')) return { ok: false, status: 400, body: { error: {
+    code: 190, error_subcode: 463, type: 'OAuthException',
+    message: 'Error validating access token: Session has expired' } } };
+  return dbOkRoute(c);
+};
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { leadgen_ids: ['90003'] } }, r);
+assert.equal(r.statusCode, 502);
+assert.equal(r.body.graph_error.code, 190);
+assert.ok(r.body.hint.includes('rotate PAGE_ACCESS_TOKEN'));
+assert.equal(r.body.fetch_failures.length, 1);
+console.log('PASS 31 sanitized Graph error + hint mapping (200/190/10/100/mismatch)');
+
+// 32) Admin diagnostic: debug_token type/scopes/expiry, Page match, form
+// metadata; no secrets/user id, imports nothing. Without app credentials
+// it falls back to /me + accounts + form result. Agent still 403.
+process.env.PAGE_ACCESS_TOKEN = 'raw-user-token-DDD';
+process.env.META_APP_ID = '1234567890';
+process.env.META_APP_SECRET = 'test-app-secret';
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/debug_token')) return { ok: true, status: 200, body: { data: {
+    type: 'USER', app_id: '1234567890', is_valid: true, expires_at: 1798761600,
+    data_access_expires_at: 1798761600, scopes: ['pages_show_list'],
+    user_id: '999888777' } } };
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('/leadgen_forms')) return { ok: true, status: 200, body: { data: [
+    { id: '4270000000000001', name: 'Hoodie Form', status: 'ACTIVE' }] } };
+  if (c.url.includes('/4270000000000001?')) return { ok: true, status: 200,
+    body: { id: '4270000000000001', name: 'Hoodie Form', status: 'ACTIVE' } };
+  return dbOkRoute(c);
+};
+calls = []; r = mockRes();
+await backfillHandler({ method: 'POST', query: { diagnose: '1' },
+  headers: { cookie: adminCookie }, body: { form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+const diag = r.body.diagnostic;
+assert.equal(diag.page_matched, true);
+assert.equal(diag.token_source, 'page');
+assert.equal(diag.token_debug.configured_token.type, 'USER');
+assert.deepEqual(diag.token_debug.configured_token.scopes, ['pages_show_list']);
+assert.ok(diag.hint.includes('leads_retrieval'), 'missing scope flagged');
+assert.equal(diag.form.metadata_ok, true);
+assert.equal(diag.form.on_configured_page, true);
+assert.ok(!/raw-user-token|resolved-page-token|test-app-secret|999888777/
+  .test(JSON.stringify(r.body)), 'diagnostic carries no token/secret/user id');
+assert.ok(!calls.some(c => c.method === 'POST' && c.url.includes('/rest/v1/crm_leads')),
+  'diagnose imports nothing');
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: agentCookie },
+  body: { diagnose: true, form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 403, 'diagnose is admin-only');
+// No app id -> /me + accounts + form error, still 200 diagnostic (GET form)
+delete process.env.META_APP_ID;
+process.env.PAGE_ACCESS_TOKEN = 'raw-user-token-EEE';
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: false, status: 400, body: { error: {
+    code: 100, type: 'GraphMethodException', message: 'Unsupported get request' } } };
+  if (c.url.includes('/me?')) return { ok: true, status: 200, body: { id: FAKE_PAGE } };
+  if (c.url.includes('/4270000000000001?')) return { ok: false, status: 400, body: { error: {
+    code: 100, error_subcode: 33, type: 'GraphMethodException',
+    message: 'Object does not exist' } } };
+  if (c.url.includes('/leadgen_forms')) return { ok: false, status: 400, body: { error: {
+    code: 200, type: 'OAuthException', message: 'Permissions error' } } };
+  return dbOkRoute(c);
+};
+r = mockRes();
+await backfillHandler({ method: 'GET', query: { diagnose: '1', form_id: '4270000000000001' },
+  headers: { cookie: adminCookie } }, r);
+assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+assert.equal(r.body.diagnostic.me.matches_meta_page_id, true,
+  'raw token already is the Page token');
+assert.equal(r.body.diagnostic.form.metadata_ok, false);
+assert.equal(r.body.diagnostic.form.metadata_error.code, 100);
+assert.ok(r.body.diagnostic.hint.includes('mismatch'));
+assert.ok(!JSON.stringify(r.body).includes('raw-user-token-EEE'));
+delete process.env.PAGE_ACCESS_TOKEN; delete process.env.META_PAGE_ID;
+clearPageTokenCache();
+console.log('PASS 32 admin diagnostic (debug_token + /me fallback), no secrets, no import');
+
+// 33) Reviewer minor fixes: leadgen_ids validation, >500 truncation flagged,
+// diagnose does not call a proven Page token a mismatch, import throw counted
+process.env.PAGE_ACCESS_TOKEN = 'raw-user-token-FFF';
+process.env.META_PAGE_ID = FAKE_PAGE;
+delete process.env.META_APP_ID;
+clearPageTokenCache();
+route = (c) => dbOkRoute(c);
+calls = []; r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { leadgen_ids: ['not-numeric'] } }, r);
+assert.equal(r.statusCode, 400, 'non-numeric leadgen_id rejected');
+assert.ok(!calls.some(c => c.url.includes('graph.facebook.com')), 'no Graph call for bad id');
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { leadgen_ids: Array.from({ length: 101 }, (_, i) => String(900000 + i)) } }, r);
+assert.equal(r.statusCode, 400, 'leadgen_ids over 100 rejected, not silently sliced');
+// Import DB throw -> failed count + 200 summary, not an unhandled 500
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('/leads?')) return { ok: true, status: 200, body: { data: [fakeLead('9010')] } };
+  if (c.url.includes('crm_leads') && c.method === 'POST') throw new Error('db down');
+  return dbOkRoute(c);
+};
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 200, 'import throw still returns summary');
+assert.equal(r.body.failed, 1);
+// >500 leads: paging never ends -> incomplete flagged, never "complete"
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: true, status: 200, body: { data: [
+    { id: FAKE_PAGE, access_token: 'resolved-page-token' }] } };
+  if (c.url.includes('/leads?')) return { ok: true, status: 200, body: {
+    data: Array.from({ length: 100 }, (_, i) => fakeLead(String(9100 + i))),
+    paging: { cursors: { after: 'cursor-x' }, next: 'https://graph.example/next' } } };
+  return dbOkRoute(c);
+};
+r = mockRes();
+await backfillHandler({ method: 'POST', headers: { cookie: adminCookie },
+  body: { form_id: '4270000000000001' } }, r);
+assert.equal(r.statusCode, 200);
+assert.equal(r.body.found, 500);
+assert.equal(r.body.incomplete, true, 'truncated import flagged incomplete');
+assert.ok(r.body.hint.includes('500'), 'truncation hint explains the cap');
+// Diagnose: raw token already the Page token (accounts errors, /me = Page,
+// form on Page) -> no false mismatch hint
+clearPageTokenCache();
+route = (c) => {
+  if (c.url.includes('/me/accounts')) return { ok: false, status: 400, body: { error: {
+    code: 100, type: 'GraphMethodException', message: 'Unsupported get request' } } };
+  if (c.url.includes('/me?')) return { ok: true, status: 200, body: { id: FAKE_PAGE } };
+  if (c.url.includes('/leadgen_forms')) return { ok: true, status: 200, body: { data: [
+    { id: '4270000000000001', name: 'Hoodie Form', status: 'ACTIVE' }] } };
+  if (c.url.includes('/4270000000000001?')) return { ok: true, status: 200,
+    body: { id: '4270000000000001', name: 'Hoodie Form', status: 'ACTIVE' } };
+  return dbOkRoute(c);
+};
+r = mockRes();
+await backfillHandler({ method: 'GET', query: { diagnose: '1', form_id: '4270000000000001' },
+  headers: { cookie: adminCookie } }, r);
+assert.equal(r.statusCode, 200);
+assert.equal(r.body.diagnostic.page_matched, false);
+assert.equal(r.body.diagnostic.hint, null, 'proven Page token is not flagged as mismatch');
+delete process.env.PAGE_ACCESS_TOKEN; delete process.env.META_PAGE_ID;
+clearPageTokenCache();
+console.log('PASS 33 leadgen_ids validation, truncation flag, diagnose Page-token hint, import throw');
+
+console.log('ALL ACCEPTANCE TESTS PASSED (33 groups)');

@@ -186,6 +186,11 @@ function fuLocalInput(v){var ms=parseFuTime(v);return ms?new Date(ms+19800000).t
 const chats=[];
 let cur=0;
 function initials(n){return String(n||'?').trim().split(/\s+/).map(x=>x[0]||'').join('').slice(0,2)||'?'}
+/* Admin-only: hand a 'Needs Human' chat back to the assistant (status Open).
+   Agents never see it, and the server also blocks agent chat PATCH (403). */
+function resumeBtn(c,i){if(!c||c.status!=='Needs Human'||!c.id)return '';
+ if(typeof localStorage==='undefined'||localStorage.getItem('pwc_role')!=='Admin')return '';
+ return `<button onclick="resumeAssistant(${i})" style="border:none;background:#059669;color:#fff;font-size:12px;font-weight:700;padding:7px 13px;border-radius:99px;cursor:pointer;white-space:nowrap;flex-shrink:0">Resume Assistant</button>`;}
 function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>{const msgs=Array.isArray(c.msgs)?c.msgs:[];const last=msgs.length?msgs[msgs.length-1]:null;return `
 <div onclick="openChat(${i})" style="display:flex;gap:12px;padding:14px;cursor:pointer;border-bottom:1px solid #f3effc;${i===cur?'background:#f1ebff;border-left:4px solid #5b21b6':'border-left:4px solid transparent'}">
 <div style="width:46px;height:46px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800;flex-shrink:0">${esc(initials(c.name))}</div>
@@ -193,7 +198,7 @@ function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c
 <div style="font-size:12.5px;color:#6b6486;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last?last[3]:'No messages yet')}</div>
 <div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${esc(c.agent||'Unassigned')}</span><span style="font-size:11px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:3px 8px;border-radius:99px">${c.status==='Needs Human'?'⚠ ':''}${esc(c.status||'Open')}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${esc(c.unread)}</span>`:''}</div></div></div>`;}).join('')||'<div style="padding:16px;color:#6b7280;font-size:13px">No chats yet.</div>';}
 function openChat(i){cur=i;const c=chats[i];if(!c)return;c.unread=0;if(!Array.isArray(c.msgs))c.msgs=[];
-document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>`;
+document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>${resumeBtn(c,i)}`;
 document.getElementById('chatbody').innerHTML=c.msgs.length?c.msgs.map(m=>{
 const me=m[0]!=='c';const who=m[0]==='b'?'🤖 Bot':m[0]==='a'?'👤 '+(m[1]||''):'';
 return `<div style="max-width:72%;padding:10px 14px 7px;border-radius:${me?'16px 16px 4px 16px':'16px 16px 16px 4px'};font-size:14px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.06);${me?'align-self:flex-end;background:#dcf8c6':'align-self:flex-start;background:#fff'}">${who?`<div style="font-size:11px;font-weight:800;color:#5b21b6;margin-bottom:3px">${esc(who)}</div>`:''}${esc(m[3])}<div style="text-align:right;font-size:11px;color:#7a7a7a;margin-top:4px">${esc(m[2]||'')} ${me?'✓✓':''}</div></div>`}).join(''):'<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">No messages yet in this chat.</div>';
@@ -375,9 +380,29 @@ document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font
 document.getElementById('transwin').style.display='grid';}
 document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
 </script>
+<div class="kpis">
+<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta" id="deltaLeads" style="color:#1d4ed8">—</div></div>
+<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta" id="deltaChats" style="color:#92400e">—</div></div>
+<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta" id="deltaFu" style="color:#1d4ed8">—</div></div>
+<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta" id="deltaOrders">—</div></div>
+</div>
+<div class="grid">
+<div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
+<div class="pipe" id="pipeBox">
+<div class="stage"><b>0</b><span>NEW LEAD</span></div>
+<div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
+<div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
+<div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
+<div class="stage"><b>0</b><span>DELIVERED</span></div>
+</div>
+</div>
+<div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
+<div id="salesTeam"><p style="color:#6b7280">Loading team…</p></div>
+</div>
+</div>
 <!-- Analytics dashboard: pivot tables + graphs, colour-coded. Real DB data only, no demo rows. -->
 <style>
-#analytics{margin:0 0 20px}
+#analytics{margin-top:16px}
 .an-range{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 16px}
 .an-range button{border:1px solid #ddd2f7;background:#f7f5ff;color:#4c1d95;border-radius:99px;padding:8px 16px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .an-range button.on{background:#5b21b6;color:#fff;border-color:#5b21b6}
@@ -385,24 +410,17 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 .an-kpi{border-radius:14px;padding:14px 16px;border:1px solid #eee9fb;border-top:5px solid #5b21b6;background:#fbfaff}
 .an-kpi b{font-size:24px;display:block}.an-kpi span{font-size:12px;color:#6b6486;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .an-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
-.an-topgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}
-@media(max-width:1150px){.an-topgrid{grid-template-columns:1fr 1fr}.an-top-revenue{grid-column:1/-1}}
 @media(max-width:900px){.an-grid{grid-template-columns:1fr}}
-@media(max-width:700px){.an-topgrid{grid-template-columns:1fr}.an-top-revenue{grid-column:auto}}
 .an-box{border:1px solid #eee9fb;border-radius:16px;padding:16px;background:#fff;min-width:0}
-.an-box.an-top{border-top:5px solid #5b21b6}.an-box.an-top-source{border-top-color:#f59e0b}.an-box.an-top-revenue{border-top-color:#059669}
-.an-topgrid.no-revenue{grid-template-columns:1fr 1fr}
-@media(max-width:700px){.an-topgrid.no-revenue{grid-template-columns:1fr}}
 .an-box h4{margin:0 0 2px;font-size:15px}.an-box .sub{color:#6b6486;font-size:12.5px;margin-bottom:12px}
 .an-bars{display:flex;align-items:flex-end;gap:4px;height:150px;border-bottom:2px solid #eee9fb;padding-top:18px}
-.an-bar{flex:1;min-width:0;border-radius:6px 6px 0 0;position:relative;background:linear-gradient(180deg,#8b5cf6,#5b21b6)}
+.an-bar{flex:1;min-width:8px;border-radius:6px 6px 0 0;position:relative;background:linear-gradient(180deg,#8b5cf6,#5b21b6)}
 .an-bar i{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10.5px;font-weight:700;color:#4c1d95;white-space:nowrap}
-.an-x{display:flex;gap:4px;margin-top:6px}.an-x span{flex:1;min-width:0;text-align:center;font-size:9.5px;color:#6b6486;overflow:hidden;white-space:nowrap}
+.an-x{display:flex;gap:4px;margin-top:6px}.an-x span{flex:1;min-width:8px;text-align:center;font-size:9.5px;color:#6b6486;overflow:hidden;white-space:nowrap}
 .an-hbar{display:grid;grid-template-columns:128px 1fr 52px;gap:10px;align-items:center;margin:9px 0;font-size:13px}
 .an-hbar .track{background:#f1ebff;border-radius:99px;height:16px;overflow:hidden}
 .an-hbar .fill{height:100%;border-radius:99px;min-width:2px}
 .an-hbar b{text-align:right}
-@media(max-width:700px){.an-hbar{grid-template-columns:96px 1fr 44px;gap:8px}}
 .an-donutwrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .an-donut{width:150px;height:150px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center}
 .an-donut .hole{width:92px;height:92px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center;font-weight:800;font-size:19px;line-height:1.15}
@@ -434,40 +452,18 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 <button data-days="30" onclick="anSetRange(30,this)">Last 30 days</button>
 <button data-days="0" class="on" onclick="anSetRange(0,this)">All time</button>
 <span id="anUpdated" style="align-self:center;color:#6b6486;font-size:12.5px"></span></div>
-<div class="an-topgrid" id="anTopGraphs">
-<div class="an-box an-top"><h4>Leads Trend</h4><div class="sub" id="anTrendSub">New leads per day</div><div id="anTrend"></div></div>
-<div class="an-box an-top an-top-source"><h4>Leads by Source</h4><div class="sub">Where leads are coming from</div><div id="anSource"></div></div>
-<div class="an-box an-top an-top-revenue" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day, per month in All time (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
-</div>
 <div class="an-kpis" id="anKpis"></div>
 <div class="an-grid">
+<div class="an-box"><h4>Leads Trend</h4><div class="sub" id="anTrendSub">New leads per day</div><div id="anTrend"></div></div>
 <div class="an-box"><h4>Lead Pipeline</h4><div class="sub">Every lead by stage — blue is new, green is confirmed, red needs attention</div><div id="anFunnel"></div></div>
+<div class="an-box"><h4>Leads by Source</h4><div class="sub">Where leads are coming from</div><div id="anSource"></div></div>
 <div class="an-box"><h4>Follow-up Health</h4><div class="sub">Done, pending, due today and overdue</div><div id="anFu"></div></div>
-<div class="an-box" style="grid-column:1/-1"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
+<div class="an-box" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day, per month in All time (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
+<div class="an-box"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
 </div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered.</div><div class="an-scroll" id="anPivotAgent"></div></div>
 <div class="an-box" style="margin-bottom:16px"><h4>Pivot — Source × Performance</h4><div class="sub">Which source brings orders, not just leads</div><div class="an-scroll" id="anPivotSource"></div></div>
 <div class="an-box" id="anCampaignBox"><h4>Pivot — Campaign Performance</h4><div class="sub">Spend, clicks, results and cost per result by campaign</div><div class="an-scroll" id="anPivotCampaign"></div></div>
-</div>
-<div class="kpis">
-<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta" id="deltaLeads" style="color:#1d4ed8">—</div></div>
-<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta" id="deltaChats" style="color:#92400e">—</div></div>
-<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta" id="deltaFu" style="color:#1d4ed8">—</div></div>
-<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta" id="deltaOrders">—</div></div>
-</div>
-<div class="grid">
-<div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
-<div class="pipe" id="pipeBox">
-<div class="stage"><b>0</b><span>NEW LEAD</span></div>
-<div class="stage"><b>0</b><span>IN CONVERSATION</span></div>
-<div class="stage"><b>0</b><span>PREVIEW SENT</span></div>
-<div class="stage"><b>0</b><span>ORDER CONFIRMED</span></div>
-<div class="stage"><b>0</b><span>DELIVERED</span></div>
-</div>
-</div>
-<div class="card"><h3>Sales Team</h3><div class="sub">Leads are assigned in rotation</div>
-<div id="salesTeam"><p style="color:#6b7280">Loading team…</p></div>
-</div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Recent Leads</h3><div class="sub">Latest leads from Meta and WhatsApp</div>
 <table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
@@ -491,7 +487,7 @@ function openWindow(i){openChat(i);const c=chats[i];if(!c)return;
 document.getElementById('winhead').innerHTML=`<button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:17px;cursor:pointer">←</button>
 <div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div>
 <div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(/^fb:/.test(c.phone||'')?'Facebook customer (not a phone number)':/^ig:/.test(c.phone||'')?'Instagram customer (not a phone number)':(c.phone||''))} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div>
-<span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>
+<span style="font-size:12px;font-weight:700;background:${c.status==='Needs Human'?'#fef3c7':'#ecfdf5'};color:${c.status==='Needs Human'?'#92400e':'#059669'};padding:6px 12px;border-radius:99px">${c.status==='Needs Human'?'⚠ Needs Human':'● Online'}</span>${resumeBtn(c,i)}
 <button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:16px;cursor:pointer">✕</button>`;
 document.getElementById('winbody').innerHTML=document.getElementById('chatbody').innerHTML;
 const w=document.getElementById('chatwin');w.style.display='grid';
@@ -668,7 +664,7 @@ document.addEventListener('DOMContentLoaded',function(){loadDBAll();});
 </script>
 <script>
 async function loadChatsDB(){try{var rows=await (await fetch('/api/db?table=crm_chats')).json();
- if(Array.isArray(rows)&&rows.length){chats.length=0;rows.forEach(function(r){chats.push({name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',msgs:[]});});
+ if(Array.isArray(rows)&&rows.length){chats.length=0;rows.forEach(function(r){chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',msgs:[]});});
  if(typeof renderList==='function')renderList();}}catch(e){}}
 document.addEventListener('DOMContentLoaded',function(){loadChatsDB();});
 </script>
@@ -1471,11 +1467,11 @@ function anRender(){
   /* Revenue (admin only) */
   var revBox=document.getElementById('anRevenueBox');
   if(orders){
-    revBox.style.display='';var tg=document.getElementById('anTopGraphs');if(tg)tg.classList.remove('no-revenue');
+    revBox.style.display='';
     document.getElementById('anRevenue').innerHTML=anBars(
       anTrend(orders,function(o){return o.order_date||o.created_at;},days===1?7:days,today,function(o){return Number(o.total)||0;}),
       '#059669',function(v){return v>=1000?'₹'+Math.round(v/1000)+'k':'₹'+v;});
-  }else{revBox.style.display='none';var tg2=document.getElementById('anTopGraphs');if(tg2)tg2.classList.add('no-revenue');}
+  }else{revBox.style.display='none';}
 
   /* Agent leaderboard + pivot */
   var piv=anPivotAgent(leads);
@@ -1662,7 +1658,7 @@ loadChatsDB=async function(){
     .forEach(function(r){
       var ms=byPhone[r.phone]||[];
       var last=ms.length?ms[ms.length-1]:null;
-      chats.push({name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',
+      chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',
         msgs:ms,unread:(r.status==='Needs Human'||(last&&last[0]==='c'))?1:0,
         time:last?last[2]:'',need:r.last_message||'',value:'-'});
     });
@@ -1686,6 +1682,27 @@ async function crmSend(text){
   if(j.recorded===false)alert('Message was sent to the customer, but it could not be recorded in the CRM, so Mark Done may stay locked. Do not send it again. Please tell the admin.');
   await loadChatsDB(); openChat(cur); return true;
 }
+/* Admin-only resume: chat status back to Open so the assistant replies
+   again on the customer's next message. Server enforces it too: agent
+   chat PATCH is 403 in /api/db, so this is not just a hidden button. */
+async function resumeAssistant(i){
+  var c=chats[i]; if(!c||!c.id)return;
+  if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only the admin can resume the assistant.');return;}
+  if(!confirm('Resume the assistant for this chat? The assistant will reply to the customer again.'))return;
+  var chatId=c.id;
+  var r=await fetch('/api/db?table=crm_chats&id='+encodeURIComponent(chatId),
+    {method:'PATCH',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({status:'Open'})});
+  if(!r.ok){var j=await r.json().catch(function(){return{};});
+    alert(j.error||'Could not resume the assistant. Please try again.');return;}
+  c.status='Open'; c.unread=0;
+  await loadChatsDB();
+  var idx=chats.findIndex(function(x){return x.id===chatId;});
+  if(idx>=0){cur=idx;chats[idx].status='Open';chats[idx].unread=0;openChat(idx);
+    var w=document.getElementById('chatwin');
+    if(w&&w.style.display&&w.style.display!=='none')openWindow(idx);}
+  renderList();
+}
 sendReply=async function(){var i=document.getElementById('reply');
   if(await crmSend(i.value))i.value='';};
 winSend=async function(){var i=document.getElementById('winreply');
@@ -1704,8 +1721,13 @@ async function adminBackfill(){
   var r=await fetch('/api/meta-backfill',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({form_id:fid.trim()})});
   var j=await r.json().catch(function(){return{};});
-  out.textContent=r.ok?('Done: found '+j.found+', imported '+j.inserted+', duplicates '+j.duplicates+', failed '+j.failed+'.')
-    :(j.error||'Import failed. Check Page token and Leads Access.');
+  out.textContent=r.ok?('Done: found '+j.found+', imported '+j.inserted+', duplicates '+j.duplicates+', failed '+j.failed+'.'
+      +(j.incomplete?' Incomplete — '+(j.hint||'run again.'):''))
+    :((j.error||'Import failed. Check Page token and Leads Access.')
+      +(j.graph_error&&j.graph_error.code?' Graph error '+j.graph_error.code
+        +(j.graph_error.error_subcode?'/'+j.graph_error.error_subcode:'')
+        +(j.graph_error.message?': '+j.graph_error.message:''):'')
+      +(j.hint?' '+j.hint:''));
   if(r.ok)refreshAll(true);
 }
 async function adminSubscribe(){
