@@ -260,4 +260,39 @@ ok(html.indexOf('.an-hbar{display:grid')<html.indexOf('@media(max-width:700px){.
   'mobile hbar override after base rule (not dead code)');
 ok(html.includes("classList.add('no-revenue')") && html.includes('.an-topgrid.no-revenue{grid-template-columns:1fr 1fr}'),
   'agent view (revenue hidden) top grid collapses to 2 columns, no blank track');
+
+// Reports/Excel UI + date presets everywhere (2027-01-02)
+ok(html.includes('id="reportExport"') && html.includes('id="reportRequests"'),
+  'reports export + approval requests containers present');
+ok(html.includes('Download Excel') && html.includes('Request Excel Export') &&
+   html.includes('repReason') && html.includes('Reason for this export (required'),
+  'admin download + agent reason-required request UI');
+ok(html.includes('decideReport') && html.includes('Export Approval Requests') &&
+   html.includes('My Export Requests') && html.includes('Download Excel (one-time)'),
+  'admin approve/reject list + agent one-time download UI');
+ok(html.includes("fetch('/api/reports'") && html.includes("action:'request'") &&
+   html.includes("action:'download'"), 'reports UI calls /api/reports');
+ok(!html.includes('/Settings|Reports|Agents|Shopify/'),
+  'agents see Reports nav (server scopes export to own leads)');
+for (const id of ['repRange','repFrom','repTo','leadRange','nlRange','nlFrom','nlTo',
+                  'allRange','allFrom','allTo','metaRange','anFrom','anTo'])
+  ok(html.includes('id="'+id+'"') || html.includes("id=\\'"+id+"\\'") || html.includes('id="'+id+'"'),
+     'date filter control: '+id);
+for (const label of ['Last 7 days','Last 30 days','Last 6 months','Last 1 year','Custom dates'])
+  ok(html.includes(label), 'date preset label: '+label);
+ok(html.includes('data-days="182"') && html.includes('data-days="365"') &&
+   html.includes('anSetCustom') && html.includes('days===-1'),
+  'dashboard analytics 6 months / 1 year / custom range');
+ok(html.includes("value=\"6m\"") && html.includes("value=\"1y\"") &&
+   html.includes("r==='6m'") && html.includes("r==='1y'"),
+  'shopify orders 6 months / 1 year presets wired');
+ok(html.includes('datePresetChange') && html.includes('presetDates'),
+  'shared IST date preset helper for leads/campaigns/reports');
+ok(html.indexOf('id="reportExport"')<html.indexOf('id="reportBox"'),
+  'reports export controls above summary pivots');
+const repBlock=html.slice(html.indexOf('Reports / Excel export'));
+ok(!/\b\d{10}\b/.test(repBlock), 'no hard-coded 10-digit number in reports UI block');
+ok(repBlock.includes('esc(r.reason') && repBlock.includes('esc(r.agentName'),
+  'approval list escapes agent name and reason (stored XSS)');
+
 console.log('ALL UI TESTS PASSED (' + n + ' checks)');

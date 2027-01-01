@@ -1,7 +1,13 @@
 // GET /api/audit — admin-only, latest 200 audit entries (who did what, when).
+// /api/reports rewrites here as ?reports=1 (Vercel Hobby 12-function cap):
+// dispatched to api/_reports.js BEFORE the admin check, because agents use
+// Reports too (own-leads export requests); _reports.js enforces its own
+// session/role/approval rules on every action.
 import { sb, readSession, dbConfig } from './_lib.js';
+import reportsHandler from './_reports.js';
 
 export default async function handler(req, res) {
+  if (req.query && req.query.reports === '1') return reportsHandler(req, res);
   if (!dbConfig()) return res.status(503).json({ error: 'Server is not configured. Contact the admin.' });
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Not signed in.' });

@@ -1425,4 +1425,269 @@ delete process.env.PAGE_ACCESS_TOKEN; delete process.env.META_PAGE_ID;
 clearPageTokenCache();
 console.log('PASS 33 leadgen_ids validation, truncation flag, diagnose Page-token hint, import throw');
 
-console.log('ALL ACCEPTANCE TESTS PASSED (33 groups)');
+
+// 34) Reports/Excel: admin any report; agent own-leads only after approval
+// (reason required, one-time, 24h expiry, scoped range), audit fallback when
+// sql/005 table is missing, formula-injection-safe real .xlsx.
+const reportsHandler = (await import('../api/_reports.js')).default;
+const { buildXlsx, resolveRange, sanitizeCellText } = await import('../api/_reports.js');
+const otherCookie = cookieFor({ id: 3, email: 'other@example.com', name: 'OtherAgent', role: 'Agent' });
+const istDay = (offsetDays) => new Date(Date.now() + 19800000 + offsetDays * 86400000)
+  .toISOString().slice(0, 10);
+const reportFixtures = {
+  crm_leads: [
+    { id: 1, lead_date: istDay(0), name: '=2+5 formula lead', phone: '+919876543210',
+      email: 'a@example.com', source: 'Meta', platform: 'Facebook', campaign: 'C1',
+      form: 'F1', requirement: 'Hoodies', status: 'New', agent: 'Jasmeet', value: 5000,
+      address: 'Delhi', notes: 'note' },
+    { id: 2, lead_date: istDay(0), name: 'Other Agent Lead', phone: '+919876543211',
+      source: 'Meta', status: 'New', agent: 'OtherAgent', value: 9000 },
+    { id: 3, lead_date: istDay(-100), name: 'Old Jasmeet Lead', phone: '+919876543212',
+      source: 'Manual', status: 'Delivered', agent: 'Jasmeet', value: 7000 },
+  ],
+  crm_orders: [{ id: 1, order_no: '#SE1', order_date: istDay(0), customer: 'Cust',
+    phone: '+919876543213', email: 'c@example.com', items: '[{"title":"Tee","qty":2}]',
+    total: 1100, payment: 'PAID', fulfilment: 'FULFILLED', address: 'Delhi' }],
+  crm_campaigns: [{ id: 1, name: 'Bakery Hoodies', start_date: istDay(-2), status: 'ACTIVE',
+    views: 100, reach: 90, clicks: 10, result: '5', spent: 150, budget: 300 }],
+  crm_followups: [{ id: 1, name: 'Cust', phone: '+919876543210', agent: 'Jasmeet',
+    time: new Date().toISOString(), note: 'Call [reminded:1]', done: false,
+    created_at: new Date().toISOString() }],
+  crm_chats: [{ id: 1, name: 'Cust', phone: '+919876543210', agent: 'Jasmeet',
+    status: 'Open', last_message: 'Hello', updated_at: new Date().toISOString() }],
+  crm_messages: [{ id: 1, phone: '+919876543210', sender: 'customer', agent: 'Jasmeet',
+    direction: 'inbound', body: 'Price please', text: '', created_at: new Date().toISOString() }],
+  crm_users: [
+    { id: 1, name: 'Tarun', email: 'printsubkuch@gmail.com', phone: '9000000001', role: 'Admin', pass_hash: 'hashvalue-admin' },
+    { id: 2, name: 'Jasmeet', email: 'jasmeet@example.com', phone: '9000000002', role: 'Agent', pass_hash: 'hashvalue-agent' },
+  ],
+};
+let exportRows = [], auditRows = [], exportSeq = 0, auditSeq = 0;
+let exportTableMissing = false, auditTableMissing = false;
+function reportsRoute(c) {
+  const [path, qs] = c.url.split('?');
+  const table = path.split('/rest/v1/')[1];
+  const params = new URLSearchParams(qs || '');
+  const missing = (t) => ({ ok: false, status: 404, body: { code: 'PGRST205',
+    message: "Could not find the table 'public." + t + "' in the schema cache" } });
+  if (table === 'crm_export_requests') {
+    if (exportTableMissing) return missing(table);
+    if (c.method === 'GET') return { ok: true, status: 200, body: exportRows.slice().reverse() };
+    if (c.method === 'POST') {
+      const row = { id: 'request-' + (++exportSeq), created_at: new Date().toISOString(), ...c.body };
+      exportRows.push(row);
+      return { ok: true, status: 201, body: [row] };
+    }
+    if (c.method === 'PATCH') {
+      const matched = exportRows.filter(row =>
+        (!params.get('id') || params.get('id') === 'eq.' + row.id) &&
+        (!params.get('status') || params.get('status') === 'eq.' + row.status) &&
+        (!params.get('downloaded_at') || !row.downloaded_at) &&
+        (!params.get('expires_at') || String(row.expires_at) > params.get('expires_at').slice(3)));
+      matched.forEach(row => Object.assign(row, c.body));
+      return { ok: true, status: 200, body: matched };
+    }
+  }
+  if (table === 'crm_audit_log') {
+    if (auditTableMissing) return missing(table);
+    if (c.method === 'POST') {
+      const row = { id: ++auditSeq, created_at: new Date().toISOString(), ...c.body };
+      auditRows.push(row);
+      return { ok: true, status: 201, body: [row] };
+    }
+    let rows = auditRows.slice();
+    const act = params.get('action');
+    if (act && act.startsWith('in.(')) {
+      const wanted = act.slice(4, -1).split(',');
+      rows = rows.filter(x => wanted.includes(x.action));
+    } else if (act) rows = rows.filter(x => 'eq.' + x.action === act);
+    if (params.get('record_id')) rows = rows.filter(x => 'eq.' + x.record_id === params.get('record_id'));
+    rows.sort((a, b) => params.get('order') === 'id.desc' ? b.id - a.id : a.id - b.id);
+    const off = Number(params.get('offset') || 0), lim = Number(params.get('limit') || 1000);
+    return { ok: true, status: 200, body: rows.slice(off, off + lim) };
+  }
+  if (reportFixtures[table] && c.method === 'GET') {
+    let rows = reportFixtures[table].slice();
+    for (const [k, v] of params) {
+      if (['select', 'order', 'limit', 'offset'].includes(k)) continue;
+      if (v.startsWith('eq.')) rows = rows.filter(x => String(x[k] ?? '') === v.slice(3));
+      else if (v.startsWith('gte.')) rows = rows.filter(x => String(x[k] ?? '') >= v.slice(4));
+      else if (v.startsWith('lt.')) rows = rows.filter(x => String(x[k] ?? '') < v.slice(3));
+    }
+    const off = Number(params.get('offset') || 0), lim = Number(params.get('limit') || 1000);
+    return { ok: true, status: 200, body: rows.slice(off, off + lim) };
+  }
+  return { ok: true, status: 200, body: [] };
+}
+route = reportsRoute;
+const repCall = async (cookie, body) => {
+  const res = mockRes();
+  await reportsHandler({ method: body ? 'POST' : 'GET', query: { reports: '1' },
+    headers: cookie ? { cookie } : {}, body }, res);
+  return res;
+};
+// unauthenticated + preview viewer can never export
+r = await repCall(null, null);
+assert.equal(r.statusCode, 401, 'reports unauthenticated 401');
+process.env.VERCEL_ENV = 'preview';
+process.env.PREVIEW_TEMP_PASSWORD = 'preview-pass-123';
+process.env.PREVIEW_TEMP_LOGIN_UNTIL = new Date(Date.now() + 3600000).toISOString();
+const repPreviewRes34 = mockRes();
+assert.ok(issueSession(repPreviewRes34, { id: 1, email: 'printsubkuch@gmail.com', name: 'Tarun', role: 'Admin' }, { preview: true }));
+const repPreviewCookie34 = repPreviewRes34.headers['Set-Cookie'].split(';')[0];
+r = await repCall(repPreviewCookie34, { action: 'download', reportType: 'leads', preset: 'all' });
+assert.equal(r.statusCode, 403, 'preview session cannot export');
+delete process.env.VERCEL_ENV; delete process.env.PREVIEW_TEMP_PASSWORD;
+delete process.env.PREVIEW_TEMP_LOGIN_UNTIL;
+// agent request: reason required, leads only, range frozen to concrete dates
+r = await repCall(agentCookie, { action: 'request', reportType: 'leads', preset: '7d', reason: '' });
+assert.equal(r.statusCode, 400, 'reason required');
+r = await repCall(agentCookie, { action: 'request', reportType: 'orders', preset: '7d', reason: 'need orders' });
+assert.equal(r.statusCode, 403, 'agent cannot request orders');
+r = await repCall(agentCookie, { action: 'request', reportType: 'leads', preset: '7d', reason: 'Weekly follow-up planning' });
+assert.equal(r.statusCode, 201, 'agent request created');
+const req1 = r.body.request;
+assert.equal(req1.status, 'pending');
+assert.equal(req1.to, istDay(0)); assert.equal(req1.from, istDay(-6));
+assert.equal(r.body.storage, 'table');
+// no download before approval; agent cannot approve own request
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads' });
+assert.equal(r.statusCode, 403, 'download without approval denied');
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads', requestId: req1.id });
+assert.equal(r.statusCode, 403, 'pending request cannot download');
+r = await repCall(agentCookie, { action: 'approve', id: req1.id });
+assert.equal(r.statusCode, 403, 'agent cannot approve');
+// list isolation: other agent request invisible to Jasmeet, admin sees both
+r = await repCall(otherCookie, { action: 'request', reportType: 'leads', preset: '30d', reason: 'Month end review' });
+assert.equal(r.statusCode, 201);
+const req2 = r.body.request;
+r = await repCall(agentCookie, null);
+assert.equal(r.body.requests.length, 1, 'agent list = own requests only');
+assert.deepEqual(r.body.types, ['leads']);
+r = await repCall(adminCookie, null);
+assert.equal(r.body.requests.length, 2, 'admin sees all requests');
+assert.ok(r.body.requests.some(x => x.reason === 'Weekly follow-up planning'), 'admin sees reason');
+// approve, tampered type denied without consuming, then scoped download once
+r = await repCall(adminCookie, { action: 'approve', id: req1.id, note: 'Ok for weekly planning' });
+assert.equal(r.statusCode, 200); assert.equal(r.body.request.status, 'approved');
+assert.ok(Date.parse(r.body.request.expiresAt) > Date.now(), 'approval has expiry');
+r = await repCall(agentCookie, { action: 'download', reportType: 'orders', requestId: req1.id });
+assert.equal(r.statusCode, 403, 'approved leads request cannot fetch orders');
+calls = [];
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads', requestId: req1.id,
+  agent: 'OtherAgent', preset: 'all' });
+assert.equal(r.statusCode, 200, 'approved download ok');
+assert.ok(Buffer.isBuffer(r.body) && r.body.slice(0, 2).toString() === 'PK', 'real xlsx zip');
+assert.match(r.headers['Content-Type'], /spreadsheetml/);
+assert.match(r.headers['Content-Disposition'], /\.xlsx"/);
+const sheetText = r.body.toString('latin1');
+assert.ok(sheetText.includes('&apos;=2+5 formula lead'), 'formula cell escaped in xlsx');
+assert.ok(!sheetText.includes('Other Agent Lead'), 'other agent lead never exported');
+assert.ok(!sheetText.includes('Old Jasmeet Lead'), 'approved 7d range excludes old lead');
+assert.ok(calls.some(c => c.url.includes('crm_leads?') && c.url.includes('agent=eq.Jasmeet')),
+  'server forces agent=session.name, ignores client agent param');
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads', requestId: req1.id });
+assert.equal(r.statusCode, 403, 'one-time: second download denied');
+// reject flow
+r = await repCall(adminCookie, { action: 'reject', id: req2.id, note: 'Not needed' });
+assert.equal(r.statusCode, 200); assert.equal(r.body.request.status, 'rejected');
+r = await repCall(otherCookie, { action: 'download', reportType: 'leads', requestId: req2.id });
+assert.equal(r.statusCode, 403, 'rejected request cannot download');
+// expired approval
+r = await repCall(agentCookie, { action: 'request', reportType: 'leads', preset: 'today', reason: 'Today calls list' });
+const req3 = r.body.request;
+await repCall(adminCookie, { action: 'approve', id: req3.id });
+exportRows.find(x => x.id === req3.id).expires_at = new Date(Date.now() - 1000).toISOString();
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads', requestId: req3.id });
+assert.equal(r.statusCode, 403, 'expired approval cannot download');
+// admin downloads every report type directly; users sheet has no password material
+for (const type of ['leads', 'orders', 'campaigns', 'followups', 'agents', 'chats', 'messages', 'users']) {
+  r = await repCall(adminCookie, { action: 'download', reportType: type, preset: '30d' });
+  assert.equal(r.statusCode, 200, 'admin download ' + type);
+  assert.ok(r.body.slice(0, 2).toString() === 'PK', type + ' xlsx');
+  if (type === 'users') assert.ok(!r.body.toString('latin1').includes('hashvalue'), 'no password material in users export');
+  if (type === 'agents') assert.ok(r.body.toString('latin1').includes('Conversion %'), 'agents summary sheet');
+}
+r = await repCall(adminCookie, { action: 'download', reportType: 'leads', preset: 'custom', from: istDay(0), to: istDay(-1) });
+assert.equal(r.statusCode, 400, 'custom from>to rejected');
+calls = [];
+r = await repCall(adminCookie, { action: 'download', reportType: 'leads', preset: 'custom', from: istDay(-7), to: istDay(0) });
+assert.equal(r.statusCode, 200);
+const leadQuery = calls.find(c => c.url.includes('crm_leads?')).url;
+assert.ok(leadQuery.includes('lead_date=gte.' + encodeURIComponent(new Date(istDay(-7) + 'T00:00:00+05:30').toISOString())),
+  'custom range IST lower bound sent to DB');
+assert.ok(leadQuery.includes('lead_date=lt.' + encodeURIComponent(new Date(istDay(1) + 'T00:00:00+05:30').toISOString())),
+  'custom range IST exclusive upper bound sent to DB');
+// audit: every step logged, no phone numbers in audit detail
+const auditActions = auditRows.map(x => x.action);
+for (const a of ['export_requested', 'export_approved', 'export_rejected', 'export_downloaded', 'export_denied'])
+  assert.ok(auditActions.includes(a), 'audit has ' + a);
+assert.ok(!JSON.stringify(auditRows).includes('987654321'), 'audit detail has no phone numbers');
+// fallback storage: sql/005 table missing -> audit-log requests still work live
+exportRows = []; auditRows = []; exportTableMissing = true;
+r = await repCall(agentCookie, { action: 'request', reportType: 'leads', preset: '30d', reason: 'Fallback storage check' });
+assert.equal(r.statusCode, 201, 'fallback request created without table');
+assert.equal(r.body.storage, 'audit-fallback');
+const reqF = r.body.request;
+r = await repCall(adminCookie, null);
+assert.ok(r.body.requests.some(x => x.id === reqF.id && x.status === 'pending'), 'admin sees fallback request');
+r = await repCall(adminCookie, { action: 'approve', id: reqF.id });
+assert.equal(r.statusCode, 200, 'fallback approve');
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads', requestId: reqF.id });
+assert.equal(r.statusCode, 200, 'fallback approved download');
+r = await repCall(agentCookie, { action: 'download', reportType: 'leads', requestId: reqF.id });
+assert.equal(r.statusCode, 403, 'fallback one-time enforced');
+// both storages missing -> clear setup message, no silent failure
+auditTableMissing = true;
+r = await repCall(agentCookie, { action: 'request', reportType: 'leads', preset: '7d', reason: 'Setup check please' });
+assert.equal(r.statusCode, 503); assert.equal(r.body.setupRequired, true);
+assert.match(r.body.error, /005_reports_export/);
+exportTableMissing = false; auditTableMissing = false;
+// range + xlsx units
+const fixedNow = Date.parse('2027-01-02T10:00:00+05:30');
+assert.deepEqual([resolveRange({ preset: '7d' }, fixedNow).from, resolveRange({ preset: '7d' }, fixedNow).to],
+  ['2026-12-27', '2027-01-02']);
+assert.equal(resolveRange({ preset: '6m' }, fixedNow).from, '2026-07-03');
+assert.equal(resolveRange({ preset: '1y' }, fixedNow).from, '2026-01-03');
+assert.equal(resolveRange({ preset: 'all' }, fixedNow).from, null);
+assert.ok(resolveRange({ preset: 'custom', from: '2027-02-30', to: '2027-03-01' }, fixedNow).error,
+  'impossible custom date rejected');
+assert.equal(sanitizeCellText('=cmd'), "'=cmd");
+assert.equal(sanitizeCellText('@cmd'), "'@cmd");
+assert.equal(sanitizeCellText('normal'), 'normal');
+const unitXlsx = buildXlsx([{ name: 'T', headers: ['A'], rows: [['<b>&"x"'], [42]] }]);
+assert.ok(unitXlsx.toString('latin1').includes('&lt;b&gt;&amp;&quot;x&quot;'), 'xml escaping');
+assert.ok(unitXlsx.toString('latin1').includes('<v>42</v>'), 'numeric cell stays numeric');
+// route wiring: rewrite, no extra function file
+assert.ok(vercelJson.rewrites.some(x => x.source === '/api/reports' &&
+  x.destination === '/api/audit?reports=1'), 'public /api/reports route via rewrite');
+assert.ok(!existsSync(new URL('../api/reports.js', import.meta.url)), 'reports is not its own function');
+assert.ok(existsSync(new URL('../api/_reports.js', import.meta.url)), '_reports.js present');
+const sql005 = readFileSync(new URL('../sql/005_reports_export.sql', import.meta.url), 'utf8');
+assert.ok(sql005.includes('crm_export_requests') && sql005.includes('force row level security') &&
+  sql005.includes('revoke all') && sql005.includes('service_role'), 'sql/005 RLS locked');
+// reviewer regressions: folded audit events need a legitimate actor, and an
+// approval without expiry is expired (never eternal).
+auditRows.push(
+  { id: ++auditSeq, actor_email: 'jasmeet@example.com', actor_role: 'Agent',
+    action: 'export_requested', record_id: 'tamper-req-1', created_at: new Date().toISOString(),
+    detail: { request_id: 'tamper-req-1', agent_uid: '2', agent_email: 'jasmeet@example.com',
+      agent_name: 'Jasmeet', preset: 'all', from: null, to: null, reason: 'tamper check reason' } },
+  { id: ++auditSeq, actor_email: 'jasmeet@example.com', actor_role: 'Agent',
+    action: 'export_approved', record_id: 'tamper-req-1', created_at: new Date().toISOString(),
+    detail: { request_id: 'tamper-req-1', expires_at: new Date(Date.now() + 3600000).toISOString() } },
+  { id: ++auditSeq, actor_email: 'jasmeet@example.com', actor_role: 'Agent',
+    action: 'export_requested', record_id: 'noexpiry-req-1', created_at: new Date().toISOString(),
+    detail: { request_id: 'noexpiry-req-1', agent_uid: '2', agent_email: 'jasmeet@example.com',
+      agent_name: 'Jasmeet', preset: 'all', from: null, to: null, reason: 'no expiry check reason' } },
+  { id: ++auditSeq, actor_email: 'printsubkuch@gmail.com', actor_role: 'Admin',
+    action: 'export_approved', record_id: 'noexpiry-req-1', created_at: new Date().toISOString(),
+    detail: { request_id: 'noexpiry-req-1' } });
+r = await repCall(adminCookie, null);
+assert.equal(r.body.requests.find(x => x.id === 'tamper-req-1').status, 'pending',
+  'agent-forged approval event is ignored by the fold');
+assert.equal(r.body.requests.find(x => x.id === 'noexpiry-req-1').status, 'expired',
+  'approval without expiry fails closed as expired');
+console.log('PASS 34 reports/excel approval flow, fallback, xlsx, ranges, audit');
+
+console.log('ALL ACCEPTANCE TESTS PASSED (34 groups)');

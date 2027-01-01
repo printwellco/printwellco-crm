@@ -13,7 +13,7 @@
 // to them; preview sessions are read-only; the outbound row is recorded with
 // sender='agent' ONLY after Meta accepts the message, so a failed send can
 // never unlock the Mark Done gate.
-import { sb, dbConfig, readSession, rateLimited, tooMany, audit } from './_lib.js';
+import { sb, dbConfig, readSession, rateLimited, tooMany, audit, whatsappEnv } from './_lib.js';
 
 const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 
@@ -74,8 +74,7 @@ export default async function handler(req, res) {
     } else {
       const digits = last10(identity);
       if (digits.length < 10) return res.status(400).json({ error: 'Invalid customer number.' });
-      const token = process.env.WHATSAPP_TOKEN;
-      const phoneId = process.env.PHONE_NUMBER_ID;
+      const { token, phoneNumberId: phoneId } = whatsappEnv();
       if (!token || !phoneId) return res.status(503).json({ error: 'WhatsApp sending is not configured on the server.' });
       const r = await fetch('https://graph.facebook.com/v21.0/' + phoneId + '/messages', {
         method: 'POST',

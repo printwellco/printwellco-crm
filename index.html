@@ -216,7 +216,7 @@ renderList();if(chats.length)openChat(0);
 <tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>—</td><td>—</td><td>No calls recorded</td></tr></table></div>
 <div class="card" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center">
-<select id="shopRange" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="custom">Custom dates</option></select>
+<select id="shopRange" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
 <input type="date" id="shopFrom" onchange="shopFilter()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <input type="date" id="shopTo" onchange="shopFilter()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <select id="shopStatus" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All statuses</option><option>PAID</option><option>PENDING</option><option>FULFILLED</option><option>UNFULFILLED</option></select>
@@ -234,6 +234,8 @@ shopList=SHOP.filter(o=>{const d=new Date(o.date);
  if(r==='today'&&o.date!==new Date(Date.now()+19800000).toISOString().slice(0,10))return false;
  if(r==='week'&&(now-d)>7*864e5)return false;
  if(r==='month'&&(now-d)>30*864e5)return false;
+ if(r==='6m'&&(now-d)>182*864e5)return false;
+ if(r==='1y'&&(now-d)>365*864e5)return false;
  if(r==='custom'){if(from&&o.date<from)return false;if(to&&o.date>to)return false;}
  if(st&&o.pay!==st&&o.ship!==st)return false;
  if(q&&!(o.name+' '+o.customer+' '+JSON.stringify(o.items)).toLowerCase().includes(q))return false;
@@ -286,8 +288,9 @@ shopRender();</script>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <input id="leadSearch" placeholder="Search name, phone or email…" oninput="leadPage=0;renderLeads()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <select id="leadPlatform" onchange="leadPage=0;renderLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All Platforms</option><option>Facebook</option><option>Instagram</option></select>
-<input id="leadFrom" type="date" onchange="leadPage=0;renderLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
-<input id="leadTo" type="date" onchange="leadPage=0;renderLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"></div>
+<select id="leadRange" onchange="datePresetChange('leadRange','leadFrom','leadTo',function(){leadPage=0;renderLeads();})" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
+<input id="leadFrom" type="date" onchange="document.getElementById('leadRange').value='custom';leadPage=0;renderLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<input id="leadTo" type="date" onchange="document.getElementById('leadRange').value='custom';leadPage=0;renderLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"></div>
 <div id="leadCount" style="color:#6b7280;font-size:13px;margin:8px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:680px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Lead</th><th>Date</th><th>Phone</th><th>Platform</th><th>Campaign</th></tr></thead><tbody id="leadRows"></tbody></table></div>
 <div style="display:flex;gap:8px;margin:12px 0"><button class="btn" onclick="leadPageMove(-1)">Previous</button><button class="btn" onclick="leadPageMove(1)">Next</button><span id="leadPageInfo" style="align-self:center;color:#6b7280;font-size:13px"></span></div>
@@ -297,8 +300,9 @@ shopRender();</script>
 <input id="metaSearch" placeholder="Search campaign…" oninput="renderMeta()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <select id="metaStatus" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All Status</option><option>ACTIVE</option><option>PAUSED</option><option>PAYMENT ERROR</option><option>ARCHIVED</option></select>
 <select id="metaSort" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="views">Highest Views</option><option value="spent">Highest Spend</option><option value="clicks">Highest Clicks</option><option value="date">Newest Date</option></select>
-<input id="metaFrom" type="date" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
-<input id="metaTo" type="date" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<select id="metaRange" onchange="datePresetChange('metaRange','metaFrom','metaTo',renderMeta)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
+<input id="metaFrom" type="date" onchange="document.getElementById('metaRange').value='custom';renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<input id="metaTo" type="date" onchange="document.getElementById('metaRange').value='custom';renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 </div>
 <div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
@@ -310,9 +314,10 @@ shopRender();</script>
 <input id="nlReq" placeholder="Requirement" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <input id="nlSource" placeholder="Source (Walk-in, Call, Reference…)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <button class="btn" onclick="addNewLead()">+ Add Lead</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><select id="nlRange" onchange="datePresetChange('nlRange','nlFrom','nlTo',renderNewLeads)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select><input id="nlFrom" type="date" onchange="document.getElementById('nlRange').value='custom';renderNewLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><input id="nlTo" type="date" onchange="document.getElementById('nlRange').value='custom';renderNewLeads()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"></div>
 <div id="nlCount" style="color:#6b7280;font-size:13px;margin:8px 0"></div>
 <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:680px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Lead</th><th>Date</th><th>Phone</th><th>Source</th><th>Agent</th><th>Status</th></tr></thead><tbody id="nlRows"></tbody></table></div></div>
-<div class="card" id="reports"><h3>Reports</h3><div class="sub">Leads, orders and agent performance summary.</div><div id="reportBox" style="color:#374151;font-size:14px;line-height:2">Loading report…</div></div>
+<div class="card" id="reports"><h3>Reports</h3><div class="sub">Excel reports for the whole CRM. Admin can download any report. Agents can download only their own leads, after admin approval.</div><div id="reportExport" style="margin:14px 0"><p style="color:#6b7280;font-size:13px">Loading export options…</p></div><div id="reportRequests"></div><h4 style="margin:20px 0 4px">Summary</h4><div id="reportBox" style="color:#374151;font-size:14px;line-height:2">Loading report…</div></div>
 <div id="alertbar" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#7c2d12;color:#fff;padding:14px 20px;border-radius:14px;z-index:90;display:none;box-shadow:0 12px 34px rgba(0,0,0,.3);font-weight:600;max-width:92vw"></div>
 <script>
 async function savePass(){const cur=document.getElementById('curpass').value;const v=document.getElementById('newpass').value;const c=document.getElementById('confirmpass').value;
@@ -437,7 +442,12 @@ table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid
 <button data-days="1" onclick="anSetRange(1,this)">Today</button>
 <button data-days="7" onclick="anSetRange(7,this)">Last 7 days</button>
 <button data-days="30" onclick="anSetRange(30,this)">Last 30 days</button>
+<button data-days="182" onclick="anSetRange(182,this)">Last 6 months</button>
+<button data-days="365" onclick="anSetRange(365,this)">Last 1 year</button>
 <button data-days="0" class="on" onclick="anSetRange(0,this)">All time</button>
+<button data-days="-1" onclick="anSetCustom(this)">Custom</button>
+<input type="date" id="anFrom" onchange="anSetCustom()" style="padding:8px;border:1px solid #ddd2f7;border-radius:10px;font:inherit;font-size:13px">
+<input type="date" id="anTo" onchange="anSetCustom()" style="padding:8px;border:1px solid #ddd2f7;border-radius:10px;font:inherit;font-size:13px">
 <span id="anUpdated" style="align-self:center;color:#6b6486;font-size:12.5px"></span></div>
 <div class="an-topgrid" id="anTopGraphs">
 <div class="an-box an-top"><h4>Leads Trend</h4><div class="sub" id="anTrendSub">New leads per day</div><div id="anTrend"></div></div>
@@ -541,8 +551,8 @@ document.addEventListener('DOMContentLoaded',dbLoad);
 <script>
 function applyRole(){const role=localStorage.getItem('pwc_role');const name=localStorage.getItem('pwc_user');
 if(role!=='Agent')return;
-document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings|Reports|Agents|Shopify/.test(t))a.style.display='none';});
-document.querySelectorAll('.mnav').forEach(b=>{if(/Settings|Reports|Agents|Shopify/.test(b.textContent))b.style.display='none';});
+document.querySelectorAll('nav a').forEach(a=>{const t=a.textContent;if(/Settings|Agents|Shopify/.test(t))a.style.display='none';});
+document.querySelectorAll('.mnav').forEach(b=>{if(/Settings|Agents|Shopify/.test(b.textContent))b.style.display='none';});
 if(typeof chats!=='undefined'){const mine=chats.filter(c=>c.agent===name);chats.length=0;mine.forEach(c=>chats.push(c));if(typeof renderList==='function')renderList();}
 }
 document.addEventListener('DOMContentLoaded',()=>setTimeout(applyRole,800));
@@ -617,7 +627,7 @@ function can(r){var R=myRights();return R.all||R[r];}
 async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_leads')).json();
  if(Array.isArray(rows)){ALL_LEADS=rows.sort(function(a,b){return String(b.lead_date||'').localeCompare(String(a.lead_date||''));});META_LEADS=rows.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
  renderLeads();renderNewLeads();}}catch(e){}}
-function renderNewLeads(){var rows=ALL_LEADS.filter(function(l){return l.source!=='Meta';});
+function renderNewLeads(){var fr=(document.getElementById('nlFrom')||{}).value||'',to=(document.getElementById('nlTo')||{}).value||'';var rows=ALL_LEADS.filter(function(l){var d=String(l.lead_date||'').slice(0,10);return l.source!=='Meta'&&(!fr||d>=fr)&&(!to||d<=to);});
  var el=document.getElementById('nlRows');if(!el)return;
  document.getElementById('nlCount').textContent=rows.length+' new leads';
  el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(/^(fb|ig):/.test(String(l.phone||''))?(String(l.phone).indexOf('fb:')===0?'Facebook customer':'Instagram customer'):(l.phone||''))+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No new leads yet. Add one above.</td></tr>';}
@@ -1037,7 +1047,10 @@ renderAllLeads=function(){
    +['New','In Conversation','Preview Sent','Order Confirmed','Delivered','Lost'].map(function(s){return '<option>'+s+'</option>';}).join('')+'</select>'
    +'<select id="allAgent" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All agents</option><option value="__none">⚠ Unassigned</option></select>'
    +'<select id="allSource" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All sources</option><option>Meta</option><option>Manual</option><option>WhatsApp</option><option>Website</option></select>'
-   +'<select id="allSort" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="value">Highest value</option><option value="name">Name A–Z</option></select>';
+   +'<select id="allSort" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="value">Highest value</option><option value="name">Name A–Z</option></select>'
+   +'<select id="allRange" onchange="datePresetChange(\'allRange\',\'allFrom\',\'allTo\',renderAllLeads)" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>'
+   +'<input id="allFrom" type="date" onchange="document.getElementById(\'allRange\').value=\'custom\';renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">'
+   +'<input id="allTo" type="date" onchange="document.getElementById(\'allRange\').value=\'custom\';renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">';
   var cnt=document.getElementById('allCount');host.insertBefore(f,cnt);
   var lg=document.createElement('div');lg.className='legend';lg.innerHTML=legendHTML();host.insertBefore(lg,f);
   var th=host.querySelector('thead tr');
@@ -1051,8 +1064,11 @@ renderAllLeads=function(){
  var q=(document.getElementById('allSearch').value||'').toLowerCase();
  var st=(document.getElementById('allStatus')||{}).value||'',av=ag?ag.value:'',
      sv=(document.getElementById('allSource')||{}).value||'',so=(document.getElementById('allSort')||{}).value||'new';
+ var dfr=(document.getElementById('allFrom')||{}).value||'',dto=(document.getElementById('allTo')||{}).value||'';
  var rows=ALL_LEADS.filter(function(l){
-  return (!q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')+' '+(l.status||'New')).toLowerCase().includes(q))
+  var ld=String(l.lead_date||'').slice(0,10);
+  return (!dfr||ld>=dfr)&&(!dto||ld<=dto)
+   &&(!q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')+' '+(l.status||'New')).toLowerCase().includes(q))
    &&(!st||(l.status||'New')===st)
    &&(!av||(av==='__none'?!l.agent:l.agent===av))
    &&(!sv||(l.source||'Manual')===sv||(sv==='Meta'&&l.source==='Meta'));});
@@ -1298,6 +1314,8 @@ var AN_STATUSES=['New','In Conversation','Preview Sent','Order Confirmed','Deliv
 function anTodayIST(){return new Date(Date.now()+19800000).toISOString().slice(0,10);}
 function anDay(v){return String(v||'').slice(0,10);}
 function anInRange(dateStr,days,today){
+  if(days===-1){var cd=anDay(dateStr);if(!/^\d{4}-\d{2}-\d{2}$/.test(cd))return false;
+    return (!AN.customFrom||cd>=AN.customFrom)&&(!AN.customTo||cd<=AN.customTo);}
   if(!days)return true;
   var d=anDay(dateStr);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return false;
   var start=new Date(today+'T00:00:00Z');start.setUTCDate(start.getUTCDate()-(days-1));
@@ -1312,6 +1330,22 @@ function anCountBy(rows,keyFn){
   return order.map(function(k){return{label:k,count:m[k]};}).sort(function(a,b){return b.count-a.count;});
 }
 function anTrend(rows,dateFn,days,today,valueFn){
+  if(days===-1&&AN.customFrom&&AN.customTo&&(Date.parse(AN.customTo)-Date.parse(AN.customFrom))/86400000<=62){
+    var outD=[],byD={},curD=AN.customFrom;
+    for(var g3=0;g3<63&&curD<=AN.customTo;g3++){var e3={day:curD,value:0};outD.push(e3);byD[curD]=e3;
+      var dd=new Date(curD+'T00:00:00Z');dd.setUTCDate(dd.getUTCDate()+1);curD=dd.toISOString().slice(0,10);}
+    rows.forEach(function(r){var k3=anDay(dateFn(r));if(byD[k3])byD[k3].value+=valueFn?valueFn(r):1;});
+    return outD;
+  }
+  if(days>62||days===-1){ /* long/custom range: monthly buckets over the selected span */
+    var endDay=(days===-1&&AN.customTo)?AN.customTo:today;
+    var startDay=days===-1?(AN.customFrom||endDay):(function(){var d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(days-1));return d.toISOString().slice(0,10);})();
+    var outC=[],byMC={},curC=startDay.slice(0,7),endC=endDay.slice(0,7);
+    for(var g2=0;g2<120&&curC<=endC;g2++){var e2={day:curC+'-01',value:0};outC.push(e2);byMC[curC]=e2;
+      var y2=Number(curC.slice(0,4)),mo2=Number(curC.slice(5,7))+1;if(mo2>12){mo2=1;y2++;}curC=y2+'-'+String(mo2).padStart(2,'0');}
+    rows.forEach(function(r){var k2=anDay(dateFn(r)).slice(0,7);if(byMC[k2])byMC[k2].value+=valueFn?valueFn(r):1;});
+    return outC;
+  }
   if(!days){ /* All time: monthly buckets from earliest row to this month,
                 so older leads/orders are visible instead of flat zero bars */
     var months=rows.map(function(r){return anDay(dateFn(r)).slice(0,7);})
@@ -1367,10 +1401,17 @@ function anPct(n,d){return d?Math.round(n*1000/d)/10:0;}
 function anMoney(n){return '₹'+Math.round(Number(n)||0).toLocaleString('en-IN');}
 /*AN-CORE-END*/
 
-var AN={days:0,leads:[],orders:null,followups:[],campaigns:null,loaded:false};
+var AN={days:0,customFrom:'',customTo:'',leads:[],orders:null,followups:[],campaigns:null,loaded:false};
 function anSetRange(days,btn){
-  AN.days=days;
+  AN.days=days;AN.customFrom='';AN.customTo='';
   document.querySelectorAll('#anRange button').forEach(function(b){b.classList.toggle('on',Number(b.dataset.days)===days);});
+  anRender();
+}
+function anSetCustom(btn){
+  var from=document.getElementById('anFrom').value,to=document.getElementById('anTo').value;
+  if(from&&to&&from>to){alert('Custom range: From date must be on or before To date.');return;}
+  AN.days=-1;AN.customFrom=from;AN.customTo=to;
+  document.querySelectorAll('#anRange button').forEach(function(b){b.classList.toggle('on',Number(b.dataset.days)===-1);});
   anRender();
 }
 function anBars(series,color,fmt){
@@ -1437,7 +1478,7 @@ function anRender(){
   }).join('');
 
   /* Trend + funnel */
-  document.getElementById('anTrendSub').textContent=days?('New leads per day (last '+days+' day'+(days>1?'s':'')+')'):'New leads per month (all time)';
+  document.getElementById('anTrendSub').textContent=days===-1?('New leads (custom '+(AN.customFrom||'…')+' to '+(AN.customTo||'…')+')'):days>62?('New leads per month (last '+(days===182?'6 months':'1 year')+')'):days?('New leads per day (last '+days+' day'+(days>1?'s':'')+')'):'New leads per month (all time)';
   document.getElementById('anTrend').innerHTML=leads.length||days
     ?anBars(anTrend(leads,function(l){return l.lead_date||l.created_at;},days===1?7:days,today),'#5b21b6',function(v){return v;})
     :'<div class="an-empty">No leads in this range.</div>';
@@ -1542,7 +1583,7 @@ function anRender(){
   }else{campBox.style.display='none';}
 
   var upd=document.getElementById('anUpdated');
-  if(upd)upd.textContent='Updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+(days&&!leads.length&&AN.leads.length?' · No leads in this range — '+AN.leads.length+' leads in All time':'')+(days&&orders&&!orders.length&&AN.orders&&AN.orders.length?' · orders exist in All time':'');
+  if(upd)upd.textContent='Updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+((days||days===-1)&&!leads.length&&AN.leads.length?' · No leads in this range — '+AN.leads.length+' leads in All time':'')+(days&&orders&&!orders.length&&AN.orders&&AN.orders.length?' · orders exist in All time':'');
 }
 async function anLoad(){
   try{
@@ -1766,6 +1807,219 @@ document.addEventListener('DOMContentLoaded',function(){
     if(window._crmView==='inbox')loadChatsDB();
     if(window._crmView==='reports')renderReport();
   },60000);
+});
+</script>
+
+<script>
+/* Reports / Excel export (2027-01-02): admin downloads any report; agents
+   request own-leads export with a reason, admin approves/rejects, approved
+   download is one-time and valid 24 hours. All rules are enforced again
+   server-side in /api/reports — this UI only reflects the server response. */
+function istTodayStr(){return new Date(Date.now()+19800000).toISOString().slice(0,10);}
+function addDaysStr(d,n){var x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
+function addMonthsStr(d,m){var y=Number(d.slice(0,4)),mo=Number(d.slice(5,7))-1,day=Number(d.slice(8,10));
+ var t=y*12+mo+m,ny=Math.floor(t/12),nm=t-ny*12;
+ var last=new Date(Date.UTC(ny,nm+1,0)).getUTCDate();
+ return ny+'-'+String(nm+1).padStart(2,'0')+'-'+String(Math.min(day,last)).padStart(2,'0');}
+function presetDates(preset){
+ var today=istTodayStr();
+ if(preset==='today')return{from:today,to:today};
+ if(preset==='7d')return{from:addDaysStr(today,-6),to:today};
+ if(preset==='30d')return{from:addDaysStr(today,-29),to:today};
+ if(preset==='6m')return{from:addDaysStr(addMonthsStr(today,-6),1),to:today};
+ if(preset==='1y')return{from:addDaysStr(addMonthsStr(today,-12),1),to:today};
+ return{from:'',to:''};
+}
+function datePresetChange(selId,fromId,toId,fn){
+ var preset=document.getElementById(selId).value;
+ if(preset!=='custom'){var r=presetDates(preset);
+  document.getElementById(fromId).value=r.from;
+  document.getElementById(toId).value=r.to;}
+ if(fn)fn();
+}
+var REP={role:'',requests:[],controlsFor:''};
+var REP_TYPES={leads:'Leads',orders:'Orders',campaigns:'Campaigns',followups:'Follow-ups',
+ agents:'Agent Performance Summary',chats:'Chats Summary',messages:'Messages (with text)',
+ users:'Team Users (date range does not apply)'};
+var REP_PRESETS={today:'Today','7d':'Last 7 days','30d':'Last 30 days','6m':'Last 6 months',
+ '1y':'Last 1 year',custom:'Custom dates',all:'All time'};
+function repRangeControls(){
+ return '<select id="repRange" onchange="datePresetChange(\'repRange\',\'repFrom\',\'repTo\')" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%">'
+  +Object.keys(REP_PRESETS).map(function(k){return '<option value="'+k+'"'+(k==='30d'?' selected':'')+'>'+REP_PRESETS[k]+'</option>';}).join('')
+  +'</select>'
+  +'<input id="repFrom" type="date" onchange="document.getElementById(\'repRange\').value=\'custom\'" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%">'
+  +'<input id="repTo" type="date" onchange="document.getElementById(\'repRange\').value=\'custom\'" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%">';
+}
+function renderReportControls(){
+ var host=document.getElementById('reportExport');if(!host)return;
+ if(REP.controlsFor===REP.role&&document.getElementById('repRange'))return;
+ REP.controlsFor=REP.role;
+ if(REP.role==='Admin'){
+  host.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+   +'<select id="repType" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%">'
+   +Object.keys(REP_TYPES).map(function(k){return '<option value="'+k+'">'+REP_TYPES[k]+'</option>';}).join('')
+   +'</select>'+repRangeControls()
+   +'<button class="btn" onclick="downloadReport()">Download Excel</button></div>'
+   +'<div id="repMsg" style="font-size:13px;margin-top:10px;color:#374151"></div>';
+ }else{
+  host.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+   +'<b style="font-size:14px">My Leads (own leads only)</b>'+repRangeControls()+'</div>'
+   +'<textarea id="repReason" maxlength="500" rows="3" placeholder="Reason for this export (required — the admin sees this before approving)" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #e2ddf5;border-radius:11px;font:inherit;margin-top:10px"></textarea>'
+   +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">'
+   +'<button class="btn" onclick="requestExport()">Request Excel Export</button>'
+   +'<span style="color:#6b7280;font-size:12.5px">After admin approval you can download once, within 24 hours, for the approved date range only.</span></div>'
+   +'<div id="repMsg" style="font-size:13px;margin-top:10px;color:#374151"></div>';
+ }
+ datePresetChange('repRange','repFrom','repTo');
+}
+function repMsg(text,isError){
+ var el=document.getElementById('repMsg');if(!el)return;
+ el.textContent=text;el.style.color=isError?'#b91c1c':'#065f46';
+}
+function repRangeText(r){
+ var label=REP_PRESETS[r.preset]||r.preset||'';
+ return label+(r.from?' ('+r.from+' to '+r.to+')':'');
+}
+function repStatusPill(status){
+ var map={pending:['#fef3c7','#92400e','Pending approval'],approved:['#dcfce7','#166534','Approved'],
+  rejected:['#fee2e2','#991b1b','Rejected'],downloaded:['#e0e7ff','#3730a3','Downloaded'],
+  expired:['#f3f4f6','#374151','Expired']};
+ var m=map[status]||map.pending;
+ return '<span style="font-size:11.5px;font-weight:800;background:'+m[0]+';color:'+m[1]+';padding:4px 10px;border-radius:99px;white-space:nowrap">'+m[2]+'</span>';
+}
+function repWhen(v){
+ if(!v)return '';
+ var ms=Date.parse(v);if(!isFinite(ms))return esc(v);
+ return esc(new Date(ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))+' IST';
+}
+function repRequestRow(r){
+ var admin=REP.role==='Admin';
+ var html='<div style="border:1px solid #e7e1f8;border-radius:12px;padding:13px 15px;margin-bottom:10px;background:#fbfaff">'
+  +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">'
+  +'<b style="font-size:14px">'+(admin?esc(r.agentName||r.agentEmail||'Agent')+' — ':'')+'My Leads export</b>'
+  +repStatusPill(r.status)+'</div>'
+  +'<div style="color:#374151;font-size:13px;margin-top:6px;line-height:1.7">'
+  +'Date range: <b>'+esc(repRangeText(r))+'</b><br>'
+  +'Reason: '+esc(r.reason||'-')+'<br>'
+  +'<span style="color:#6b7280">Requested '+repWhen(r.createdAt)
+  +(r.decidedAt?' · Decided '+repWhen(r.decidedAt)+(admin&&r.decidedBy?' by '+esc(r.decidedBy):''):'')
+  +(r.status==='approved'&&r.expiresAt?' · Download valid until '+repWhen(r.expiresAt):'')
+  +(r.downloadedAt?' · Downloaded '+repWhen(r.downloadedAt):'')
+  +(r.decisionNote?'<br>Admin note: '+esc(r.decisionNote):'')
+  +'</span></div>';
+ var safeId=/^[A-Za-z0-9-]{8,64}$/.test(String(r.id||''));
+ if(admin&&r.status==='pending'&&safeId){
+  html+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
+   +'<button class="btn" style="background:#059669" onclick="decideReport(\''+esc(r.id)+'\',\'approve\')">Approve</button>'
+   +'<button class="btn" style="background:#dc2626" onclick="decideReport(\''+esc(r.id)+'\',\'reject\')">Reject</button></div>';
+ }
+ if(!admin&&r.status==='approved'&&safeId){
+  html+='<div style="margin-top:10px"><button class="btn" onclick="downloadReport(\''+esc(r.id)+'\')">Download Excel (one-time)</button></div>';
+ }
+ return html+'</div>';
+}
+function renderReportRequests(){
+ var host=document.getElementById('reportRequests');if(!host)return;
+ var pending=REP.requests.filter(function(r){return r.status==='pending';});
+ var rest=REP.requests.filter(function(r){return r.status!=='pending';});
+ var html='';
+ if(REP.role==='Admin'){
+  html+='<h4 style="margin:18px 0 10px">Export Approval Requests'+(pending.length?' ('+pending.length+' waiting)':'')+'</h4>';
+  html+=pending.length?pending.map(repRequestRow).join('')
+   :'<p style="color:#6b7280;font-size:13px">No agent export requests waiting for approval.</p>';
+  if(rest.length)html+='<h4 style="margin:18px 0 10px">Past Requests</h4>'+rest.map(repRequestRow).join('');
+ }else{
+  html+='<h4 style="margin:18px 0 10px">My Export Requests</h4>';
+  html+=REP.requests.length?REP.requests.map(repRequestRow).join('')
+   :'<p style="color:#6b7280;font-size:13px">No export requests yet. Choose a date range, write the reason, and send a request to the admin.</p>';
+ }
+ host.innerHTML=html;
+}
+async function loadReports(){
+ var host=document.getElementById('reportExport');if(!host)return;
+ try{
+  var r=await fetch('/api/reports');
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok){host.innerHTML='<p style="color:#b91c1c;font-size:13px">'+esc(j.error||'Reports could not load. Sign in and try again.')+'</p>';return;}
+  REP.role=j.role;REP.requests=Array.isArray(j.requests)?j.requests:[];
+  renderReportControls();renderReportRequests();updateRepBadge();
+ }catch(e){
+  host.innerHTML='<p style="color:#b91c1c;font-size:13px">Reports could not load. Check connection.</p>';
+ }
+}
+function updateRepBadge(){
+ var pending=REP.role==='Admin'?REP.requests.filter(function(r){return r.status==='pending';}).length:0;
+ document.querySelectorAll('nav a[data-view="reports"],.mnav[data-view="reports"]').forEach(function(a){
+  var base=a.classList.contains('mnav')?'Reports':'📊 Reports';
+  a.textContent=pending?base+' ('+pending+')':base;});
+}
+function repPayload(){
+ return{preset:document.getElementById('repRange').value,
+  from:document.getElementById('repFrom').value,
+  to:document.getElementById('repTo').value};
+}
+async function requestExport(){
+ var reason=document.getElementById('repReason').value.trim();
+ if(reason.length<5){repMsg('Please write the reason for this export first. The admin sees this reason.',true);return;}
+ var p=repPayload();
+ if(p.preset==='custom'&&(!p.from||!p.to||p.from>p.to)){repMsg('Custom range needs a valid From and To date.',true);return;}
+ repMsg('Sending request to admin…');
+ var r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action:'request',reportType:'leads',reason:reason,preset:p.preset,from:p.from,to:p.to})});
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){repMsg(j.error||'Request could not be sent. Try again.',true);return;}
+ document.getElementById('repReason').value='';
+ await loadReports();
+ repMsg('Request sent. The admin will approve or reject it here — check back in Reports.');
+}
+async function decideReport(id,action){
+ var note=prompt(action==='approve'?'Approve this export? Note for the agent (optional):':'Reject this export? Note for the agent (optional):','');
+ if(note===null)return;
+ var r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action:action,id:id,note:note})});
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){repMsg(j.error||'Decision could not be saved. Try again.',true);await loadReports();return;}
+ await loadReports();
+ repMsg(action==='approve'?'Approved. The agent can now download once within 24 hours.':'Request rejected.');
+}
+async function downloadReport(requestId){
+ var body;
+ if(REP.role==='Admin'){
+  var p=repPayload();
+  if(p.preset==='custom'&&(!p.from||!p.to||p.from>p.to)){repMsg('Custom range needs a valid From and To date.',true);return;}
+  body={action:'download',reportType:document.getElementById('repType').value,
+   preset:p.preset,from:p.from,to:p.to};
+ }else{
+  body={action:'download',reportType:'leads',requestId:requestId};
+ }
+ repMsg('Preparing Excel file…');
+ var r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(body)});
+ if(!r.ok){
+  var j=await r.json().catch(function(){return{};});
+  repMsg(j.error||'Download failed. Try again.',true);
+  await loadReports();return;
+ }
+ var blob=await r.blob();
+ var disp=r.headers.get('Content-Disposition')||'';
+ var m=disp.match(/filename="([^"]+)"/);
+ var a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download=m?m[1]:'printwellco-report.xlsx';
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+ var rows=r.headers.get('X-Report-Rows');
+ repMsg('Excel downloaded'+(rows?' ('+rows+' rows)':'')+'.'
+  +(r.headers.get('X-Report-Truncated')==='1'?' Note: report was capped at 5000 rows — narrow the date range for the rest.':''));
+ await loadReports();
+}
+var _svReports=showView;
+showView=function(v,el){_svReports(v,el);if(v==='reports')loadReports();};
+if(typeof refreshAll==='function'){var _refreshReports=refreshAll;
+ refreshAll=function(force){_refreshReports(force);loadReports();};}
+document.addEventListener('DOMContentLoaded',function(){
+ loadReports();
+ setInterval(function(){if(window._crmView==='reports')loadReports();},60000);
 });
 </script>
 </body></html>
