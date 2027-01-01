@@ -32,6 +32,46 @@ import {
 } from './_lead.js';
 
 const HOODIE_FORM_ID = '4274969532802667';
+// Hoodie lead-form campaign (31 Dec 2026, paused 1 Jan 2027): its leads
+// reached crm_leads but no crm_campaigns row was ever created, so the
+// campaign pivot / Meta graphs (which read crm_campaigns) hid it behind
+// old high-spend campaigns. syncHoodieCampaign() below upserts that row
+// idempotently (dedupe by campaign name, case-insensitive) after every
+// hoodie lead import — CSV, manual backfill and 30s auto-sync alike.
+// Known Ads Manager facts: spend Rs 403.85, budget Rs 300/day, paused.
+// Spend is only ever raised to that known floor, never lowered, and an
+// existing row's status/views/reach/clicks are never overwritten, so a
+// later relaunch or a fuller Ads Manager sync is not clobbered.
+const HOODIE_CAMPAIGN = {
+  name: 'Print Well \u2014 Local Staff Hoodies \u2014 Lead Form',
+  status: 'PAUSED', start_date: '2026-12-31', spent: 403.85, budget: 300,
+};
+async function syncHoodieCampaign() {
+  try {
+    const leadsR = await sb('crm_leads?select=form,campaign&limit=1000&order=id.desc');
+    if (!leadsR.ok || !Array.isArray(leadsR.body)) return { ok: false };
+    const count = leadsR.body.filter(x =>
+      String(x.form || '') === HOODIE_FORM_ID ||
+      String(x.campaign || '').trim().toLowerCase() === HOODIE_CAMPAIGN.name.toLowerCase()).length;
+    if (!count) return { ok: true, skipped: true };
+    const campR = await sb('crm_campaigns?select=id,name,spent,result&limit=1000');
+    if (!campR.ok || !Array.isArray(campR.body)) return { ok: false };
+    const existing = campR.body.find(c =>
+      String(c.name || '').trim().toLowerCase() === HOODIE_CAMPAIGN.name.toLowerCase());
+    const result = Math.max(count, parseFloat(existing && existing.result) || 0);
+    if (existing) {
+      const patch = { result: String(result) };
+      if ((Number(existing.spent) || 0) < HOODIE_CAMPAIGN.spent) patch.spent = HOODIE_CAMPAIGN.spent;
+      const r = await sb('crm_campaigns?id=eq.' + encodeURIComponent(existing.id),
+        { method: 'PATCH', body: JSON.stringify(patch) });
+      return { ok: r.ok, updated: r.ok, result };
+    }
+    const r = await sb('crm_campaigns', { method: 'POST', body: JSON.stringify({
+      ...HOODIE_CAMPAIGN, views: 0, reach: 0, clicks: 0, result: String(result),
+    }) });
+    return { ok: r.ok, inserted: r.ok, result };
+  } catch { return { ok: false }; } // never fail a lead import over campaign sync
+}
 const CSV_MAX_ROWS = 100;
 // Allowlisted CSV columns with length caps; anything else in a row is
 // dropped and never reaches the database.
@@ -149,6 +189,7 @@ async function handleCsvImport(req, res, session, body) {
       ...(r.inserted && r.agent ? { agent: r.agent } : {}),
     });
   }
+  const campaignSync = await syncHoodieCampaign();
   await audit(req, admin ? session : { email: 'csv-import', role: 'System' },
     'meta_csv_import', 'crm_leads', HOODIE_FORM_ID, {
       found: leads.length, inserted, duplicates, failed,
@@ -156,6 +197,7 @@ async function handleCsvImport(req, res, session, body) {
     });
   return res.status(200).json({
     ok: true, csv: true, found: leads.length, inserted, duplicates, failed, detail,
+    campaign_sync: campaignSync,
   });
 }
 
@@ -317,6 +359,9 @@ export default async function handler(req, res) {
     else duplicates++;
     detail.push({ leadgen_id: String(lead.id), inserted: !!r.inserted, duplicate: !!r.duplicate, phone: r.phone });
   }
+  const campaignSync = (String(form_id || '') === HOODIE_FORM_ID ||
+    leads.some(l => String(l.form_id || '') === HOODIE_FORM_ID))
+    ? await syncHoodieCampaign() : null;
   await audit(req, effSession, 'meta_backfill', 'crm_leads', form_id ? String(form_id) : null, {
     found: leads.length, inserted, duplicates, failed,
     fetch_failed: fetchFailures.length,
@@ -326,6 +371,7 @@ export default async function handler(req, res) {
   });
   return res.status(200).json({
     ok: true, found: leads.length, inserted, duplicates, failed, detail,
+    ...(campaignSync ? { campaign_sync: campaignSync } : {}),
     ...fetchMeta,
     ...(fetchFailures.length ? { fetch_failures: fetchFailures } : {}),
   });

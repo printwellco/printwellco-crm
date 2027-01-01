@@ -319,6 +319,40 @@ ok(html.includes('Highest ROAS') && html.includes('Lowest CPC'), 'ROAS CPC sort 
   ok(out.metaGraphs.innerHTML.includes('₹40.00'),'functional CPC 400/10=40');
   ok(out.metaRows.innerHTML.includes('Hoodies'),'functional campaign table renders');
 }
-ok(html.includes("cpr:(parseFloat(c.result)>0&&spent>0)"),'aggregated cost/result recomputed');
+ok(html.includes('cpr:(res>0&&spent>0)?(spent/res)'),'cost/result recomputed from max(stored, lead count)');
 ok(html.includes('Revenue (all time)'),'revenue all-time label');
 ok(html.includes('Object.create(null)'),'proto-safe campaign maps');
+
+// Hoodie campaign visibility (2027-01-02): recent low-spend campaign must
+// not be buried by old high-spend campaigns in table, graphs or pivot.
+ok(html.includes('<option value="date" selected>Newest Date</option>'),
+  'campaign sort defaults to Newest Date');
+ok(html.includes('metaPinRecent') && html.includes('metaLeadCounts'),
+  'recent campaign pinned into graphs + lead-only campaigns synthesised');
+ok(html.includes("String(b.start_date||b.date||'').localeCompare(String(a.start_date||a.date||''))"),
+  'campaign pivot sorts recent first, not by spend');
+{
+  const start=html.indexOf('function metaRevenueByCampaign()');
+  const end=html.indexOf('\nfunction metaDetail',start);
+  const code=html.slice(start,end);
+  const els={};['metaSearch','metaStatus','metaSort','metaFrom','metaTo','metaTotals','metaGraphs','metaRows']
+    .forEach(id=>els[id]={value:id==='metaSort'?'date':'',innerHTML:'',textContent:''});
+  const old=Array.from({length:12},(_,i)=>({name:'Old Campaign '+(i+1),date:'2026-0'+((i%9)+1)+'-15',
+    status:'PAUSED',views:9000,reach:8000,clicks:500,spent:5000+i,result:50}));
+  const hoodie={name:'Print Well — Local Staff Hoodies — Lead Form',date:'2026-12-31',
+    status:'PAUSED',views:0,reach:0,clicks:0,spent:403.85,result:16};
+  const leads=Array.from({length:16},()=>({campaign:hoodie.name,lead_date:'2027-01-01',status:'New',value:0}));
+  const fn=new Function('document','META_CAMPAIGNS','ALL_LEADS','esc','els',code+';renderMeta();return els;');
+  const out=fn({getElementById:id=>els[id]},[...old,hoodie],leads,x=>String(x==null?'':x),els);
+  ok(out.metaRows.innerHTML.indexOf('Local Staff Hoodies')<out.metaRows.innerHTML.indexOf('Old Campaign'),
+    'hoodie campaign first in table (newest date)');
+  ok(out.metaRows.innerHTML.includes('403.85'),'hoodie spend 403.85 in table');
+  const graphHits=(out.metaGraphs.innerHTML.match(/Local Staff Hoodies/g)||[]).length;
+  ok(graphHits>=3,'hoodie pinned into ROAS+CPC+Performance graphs ('+graphHits+' hits)');
+  // Lead-only campaign (no crm_campaigns row yet) still appears.
+  const els2={};['metaSearch','metaStatus','metaSort','metaFrom','metaTo','metaTotals','metaGraphs','metaRows']
+    .forEach(id=>els2[id]={value:id==='metaSort'?'date':'',innerHTML:'',textContent:''});
+  const out2=fn({getElementById:id=>els2[id]},old,leads,x=>String(x==null?'':x),els2);
+  ok(out2.metaRows.innerHTML.includes('Local Staff Hoodies')&&out2.metaRows.innerHTML.includes('Leads synced'),
+    'lead-only hoodie campaign synthesised before campaign row syncs');
+}
