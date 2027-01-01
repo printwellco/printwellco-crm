@@ -370,10 +370,11 @@ ok(html.includes('id="metaExcelBtn"') && html.includes('downloadMetaExcel') &&
    html.includes("type=campaigns") && html.includes("reportType:'campaigns'"),
   'Meta Campaigns visible Download Excel: admin direct, agent approval request');
 ok((html.match(/WhatsApp Integrate \/ Status/g)||[]).length>=2 &&
-   html.includes('Test Kiara (Dummy Chat)') && html.includes('kiaraDummyTest') &&
+   (html.match(/>Test Kiara</g)||[]).length>=2 && html.includes('kiaraPreview') &&
+   !/dummy/i.test(html) &&
    html.includes('/api/health?whatsapp=1'),
-  'WhatsApp Integrate/Status + Kiara dummy visible in Settings and Inbox');
-ok(html.includes('Test Kiara (Dummy Chat)') && html.includes('With Kiara') &&
+  'WhatsApp Integrate/Status + Test Kiara visible in Settings and Inbox, no dummy wording');
+ok(html.includes('>Test Kiara<') && html.includes('With Kiara') &&
    html.includes('Resume Kiara') && html.includes('🤖 Kiara') &&
    html.includes("m.sender==='kiara'||m.sender==='priya'"),
   'Kiara labels in inbox; legacy bot sender rows still render as Kiara');

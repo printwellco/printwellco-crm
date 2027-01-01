@@ -1,5 +1,5 @@
 // Kiara quality + human-handoff + WhatsApp env-name acceptance tests.
-// Fully offline: catalog is passed in, fetch is stubbed, dummy numbers only.
+// Fully offline: catalog is passed in, fetch is stubbed, test numbers only.
 // Run: node tests/kiara.test.mjs
 import crypto from 'node:crypto';
 import assert from 'node:assert';
@@ -19,7 +19,7 @@ const products = [
   { title: 'Fridge Magnet', price: 149, url: 'https://example.invalid/fridge' },
 ];
 let seq = 0;
-const fresh = () => '9190000000' + String(++seq).padStart(2, '0'); // dummy customer
+const fresh = () => '9190000000' + String(++seq).padStart(2, '0'); // test customer
 const say = (text, from) => replyFor(text, products, 'Test Customer', from || fresh());
 
 // 1) Magnetic badge is a name badge, never a fridge magnet; per-piece + total

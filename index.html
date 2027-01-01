@@ -143,7 +143,7 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <div class="top"><div><h1>Welcome, Tarun</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input id="topSearch" placeholder="Search leads, names or numbers…" onkeydown="if(event.key==='Enter'){showView('metaleads');metaSub('all');var a=document.getElementById('allSearch');if(a){a.value=this.value;renderAllLeads();}}}"><button class="btn" onclick="showView('metaleads');metaSub('new')">+ New Lead</button></div></div>
 <div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraDummyTest()">Test Kiara (Dummy Chat)</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreview()">Test Kiara</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
 <div id="inboxGrid" style="display:grid;grid-template-columns:330px 1fr 240px;border:1px solid #e7e1f8;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(76,29,149,.08)">
 <div style="background:#fff;border-right:1px solid #eee9fb;display:flex;flex-direction:column">
@@ -267,7 +267,7 @@ shopRender();</script>
 <div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls.</div>
 <div style="border:1px solid #e7e1f8;border-radius:14px;padding:14px;margin:0 0 16px;background:#fbfaff"><b>WhatsApp Integration</b>
 <p style="color:#6b7280;font-size:13px;margin:8px 0">Shared inbox + Kiara assistant status. Official number stays untouched and no WhatsApp number is displayed in the CRM.</p>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraDummyTest()">Test Kiara (Dummy Chat)</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreview()">Test Kiara</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin-top:10px">Tap WhatsApp Integrate / Status to check the server configuration.</div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
@@ -2358,9 +2358,9 @@ async function downloadMetaExcel(){
  if(msg)msg.textContent=r.ok?'Request sent. After admin approval, download once from Reports (valid 24 hours).':(j.error||'Request could not be sent. Try again.');
  if(r.ok&&typeof loadReports==='function')loadReports();
 }
-/* WhatsApp Integrate / Status + Kiara dummy test. Status comes from the
+/* WhatsApp Integrate / Status + Kiara preview. Status comes from the
    server as configured/not-configured only — no number is ever shown,
-   the official number is untouched, and the dummy test sends nothing. */
+   the official number is untouched, and the preview sends nothing. */
 function whatsappStatusText(t){
  document.querySelectorAll('.whatsappStatusBox').forEach(function(el){el.textContent=t;});
 }
@@ -2381,8 +2381,8 @@ async function whatsappIntegrateStatus(){
    +'. Official number untouched; no number is displayed.');
  }catch(e){whatsappStatusText('WhatsApp status could not be checked. Check connection and try again.');}
 }
-function kiaraDummyTest(){
- whatsappStatusText('Kiara dummy test (nothing was sent): Customer: "Hoodie price?" · Kiara: "Hello! I am Kiara from Print Well Co. Hoodie price depends on quantity — how many pieces do you need?" This is a dummy preview only; real chats arrive in the shared inbox above.');
+function kiaraPreview(){
+ whatsappStatusText('Kiara Preview (nothing was sent): Customer: "Hoodie price?" · Kiara: "Hello! I am Kiara from Print Well Co. Hoodie price depends on quantity — how many pieces do you need?" This is a preview only; real chats arrive in the shared inbox above.');
 }
 </script>
 <script>
