@@ -1,6 +1,8 @@
 import { readSession, whatsappEnv, whatsappAccountIds,
   whatsappSubscribeToken, sb, dbConfig, kiaraEnabled,
   handoffResumeMs } from './_lib.js';
+import { COEXISTENCE_FIELDS, coexistenceEnvPresence,
+  coexistenceMissingEnv } from './_coexistence.js';
 
 // GET /api/health -> public liveness only.
 // GET /api/health?whatsapp=1 -> signed-in WhatsApp/Kiara status. This is
@@ -45,6 +47,8 @@ export default async function handler(req, res) {
       whatsapp_account_ids: wabaIds.length,
       subscribe_token: !!whatsappSubscribeToken(),
       meta_app_id: !!process.env.META_APP_ID,
+      meta_embedded_signup_config_id:
+        !!process.env.META_EMBEDDED_SIGNUP_CONFIG_ID,
     };
     // The webhook rejects every event without an app secret, so it is part
     // of "integrated" — previously health said integrated while the
@@ -100,7 +104,7 @@ export default async function handler(req, res) {
       if (displayLast4) diagnosis.push('Server sends Kiara replies from the WhatsApp number ending ' + displayLast4 + ' — this must be the same number the website WhatsApp button opens (shared inbox). If the button opens a different number, inbound goes to that number\'s account, not this one.');
       const subToken = whatsappSubscribeToken();
       if (!wabaIds.length) {
-        subscription = { ok: false, fields: [], missing_fields: ['messages', 'smb_message_echoes'],
+        subscription = { ok: false, fields: [], missing_fields: [...COEXISTENCE_FIELDS],
           error: 'WHATSAPP_ACCOUNT_IDS not configured' };
         diagnosis.push('WHATSAPP_ACCOUNT_IDS is missing in Vercel env — set it to the WhatsApp Business Account (messaging account) id that owns the shared inbox number, then use Settings > Connect WhatsApp Webhooks (POST /api/subscribe).');
       } else if (subToken) {
@@ -128,14 +132,14 @@ export default async function handler(req, res) {
         const missing = [...new Set(wabaIds.flatMap(id => {
           const a = perAccount[id];
           const have = new Set((a && a.subscribed_fields) || []);
-          return ['messages', 'smb_message_echoes'].filter(f => !have.has(f));
+          return COEXISTENCE_FIELDS.filter(f => !have.has(f));
         }))];
         subscription = { ok: conclusive ? missing.length === 0 : null,
           fields: [...allFields], missing_fields: missing,
           accounts: perAccount };
         if (conclusive && missing.length) {
           diagnosis.push('WABA subscription is missing webhook field(s): ' +
-            missing.join(', ') + '. POST /api/subscribe (admin, Settings) subscribes messages + smb_message_echoes; without messages, customer messages never reach the CRM.');
+            missing.join(', ') + '. POST /api/subscribe (admin, Settings) subscribes all coexistence fields; without messages, customer messages never reach the CRM.');
         } else if (!conclusive) {
           diagnosis.push('WABA subscription could not be read from Meta (token permission or wrong WHATSAPP_ACCOUNT_IDS). Verify the messaging account id and that the system-user token has whatsapp_business_management.');
         }
@@ -176,7 +180,9 @@ export default async function handler(req, res) {
               (r ? 'http_' + r.status : 'network')) };
           diagnosis.push('App webhook subscription could not be read (META_APP_ID/app secret mismatch?). Confirm META_APP_ID is the WhatsApp app and the secret matches that app — a wrong app secret also makes the webhook reject every event with 401.');
         }
-      } else {
+      }
+      if (!configured.meta_embedded_signup_config_id) diagnosis.push('META_EMBEDDED_SIGNUP_CONFIG_ID is not set in Vercel env — the Connect Shared WhatsApp (coexistence QR) flow cannot start. Create the Embedded Signup configuration in the Meta app dashboard (Facebook Login for Business > Configurations) and set its id in Vercel. Do NOT use the standard add-phone-number flow for the shared number.');
+      if (!(appId && appSecret)) {
         diagnosis.push('META_APP_ID is not set in Vercel env — app webhook callback/fields cannot be verified from the CRM. Set META_APP_ID to the WhatsApp app id.');
       }
     }
@@ -232,6 +238,8 @@ export default async function handler(req, res) {
         shared_number: 'not-displayed',
         // Admin-only exact diagnosis (agents never receive these).
         ...(isAdmin ? {
+          coexistence_env: coexistenceEnvPresence(),
+          coexistence_missing_env: coexistenceMissingEnv(),
           display_last4: displayLast4,
           verified_name: verifiedName,
           phone_number_id_last4: wa.phoneNumberId

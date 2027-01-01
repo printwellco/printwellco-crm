@@ -5,6 +5,8 @@
 // in Meta before this version is deployed.
 import { readSession, rateLimited, tooMany, audit, whatsappAccountIds,
   whatsappSubscribeToken } from './_lib.js';
+import { COEXISTENCE_FIELDS, coexistenceConfig, coexistenceExchange,
+  coexistenceVerify } from './_coexistence.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
@@ -13,14 +15,34 @@ export default async function handler(req, res) {
   // Permanent system-user token preferred (WHATSAPP_SYSTEM_TOKEN /
   // META_SYSTEM_USER_TOKEN), Page token only as fallback. The token
   // value is never returned in the response.
+  // Kiara coexistence (Embedded Signup) actions share this route — the
+  // 12-function cap is full, so no new api file. Admin-only (checked
+  // above), fail-closed inside _coexistence.js, token never returned.
+  // Dispatched BEFORE the subscribe-token gate: config needs no token
+  // and exchange uses the short-lived signup token, so a missing/rotated
+  // system token must not block Step 1/2 (verify fail-closes itself).
+  const action = String((req.body && req.body.action) || '');
+  if (action.startsWith('coexistence_')) {
+    if (rateLimited(req, 'coexistence:' + session.uid, 30, 60 * 60 * 1000)) return tooMany(res);
+    const r = action === 'coexistence_config' ? coexistenceConfig()
+      : action === 'coexistence_exchange' ? await coexistenceExchange(req.body)
+      : action === 'coexistence_verify' ? await coexistenceVerify()
+      : { status: 400, json: { ok: false, error: 'Unknown coexistence action.' } };
+    await audit(req, session, action, null, null,
+      { ok: !!(r.json && r.json.ok),
+        waba_last4: (r.json && r.json.waba_last4) || null });
+    return res.status(r.status).json(r.json);
+  }
   const token = whatsappSubscribeToken();
   if (!token) return res.status(503).json({ error: 'WhatsApp subscribe token is not configured on the server (set WHATSAPP_SYSTEM_TOKEN).' });
   if (rateLimited(req, 'subscribe:' + session.uid, 5, 60 * 60 * 1000)) return tooMany(res);
   const ids = whatsappAccountIds();
   if (!ids.length) return res.status(503).json({ error: 'WHATSAPP_ACCOUNT_IDS is not configured on the server.' });
-  // Kiara needs BOTH fields on the WABA subscription: 'messages' (customer
-  // inbound) and 'smb_message_echoes' (agent replies typed in the shared
-  // inbox, for CRM recording + Mark Done). The old call sent no
+  // Kiara coexistence needs ALL FIVE fields on the WABA subscription:
+  // 'messages' (customer inbound), 'smb_message_echoes' (agent replies
+  // typed in the shared inbox app, for CRM recording + Mark Done),
+  // 'smb_app_state_sync' (contacts), 'history' (past chats) and
+  // 'account_update' (disconnect/offboard notices). The old call sent no
   // subscribed_fields, so whatever Meta defaulted to was assumed — a
   // missing 'messages' field looks exactly like "Kiara is off" while the
   // webhook itself is healthy. Body {check:true} reads the current
@@ -36,7 +58,7 @@ export default async function handler(req, res) {
         : await fetch('https://graph.facebook.com/v21.0/' + id + '/subscribed_apps', {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'subscribed_fields=' + encodeURIComponent('messages,smb_message_echoes'),
+            body: 'subscribed_fields=' + encodeURIComponent(COEXISTENCE_FIELDS.join(',')),
           });
       const body = await r.json().catch(() => ({}));
       let subs = Array.isArray(body.data) ? body.data : [];
@@ -54,8 +76,7 @@ export default async function handler(req, res) {
         x.subscribed_fields || []))];
       out[id] = { status: r.status, ok: r.ok,
         subscribed_fields: fields,
-        missing_fields: ['messages', 'smb_message_echoes']
-          .filter(f => !fields.includes(f)),
+        missing_fields: COEXISTENCE_FIELDS.filter(f => !fields.includes(f)),
         error: body.error ? (body.error.message || 'Meta error') : undefined };
     } catch (e) { out[id] = { error: 'request failed' }; }
   }

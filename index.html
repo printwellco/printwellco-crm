@@ -417,6 +417,16 @@ fetch('/api/auth').then(function(r){return r.ok?r.json():null;})
 <p style="color:#6b7280;font-size:13px;margin:8px 0">Shared inbox + Kiara assistant status. Official number stays untouched and no WhatsApp number is displayed in the CRM.</p>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreviewTest()">Test Kiara (Preview Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin-top:10px">Tap WhatsApp Integrate / Status to check the server configuration.</div></div>
+<div id="coexBox" style="border:1px solid #e7e1f8;border-radius:14px;padding:14px;margin:0 0 16px;background:#fbfaff"><b>Connect Shared WhatsApp (Kiara Coexistence)</b>
+<p style="color:#6b7280;font-size:13px;margin:8px 0">Connects the shared inbox number to Kiara <b>without removing it from the WhatsApp Business app</b>: customer messages arrive in the app <b>and</b> in this CRM, and Kiara can reply. The official number is not touched. No WhatsApp number is displayed here.</p>
+<p style="color:#b45309;font-size:13px;margin:8px 0"><b>Warning:</b> never use the standard "Add phone number" flow for the shared number — it can remove the number from the app. Use only this Connect flow and choose the existing WhatsApp Business app number.</p>
+<ol style="color:#374151;font-size:13px;line-height:1.7;margin:8px 0 8px 18px;padding:0">
+<li><b>Prepare:</b> keep the phone that has the shared number's WhatsApp Business app with you, app updated and open, internet on. Tap <b>Check Ready</b>.</li>
+<li><b>Meta signup + QR:</b> tap <b>Connect Shared WhatsApp</b>, log in with the business Facebook account, choose to connect the existing WhatsApp Business app number, and scan the QR code / confirm on that phone when Meta asks. A prompt should appear in the WhatsApp Business app on that phone; if it does not, open WhatsApp Business there &gt; Settings &gt; Linked devices / Business Platform connection and confirm. Allow chat-history sharing if Meta asks (old chats then sync to the CRM). Keep the app installed and active afterwards — do not log out or delete it.</li>
+<li><b>Verify:</b> after the server confirms, set the two env values it shows in Vercel and redeploy once. Then tap <b>Verify</b> and send a test "Hi" from another phone: it must appear in the WhatsApp Business app <b>and</b> the CRM inbox, with Kiara replying.</li>
+</ol>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="coexCheckReady()">Step 1: Check Ready</button><button class="btn" onclick="coexStart()">Step 2: Connect Shared WhatsApp</button><button class="btn" onclick="coexVerify()">Step 3: Verify</button></div>
+<div id="coexOut" style="color:#374151;font-size:13px;margin-top:10px;line-height:1.6">Admin only. Start with Step 1.</div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
 <div><b>Admin Alert Number</b><input id="adminnum" placeholder="Admin alert number" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
@@ -428,7 +438,8 @@ fetch('/api/auth').then(function(r){return r.ok?r.json():null;})
 <label style="font-size:12.5px;font-weight:600;display:block;margin-top:10px">Department</label>
 <select id="newagdept" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"><option>General</option><option>Hoodies</option><option>T-shirts</option><option>Joining Kits</option><option>Magnetic Badges</option><option>Corporate Gifting</option></select>
 <div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Priority weight</label><input id="newagweight" type="number" min="0.1" step="0.5" value="1" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="newagcap" type="number" min="0" step="1" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div></div>
-<div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Target — Business Generated (₹, 0 = not set)</label><input id="newagtarget" type="number" min="0" step="1000" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Target — Matured leads (0 = not set)</label><input id="newagtargetm" type="number" min="0" step="1" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div></div>
+<div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:13px;font-weight:800;color:#4c1d95">Target Business (30 days) ₹ (0 = not set)</label><input id="newagtarget" type="number" min="0" step="1000" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div><div style="flex:1"><label style="font-size:12.5px;font-weight:600">Target — Matured leads (0 = not set)</label><input id="newagtargetm" type="number" min="0" step="1" value="0" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:4px;font:inherit"></div></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><span style="font-size:12.5px;font-weight:600">Quick set Target Business:</span><button type="button" class="btn" style="padding:6px 10px" onclick="document.getElementById('newagtarget').value=250000">₹2.5 lakh</button><button type="button" class="btn" style="padding:6px 10px" onclick="document.getElementById('newagtarget').value=300000">₹3 lakh</button><span style="color:#6b7280;font-size:12px">or type any amount above (manual entry)</span></div>
 <div style="color:#6b7280;font-size:12.5px;margin-top:6px">Leads go to the matching department first, then split by priority weight. Equal weight = equal leads. Higher weight = more leads (e.g. weight 3 vs 1 and 1 gives about 15 of 25 leads). Admin never gets leads. Creating an agent (or changing these settings) immediately distributes the existing Unassigned leads, follow-ups, chats and abandoned carts.</div>
 <button class="btn" onclick="addAgent()" style="margin-top:10px">Create Agent Login</button>
 <div id="agentlist" style="margin-top:14px"></div>
@@ -511,7 +522,7 @@ function assignOf(u){var a=parseRights(u.rights).assign||{};return{department:a.
 function targetOf(u){var t=parseRights(u.rights).target||{};return{amount:Number(u.target_amount!=null?u.target_amount:t.amount)||0,matured:Number(u.target_matured_count!=null?u.target_matured_count:t.matured)||0};}
 function renderAgentList(){const us=usersDB();const depts=['General','Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting'];
 document.getElementById('agentlist').innerHTML=us.map((u,i)=>{const a=assignOf(u);const tg=targetOf(u);return '<div style="padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div>'+(u.role!=='Admin'?'<div style="color:#374151;font-size:12.5px;margin-top:2px">'+esc(a.department)+' | Priority weight '+esc(a.weight)+' | Daily cap '+(a.daily_cap?esc(a.daily_cap):'No limit')+'</div>':'<div style="color:#374151;font-size:12.5px;margin-top:2px">Admin — leads are never assigned here</div>')+'</div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>'
-+(u.role!=='Admin'?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target ₹ Business (0 = not set)</label><input id="agtarget'+i+'" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:130px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target Matured (0 = not set)</label><input id="agtargetm'+i+'" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
++(u.role!=='Admin'?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:12px;font-weight:800;color:#4c1d95">Target Business (30 days) ₹ (0 = not set)</label><input id="agtarget'+i+'" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:130px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target Matured (0 = not set)</label><input id="agtargetm'+i+'" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button type="button" class="btn" style="padding:8px 10px;background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agtarget'+i+'\',250000)">₹2.5 lakh</button><button type="button" class="btn" style="padding:8px 10px;background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agtarget'+i+'\',300000)">₹3 lakh</button><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
 +'</div>';}).join('');}
 async function saveAssignSettings(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
 const assign={department:document.getElementById('agdept'+i).value,weight:Number(document.getElementById('agweight'+i).value)||1,daily_cap:Number(document.getElementById('agcap'+i).value)||0};
@@ -589,7 +600,7 @@ let selAgent=null;let agentCardNames=[];
    choice survives the 30-second auto-refresh. Non-admin agents never get a
    dropdown: they only ever see their own report (server scope is the real
    enforcement; this is defence in depth). */
-let AG_LEADS=null,AG_FUS=null,AG_CHATDAY={},_agFetchAt=0,_agFetching=false;
+let AG_LEADS=null,AG_FUS=null,AG_ORDERS=null,AG_CHATDAY={},_agFetchAt=0,_agFetching=false;
 function agIsAdmin(){return localStorage.getItem('pwc_role')==='Admin';}
 function agSel(){if(!agIsAdmin())return localStorage.getItem('pwc_user')||'';
  return localStorage.getItem('pwc_ad_agent')||'';}
@@ -627,18 +638,148 @@ function agTargetBand(pct){if(pct==null||!isFinite(pct))return{band:'none',color
  if(pct<100)return{band:'orange',color:'#f97316',label:'70-99% of target'};
  return{band:'green',color:'#16a34a',label:'Target achieved (100%+)'};}
 function agTargetPct(achieved,target){return target>0?Math.round(achieved/target*100):null;}
+/*agent-target2-pure-start*/
+/* Target Business is a 30-day target set manually by the admin
+   (e.g. Rs 2,50,000 or Rs 3,00,000). Achieved auto-syncs from matured
+   business attributable to the agent; see agMaturedEvents. */
+function agPhoneKey(v){var d=String(v||'').replace(/[^0-9]/g,'');
+ return d.length>=10?d.slice(-10):'';}
+function agEmailKey(v){var e=String(v||'').trim().toLowerCase();
+ return e.indexOf('@')>0?e:'';}
+function agDayStr(v){var t=String(v||'').trim();if(!t)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(t))return t;
+ var ms=Date.parse(t);if(!isFinite(ms))return '';
+ return new Date(ms+19800000).toISOString().slice(0,10);}
+function agIsMatured(l){return /order confirm|delivered/i.test(String((l&&l.status)||''));}
+function agOrderExcluded(o){return /void|refund|cancel/i.test(
+ String((o&&o.payment)||'')+' '+String((o&&o.fulfilment)||''));}
+/* Attribution, no double count:
+   1. CRM lead Order Confirmed / Delivered assigned to the agent counts
+      its lead value, dated by lead_date.
+   2. A Shopify order counts for the agent of the most recent CRM lead
+      matching the customer by phone (last 10 digits) or email, dated by
+      order_date, unless voided/refunded/cancelled.
+   3. If that matching lead is itself matured and its value is empty or
+      equals the order total (within Rs 1), it is the same business
+      already counted in (1), so the order is NOT counted again. A
+      different amount is treated as additional/repeat business.
+   4. Orders matching no assigned lead are unattributed: they count for
+      no agent. Duplicate order rows (same id/order_no) count once. */
+function agMaturedEvents(name,leads,orders){
+ leads=Array.isArray(leads)?leads:[];orders=Array.isArray(orders)?orders:[];
+ var events=[];
+ leads.forEach(function(l){if(String(l.agent||'').trim()!==name||!agIsMatured(l))return;
+  events.push({day:agDayStr(l.lead_date||l.created_at),amount:Number(l.value)||0,kind:'lead'});});
+ var seen={};
+ orders.forEach(function(o){if(agOrderExcluded(o))return;
+  var key=o.id!=null?'id'+o.id:(o.order_no?'no'+o.order_no:null);
+  if(key){if(seen[key])return;seen[key]=1;}
+  var ph=agPhoneKey(o.phone),em=agEmailKey(o.email);if(!ph&&!em)return;
+  var match=null,matchDay='';
+  leads.forEach(function(l){if(!String(l.agent||'').trim())return;
+   var hit=(ph&&agPhoneKey(l.phone)===ph)||(em&&agEmailKey(l.email)===em);
+   if(!hit)return;var d=agDayStr(l.lead_date||l.created_at);
+   if(!match||d>=matchDay){match=l;matchDay=d;}});
+  if(!match||String(match.agent||'').trim()!==name)return;
+  var total=Number(o.total!=null?o.total:o.amount)||0;
+  if(agIsMatured(match)){var lv=Number(match.value)||0;
+   if(!lv||Math.abs(lv-total)<=1)return;}
+  events.push({day:agDayStr(o.order_date||o.created_at||o.date),amount:total,kind:'order'});});
+ return events.sort(function(a,b){return String(a.day).localeCompare(String(b.day));});}
+function agAchieved(name,leads,orders,from,to){
+ if(from&&to&&from>to){var _swap=from;from=to;to=_swap;}
+ var out={amount:0,count:0,leadAmount:0,leadCount:0,orderAmount:0,orderCount:0};
+ agMaturedEvents(name,leads,orders).forEach(function(e){
+  if((from||to)&&!e.day)return;
+  if(from&&e.day<from)return;if(to&&e.day>to)return;
+  out.amount+=e.amount;out.count++;
+  if(e.kind==='lead'){out.leadAmount+=e.amount;out.leadCount++;}
+  else{out.orderAmount+=e.amount;out.orderCount++;}});
+ return out;}
+function agDayDiff(a,b){return Math.round((Date.parse(b+'T12:00:00Z')-
+ Date.parse(a+'T12:00:00Z'))/86400000);}
+/* Days the selected period represents for pro-rata. All time runs from
+   the agent's earliest lead day to today, capped at 90 days. */
+function agPeriodDays(from,to,today,earliest){
+ if(from&&to&&from>to){var _swap=from;from=to;to=_swap;}
+ if(from&&to)return Math.max(1,agDayDiff(from,to)+1);
+ if(from)return Math.max(1,agDayDiff(from,today)+1);
+ if(to)return 30;
+ if(earliest&&earliest<=today)
+  return Math.min(90,Math.max(1,agDayDiff(earliest,today)+1));
+ return 30;}
+function agProRata(target30,days){return target30>0?
+ Math.round(target30*Math.max(1,days||30)/30):0;}
+/* Daily short/plus on a calendar-month cycle (IST): expected till today
+   spreads the 30-day Target Business evenly over this month's days. */
+function agDailyPace(target30,achievedMonthToDate,today){
+ var y=Number(today.slice(0,4)),m=Number(today.slice(5,7)),d=Number(today.slice(8,10));
+ var dim=new Date(Date.UTC(y,m,0)).getUTCDate();
+ var expected=target30>0?Math.round(target30*d/dim):0;
+ var diff=(Number(achievedMonthToDate)||0)-expected;
+ var remainingDays=Math.max(0,dim-d);
+ var remaining=Math.max(0,(Number(target30)||0)-(Number(achievedMonthToDate)||0));
+ return {dayOfMonth:d,daysInMonth:dim,expected:expected,diff:diff,
+  status:!target30?'none':diff>0?'plus':diff<0?'short':'on',
+  remainingDays:remainingDays,remaining:remaining,
+  pacePerDay:remainingDays>0?Math.ceil(remaining/remainingDays):remaining};}
+/* Cumulative achieved vs expected per day for the achievement graph. */
+function agGraphSeries(name,leads,orders,from,to,today,periodTarget){
+ var end=to||today;
+ var start=from||new Date(Date.parse(end+'T12:00:00Z')-29*86400000)
+  .toISOString().slice(0,10);
+ var days=Math.max(1,Math.min(90,agDayDiff(start,end)+1));
+ if(days<agDayDiff(start,end)+1)
+  start=new Date(Date.parse(end+'T12:00:00Z')-(days-1)*86400000)
+   .toISOString().slice(0,10);
+ var events=agMaturedEvents(name,leads,orders),cum=0,series=[];
+ for(var i=0;i<days;i++){
+  var day=new Date(Date.parse(start+'T12:00:00Z')+i*86400000)
+   .toISOString().slice(0,10);
+  events.forEach(function(e){if(e.day===day)cum+=e.amount;});
+  series.push({day:day,achieved:cum,
+   expected:Math.round((Number(periodTarget)||0)*(i+1)/days)});}
+ return series;}
+/*agent-target2-pure-end*/
+function agPresetTarget(id,amt){var el=document.getElementById(id);
+ if(el){el.value=amt;el.focus();}}
+function agMoney(v){return '₹'+Number(v||0).toLocaleString('en-IN');}
+/* Achievement graph: cumulative achieved (colour band) vs expected
+   pace (grey dashed), with text legend and % — never colour alone. */
+function agGraphSvg(series,bandColor,pct){
+ if(!series.length)return '';
+ var maxY=1;series.forEach(function(pt){
+  maxY=Math.max(maxY,pt.achieved,pt.expected);});maxY*=1.1;
+ function pts(key){return series.map(function(pt,i){
+  var x=series.length===1?160:(8+i*(304/(series.length-1)));
+  var y=104-(pt[key]/maxY)*92;
+  return x.toFixed(1)+','+y.toFixed(1);}).join(' ');}
+ return '<svg viewBox="0 0 320 120" style="width:100%;max-width:520px;height:auto;display:block;margin-top:8px" role="img" aria-label="Achievement graph: '+(pct==null?'no target set':pct+' percent of period target achieved')+'">'
+  +'<line x1="8" y1="104" x2="312" y2="104" stroke="#e5e7eb" stroke-width="1"/>'
+  +'<polyline fill="none" stroke="#9ca3af" stroke-width="2" stroke-dasharray="5 4" points="'+pts('expected')+'"/>'
+  +'<polyline fill="none" stroke="'+bandColor+'" stroke-width="3" points="'+pts('achieved')+'"/>'
+  +'<text x="8" y="118" font-size="9" fill="#6b7280">'+esc(series[0].day)+'</text>'
+  +'<text x="312" y="118" font-size="9" fill="#6b7280" text-anchor="end">'+esc(series[series.length-1].day)+'</text></svg>'
+  +'<div style="color:#374151;font-size:12.5px">Graph: solid line = achieved so far (cumulative ₹), dashed line = expected pace. '
+  +(pct==null?'No target set.':'<b>'+pct+'% achieved</b> of the period target.')+'</div>';}
 /* Many missed follow-ups = RED: 3 or more overdue pending follow-ups
    in the selected period. */
 function agMissedBand(missed){return missed>=3?{band:'red',color:'#dc2626',label:'Many missed follow-ups'}
  :missed>0?{band:'yellow',color:'#eab308',label:'Missed follow-ups'}:{band:'green',color:'#16a34a',label:'No missed follow-ups'};}
 async function agSaveTarget(userId){const amt=Number((document.getElementById('agTgtAmt')||{}).value)||0;
  const mat=Number((document.getElementById('agTgtMat')||{}).value)||0;
+ /* Preserve assign (department/weight/daily cap): the server replaces
+    rights wholesale, so sending target alone would wipe them. */
+ const _u=(typeof usersDB==='function'?usersDB():[]).find(function(x){return x.id===userId;});
+ const _rights={target:{amount:amt,matured:mat}};
+ if(_u&&typeof assignOf==='function')_rights.assign=assignOf(_u);
  const r=await fetch('/api/db?table=crm_users&id='+userId,{method:'PATCH',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({rights:JSON.stringify({target:{amount:amt,matured:mat}})})});
+  body:JSON.stringify({rights:JSON.stringify(_rights)})});
  if(!r.ok){alert('Target could not be saved. Only the admin can set agent targets.');return;}
  if(typeof dbLoad==='function')await dbLoad();renderAgentsView();alert('Agent target saved.');}
 function agLeads(){return AG_LEADS||(typeof ALL_LEADS!=='undefined'&&Array.isArray(ALL_LEADS)?ALL_LEADS:[]);}
 function agFus(){return AG_FUS||(typeof fuData==='function'?fuData():[]);}
+function agOrders(){return AG_ORDERS||[];}
 function agNames(){const us=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Agent');
  const names=[];us.forEach(u=>{const n=String(u.name||'').trim();if(n&&names.indexOf(n)<0)names.push(n);});
  if(agIsAdmin()){const admins=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Admin').map(u=>String(u.name||'').trim());
@@ -682,18 +823,32 @@ function renderAgentsView(){
     const day=new Date(due+19800000).toISOString().slice(0,10);
     return (!_f||day>=_f)&&(!_t||day<=_t);}).length;
    const mb=agMissedBand(missed);
-   return '<div onclick="pickAgent('+i+')" style="border:'+(missed>=3?'2px solid #dc2626':on?'2px solid #5b21b6':'1px solid #e2ddf5')+';border-radius:16px;padding:18px;cursor:pointer;background:'+(missed>=3?'#fef2f2':on?'#f1ebff':'#fbfaff')+'"><b style="font-size:16px">'+esc(n)+'</b>'+(on?' <span class="bdg b-agent">● Selected</span>':'')+(missed?' <span class="bdg" style="background:'+mb.color+';color:#fff">⚠ '+missed+' missed follow-up'+(missed===1?'':'s')+'</span>':'')+'<div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>/order confirm/i.test(c.status||'')).length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View report and history</div></div>';}).join('');}
+   const _u=(typeof usersDB==='function'?usersDB():[]).find(function(x){return String(x.name||'').trim()===n&&x.role==='Agent';});
+   const _tg=_u&&typeof targetOf==='function'?targetOf(_u):{amount:0,matured:0};
+   const _earliest=agLeads().filter(function(l){return String(l.agent||'').trim()===n;}).map(function(l){return agDayStr(l.lead_date||l.created_at);}).filter(Boolean).sort()[0]||'';
+   const _days=agPeriodDays(_f,_t,agISTToday(),_earliest);
+   const _period=agProRata(_tg.amount,_days);
+   const _ach=agAchieved(n,agLeads(),agOrders(),_f,_t);
+   const _pct=agTargetPct(_ach.amount,_period);const _band=agTargetBand(_pct);
+   const _targetHtml='<div style="margin-top:10px;background:#f5f0ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 11px">'
+    +'<div style="font-size:12px;font-weight:800;color:#4c1d95">Target Business (30 days): '+(_tg.amount?agMoney(_tg.amount):'Not set')+'</div>'
+    +(_tg.amount?'<div style="font-size:12.5px;color:#374151;margin-top:3px">'+(_days===7?'next 7 days target '+agMoney(_period):_days+'-day target '+agMoney(_period))+' | Achieved '+agMoney(_ach.amount)+' ('+_ach.count+' matured)</div>'
+      +'<div style="margin-top:5px"><span class="bdg" style="background:'+_band.color+';color:#fff">'+_pct+'% achieved — '+esc(_band.label)+'</span></div>'
+      +'<div style="height:10px;background:#e5e7eb;border-radius:99px;margin-top:6px;overflow:hidden" role="progressbar" aria-valuenow="'+Math.min(100,_pct||0)+'" aria-valuemin="0" aria-valuemax="100" aria-label="Target Business progress for '+esc(n)+'"><div style="height:100%;width:'+Math.min(100,_pct||0)+'%;background:'+_band.color+'"></div></div>'
+      :'<div style="font-size:12.5px;color:#6b7280;margin-top:3px">No target set</div>')+'</div>';
+   return '<div onclick="pickAgent('+i+')" style="border:'+(missed>=3?'2px solid #dc2626':on?'2px solid #5b21b6':'1px solid #e2ddf5')+';border-radius:16px;padding:18px;cursor:pointer;background:'+(missed>=3?'#fef2f2':on?'#f1ebff':'#fbfaff')+'"><b style="font-size:16px">'+esc(n)+'</b>'+(on?' <span class="bdg b-agent">● Selected</span>':'')+(missed?' <span class="bdg" style="background:'+mb.color+';color:#fff">⚠ '+missed+' missed follow-up'+(missed===1?'':'s')+'</span>':'')+'<div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>/order confirm/i.test(c.status||'')).length+' successful</div>'+_targetHtml+'<div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View report and history</div></div>';}).join('');}
  renderAgentHistory();agRefreshData();}
 async function agRefreshData(){const now=Date.now();
  if(_agFetching||now-_agFetchAt<20000||!localStorage.getItem('pwc_user'))return;
  _agFetching=true;_agFetchAt=now;
- try{const res=await Promise.all(['crm_leads','crm_followups','crm_chats'].map(t=>
+ try{const res=await Promise.all(['crm_leads','crm_followups','crm_chats','crm_orders'].map(t=>
    fetch('/api/db?table='+t).then(r=>r.json()).catch(()=>null)));
   if(Array.isArray(res[0]))AG_LEADS=typeof adDedupeLeads==='function'?adDedupeLeads(res[0]):res[0];
   if(Array.isArray(res[1]))AG_FUS=res[1];
   if(Array.isArray(res[2])){AG_CHATDAY={};res[2].forEach(r=>{
    const d=typeof adDayOf==='function'?adDayOf(r.updated_at||r.created_at):'';
    if(r.id!=null)AG_CHATDAY['id'+r.id]=d;if(r.phone)AG_CHATDAY['ph'+r.phone]=d;});}
+  if(Array.isArray(res[3]))AG_ORDERS=res[3];
   if(typeof loadChatsDB==='function')await loadChatsDB().catch(()=>{});
  }catch(e){}
  _agFetching=false;renderAgentsView();}
@@ -742,31 +897,69 @@ function renderAgentHistory(){const host=document.getElementById('agentHistory')
  const _missed=hist.followups.filter(function(f){return !f.done&&typeof adFuTime==='function'&&adFuTime(f)&&adFuTime(f)<Date.now();}).length;
  const _mb=agMissedBand(_missed);
  h+='<div style="margin-top:14px;border:1px solid '+_mb.color+';border-left:6px solid '+_mb.color+';border-radius:12px;padding:12px 14px;background:'+(_missed>=3?'#fef2f2':'#fff')+'"><b style="color:'+_mb.color+'">⚠ Missed Follow-ups: '+_missed+'</b> <span style="color:#374151;font-size:13px">'+esc(_mb.label)+' in the selected period'+(_missed>=3?' — red: this agent is missing many follow-ups.':'')+'</span></div>';
- const _targetNames=(admin&&(!sel||sel==='__unassigned'||sel==='__adminheld'))?agNames():(admin?[sel]:[me]);
  h+='<h4 style="margin:20px 0 4px">Agent Target — selected period</h4>'
-  +'<div style="color:#6b7280;font-size:13px;margin-bottom:10px">Target vs achieved: Business Generated is Order Confirmed + Delivered lead value (₹); Matured is converted lead count. Colours: below 50% red, 50-69% yellow, 70-99% orange, 100%+ green. '+(admin?'Admin can set or change each target.':'Your target is read-only; only the admin can change it.')+'</div>';
+  +'<div style="color:#6b7280;font-size:13px;margin-bottom:10px">Target Business is the 30-day target set manually by the admin (for example ₹2.5 lakh or ₹3 lakh). Achieved auto-syncs from matured business: Order Confirmed + Delivered CRM leads assigned to the agent, plus Shopify orders matched to that agent\'s lead by customer phone or email. The same business is never counted twice, and unmatched Shopify orders count for no agent. Shorter periods show the pro-rata share of the 30-day target. Colours: below 50% red, 50-69% yellow, 70-99% orange, 100%+ green. '+(admin?'Admin can set or change each target.':'Your target is read-only; only the admin can change it.')+'</div>';
+ const _targetNames=(admin&&(!sel||sel==='__unassigned'||sel==='__adminheld'))?agNames():(admin?[sel]:[me]);
+ const _today=agISTToday();
  h+=_targetNames.map(function(n){
   const u=users.find(function(x){return String(x.name||'').trim()===n&&x.role==='Agent';});
   const tg=u?(typeof targetOf==='function'?targetOf(u):{amount:0,matured:0}):{amount:0,matured:0};
-  const mine=hist.leads.filter(function(l){return String(l.agent||'').trim()===n;});
-  const biz=mine.filter(function(l){return /order confirm|delivered/i.test(l.status||'');})
-    .reduce(function(a,l){return a+(Number(l.value)||0);},0);
-  const mat=mine.filter(function(l){return /order confirm|delivered/i.test(l.status||'');}).length;
-  function bar(label,achieved,target,fmt){const pct=agTargetPct(achieved,target);const b=agTargetBand(pct);
-   const w=pct==null?0:Math.min(100,pct);
+  const allLeads=agLeads(),allOrders=agOrders();
+  const earliest=allLeads.filter(function(l){return String(l.agent||'').trim()===n;})
+    .map(function(l){return agDayStr(l.lead_date||l.created_at);})
+    .filter(Boolean).sort()[0]||'';
+  const days=agPeriodDays(from,to,_today,earliest);
+  const periodAmt=agProRata(tg.amount,days);
+  const periodMat=agProRata(tg.matured,days);
+  const ach=agAchieved(n,allLeads,allOrders,from,to);
+  const pct=agTargetPct(ach.amount,periodAmt);
+  const band=agTargetBand(pct);
+  const periodWording=!tg.amount?'No Target Business set for 30 days yet.'
+    :days===7?'next 7 days target '+agMoney(periodAmt)+' (pro-rata: 7/30 of the 30-day Target Business '+agMoney(tg.amount)+')'
+    :days===30?'30-day target '+agMoney(periodAmt)+' (full Target Business)'
+    :days+'-day target '+agMoney(periodAmt)+' (pro-rata: '+days+'/30 of the 30-day Target Business '+agMoney(tg.amount)+')';
+  function bar(label,achieved,target,fmt){const pc=agTargetPct(achieved,target);const b=agTargetBand(pc);
+   const w=pc==null?0:Math.min(100,pc);
    return '<div style="margin-top:10px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>'+esc(label)+':</b><span>'+fmt(achieved)+' / '+(target?fmt(target):'No target set')+'</span>'
-    +(pct==null?'<span class="bdg" style="background:#6b7280;color:#fff">No target set</span>'
-      :'<span class="bdg" style="background:'+b.color+';color:#fff">'+pct+'% — '+esc(b.label)+'</span>')+'</div>'
-    +'<div style="height:14px;background:#f3f4f6;border-radius:99px;margin-top:6px;overflow:hidden" role="progressbar" aria-valuenow="'+(pct||0)+'" aria-valuemin="0" aria-valuemax="100" aria-label="'+esc(label)+' target progress"><div style="height:100%;width:'+w+'%;background:'+b.color+';border-radius:99px"></div></div></div>';}
-  let card='<div style="border:1px solid #eee9fb;border-radius:14px;padding:14px;margin-bottom:10px;background:#fff"><b>'+esc(n)+'</b>'
-   +bar('Business Generated (₹)',biz,tg.amount,function(v){return '₹'+Number(v).toLocaleString('en-IN');})
-   +bar('Matured / Converted',mat,tg.matured,function(v){return String(v);});
+    +(pc==null?'<span class="bdg" style="background:#6b7280;color:#fff">No target set</span>'
+      :'<span class="bdg" style="background:'+b.color+';color:#fff">'+pc+'% achieved — '+esc(b.label)+'</span>')+'</div>'
+    +'<div style="height:14px;background:#f3f4f6;border-radius:99px;margin-top:6px;overflow:hidden" role="progressbar" aria-valuenow="'+(pc||0)+'" aria-valuemin="0" aria-valuemax="100" aria-label="'+esc(label)+' target progress"><div style="height:100%;width:'+w+'%;background:'+b.color+';border-radius:99px"></div></div></div>';}
+  const monthFrom=_today.slice(0,8)+'01';
+  const mtd=agAchieved(n,allLeads,allOrders,monthFrom,_today);
+  const pace=agDailyPace(tg.amount,mtd.amount,_today);
+  const daily=!tg.amount
+   ?'<div style="margin-top:12px;border:1px solid #e5e7eb;border-radius:12px;padding:11px 13px;background:#f9fafb"><b>Daily pace:</b> <span style="color:#6b7280">No Target Business set, so no short/plus yet. '+(admin?'Set it below or in Settings.':'Only the admin can set it.')+'</span></div>'
+   :'<div style="margin-top:12px;border:1px solid '+(pace.status==='short'?'#dc2626':'#16a34a')+';border-left:6px solid '+(pace.status==='short'?'#dc2626':'#16a34a')+';border-radius:12px;padding:11px 13px;background:'+(pace.status==='short'?'#fef2f2':'#f0fdf4')+'">'
+    +'<b>Daily view — this month till today (day '+pace.dayOfMonth+' of '+pace.daysInMonth+'):</b> expected till today '+agMoney(pace.expected)+', achieved '+agMoney(mtd.amount)+' — '
+    +(pace.status==='short'?'<b style="color:#dc2626">Short by '+agMoney(-pace.diff)+'</b>'
+      :pace.status==='plus'?'<b style="color:#16a34a">Plus '+agMoney(pace.diff)+'</b>'
+      :'<b style="color:#16a34a">Exactly on pace</b>')
+    +'. Remaining: '+agMoney(pace.remaining)+' in '+pace.remainingDays+' day'+(pace.remainingDays===1?'':'s')
+    +' — required pace <b>'+agMoney(pace.pacePerDay)+' per day</b>.</div>';
+  let card='<div style="border:2px solid #e2ddf5;border-radius:14px;padding:14px;margin-bottom:10px;background:#fff"><b>'+esc(n)+'</b>'
+   +'<div style="margin-top:8px;background:#f5f0ff;border:1px solid #ddd6fe;border-radius:12px;padding:11px 13px">'
+   +'<span style="font-size:13px;font-weight:800;color:#4c1d95">Target Business (30 days)</span> '
+   +'<span style="font-size:22px;font-weight:900;color:#4c1d95">'+(tg.amount?agMoney(tg.amount):'Not set')+'</span>'
+   +(tg.matured?' <span style="color:#374151;font-size:13px">| Target Matured (30 days): <b>'+tg.matured+'</b></span>':'')
+   +'<div style="color:#374151;font-size:13px;margin-top:4px">Selected period ('+days+' day'+(days===1?'':'s')+'): <b>'+esc(periodWording)+'</b></div></div>'
+   +bar('Business Generated (₹) — achieved vs period target',ach.amount,periodAmt,agMoney)
+   +bar('Matured / Converted — achieved vs period target',ach.count,periodMat,function(v){return String(v);})
+   +'<div style="color:#374151;font-size:13px;margin-top:10px">Achieved breakdown (auto-synced): CRM matured leads '+agMoney(ach.leadAmount)+' ('+ach.leadCount+') + Shopify orders '+agMoney(ach.orderAmount)+' ('+ach.orderCount+') = <b>'+agMoney(ach.amount)+' ('+ach.count+' matured)</b>. Updates within about 5 seconds of a lead or order change.</div>'
+   +agGraphSvg(agGraphSeries(n,allLeads,allOrders,
+      (from&&days<=90)?from:new Date(Date.parse((to||_today)+'T12:00:00Z')-(Math.min(days,90)-1)*86400000).toISOString().slice(0,10),
+      to,_today,agProRata(tg.amount,Math.min(days,90))),band.color,
+      agTargetPct(agAchieved(n,allLeads,allOrders,(from&&days<=90)?from:new Date(Date.parse((to||_today)+'T12:00:00Z')-(Math.min(days,90)-1)*86400000).toISOString().slice(0,10),to).amount,agProRata(tg.amount,Math.min(days,90))))
+   +daily;
   if(admin&&u&&_targetNames.length===1){
    card+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:end">'
-    +'<div><label style="font-size:11.5px;font-weight:600">Target ₹ Business</label><input id="agTgtAmt" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:140px;padding:9px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div>'
-    +'<div><label style="font-size:11.5px;font-weight:600">Target Matured</label><input id="agTgtMat" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:120px;padding:9px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div>'
+    +'<div><label style="font-size:12px;font-weight:800;color:#4c1d95">Target Business (30 days) ₹</label><input id="agTgtAmt" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:160px;padding:10px;border:2px solid #c4b5fd;border-radius:8px;font:inherit;font-weight:700"></div>'
+    +'<button type="button" class="btn" style="background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agTgtAmt\',250000)">₹2.5 lakh</button>'
+    +'<button type="button" class="btn" style="background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agTgtAmt\',300000)">₹3 lakh</button>'
+    +'<div><label style="font-size:11.5px;font-weight:600">Target Matured (30 days)</label><input id="agTgtMat" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:130px;padding:9px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div>'
     +'<button class="btn" onclick="agSaveTarget('+u.id+')">Save Target</button>'
-    +'<span style="color:#6b7280;font-size:12.5px">Department, priority and daily cap are edited in Settings.</span></div>';}
+    +'<span style="color:#6b7280;font-size:12.5px">Type any amount for manual entry, or tap a preset, then Save. Department, priority and daily cap are edited in Settings.</span></div>';}
+  else if(!admin){
+   card+='<div style="color:#6b7280;font-size:12.5px;margin-top:10px">Your Target Business is read-only; only the admin can change it.</div>';}
   return card+'</div>';}).join('')||'<p style="color:#6b7280">No agent selected for target.</p>';
  if(admin){
   const _pending=hist.followups.filter(function(f){return !f.done;}).length;
@@ -3600,5 +3793,123 @@ if(typeof loadChatsDB==='function'){var _waLoad=loadChatsDB;
  else waComposerRefresh();
  setInterval(waComposerRefresh,60000);
 })();
+</script>
+<script>
+/* Connect Shared WhatsApp (Kiara Coexistence) — admin only.
+   Meta Embedded Signup, coexistence branch: the shared inbox number
+   stays in the WhatsApp Business app AND connects to the CRM, so a
+   customer message appears in both and Kiara can reply. The standard
+   add-phone-number flow is never used here. No phone number is shown;
+   the auth code goes straight to the server and no token ever returns. */
+var _coexSession=null,_coexListenerOn=false;
+function coexOut(html){var o=document.getElementById('coexOut');if(o)o.innerHTML=html;}
+async function coexPost(action,extra){
+  var r=await fetch('/api/subscribe',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(Object.assign({action:action},extra||{}))});
+  var j=await r.json().catch(function(){return{};});
+  return {ok:r.ok,status:r.status,j:j};
+}
+async function coexCheckReady(){
+  if(localStorage.getItem('pwc_role')!=='Admin'){coexOut('Admin only.');return null;}
+  var r=await coexPost('coexistence_config');
+  if(!r.ok){coexOut(esc(r.j.error||'Could not read server configuration.'));return null;}
+  if(!r.j.ready){
+    coexOut('<b>Not ready yet.</b> Server configuration missing: '+
+      esc((r.j.missing_env||[]).join(', '))+
+      '. Set these in Vercel (see the env plan), redeploy once, then start Step 2. Nothing has been connected.');
+    return null;
+  }
+  coexOut('<b>Ready.</b> Server configuration is complete. Keep the shared-number phone with you and start Step 2.');
+  return r.j;
+}
+var _coexSdkInit=false;
+function coexLoadSdk(appId){
+  return new Promise(function(resolve,reject){
+    if(window.FB){
+      if(!_coexSdkInit){FB.init({appId:appId,cookie:true,xfbml:false,version:'v21.0'});_coexSdkInit=true;}
+      resolve();return;}
+    window.fbAsyncInit=function(){
+      FB.init({appId:appId,cookie:true,xfbml:false,version:'v21.0'});_coexSdkInit=true;resolve();};
+    var s=document.createElement('script');
+    s.src='https://connect.facebook.net/en_US/sdk.js';
+    s.async=true;s.defer=true;s.crossOrigin='anonymous';
+    s.onerror=function(){reject(new Error('sdk'));};
+    document.head.appendChild(s);
+  });
+}
+async function coexStart(){
+  var cfg=await coexCheckReady();if(!cfg)return;
+  _coexSession=null;
+  if(!_coexListenerOn){
+    _coexListenerOn=true;
+    window.addEventListener('message',function(ev){
+      if(!/^https:\/\/(www\.)?facebook\.com$/.test(ev.origin))return;
+      var d;try{d=typeof ev.data==='string'?JSON.parse(ev.data):ev.data;}catch(e){return;}
+      if(!d||d.type!=='WA_EMBEDDED_SIGNUP')return;
+      if(d.event==='FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'||d.event==='FINISH'){
+        _coexSession={event:d.event,data:d.data||{}};
+        coexOut('Meta signup finished. Completing the connection on the server…');
+      }else if(d.event==='CANCEL'){
+        coexOut('Signup was cancelled at step '+esc((d.data&&d.data.current_step)||'')+
+          '. Nothing was connected. Start Step 2 again when ready.');
+      }else if(d.event==='ERROR'){
+        coexOut('Meta reported an error during signup. Nothing was connected. '+
+          'Check the phone is on the latest WhatsApp Business app, then start Step 2 again.');
+      }
+    });
+  }
+  try{await coexLoadSdk(cfg.app_id);}
+  catch(e){coexOut('Could not load the Meta signup window. Check the internet connection and try again.');return;}
+  coexOut('Meta window opening… Log in with the business Facebook account, choose to connect the <b>existing WhatsApp Business app number</b> (shared inbox), and complete the QR / confirmation step on that phone. Do not add a new number.');
+  FB.login(function(resp){
+    var code=resp&&resp.authResponse&&resp.authResponse.code;
+    if(!code){coexOut('Meta login did not complete. Nothing was connected. Start Step 2 again.');return;}
+    /* Session event and code can arrive in either order; give the
+       postMessage a moment, then exchange server-side. */
+    setTimeout(async function(){
+      var d=(_coexSession&&_coexSession.data)||{};
+      var r=await coexPost('coexistence_exchange',{
+        code:code,event:(_coexSession&&_coexSession.event)||'',
+        waba_id:d.waba_id||'',phone_number_id:d.phone_number_id||'',
+        messaging_account_ids:d.messaging_account_ids||[]});
+      if(!r.j.set_in_vercel){
+        coexOut('<b>Not connected.</b> '+esc(r.j.error||'Server could not complete the connection.')+
+          ((r.j.missing_env||[]).length?(' Missing: '+esc(r.j.missing_env.join(', '))):''));
+        return;
+      }
+      var syncs=Object.keys(r.j.syncs||{}).map(function(k){
+        return k+': '+r.j.syncs[k];}).join(', ');
+      coexOut((r.j.ok?'<b>Connected.</b> ':'<b>Partly connected — check the items below, then run Step 3 Verify.</b> ')+'Account …'+esc(r.j.waba_last4||'')+
+        ', number ending '+esc(r.j.display_last4||'—')+
+        (r.j.is_on_biz_app?' (coexistence: app + CRM)':'')+
+        '.<br>Subscribed fields: '+esc((r.j.subscribed_fields||[]).join(', ')||'none')+
+        ((r.j.missing_fields||[]).length?('<br><b>Still missing:</b> '+esc(r.j.missing_fields.join(', '))):'')+
+        (syncs?('<br>Sync: '+esc(syncs)):'')+
+        '<br><b>Next:</b> in Vercel set WHATSAPP_ACCOUNT_IDS = '+esc(r.j.set_in_vercel.WHATSAPP_ACCOUNT_IDS)+
+        ' and WHATSAPP_PHONE_NUMBER_ID = '+esc(r.j.set_in_vercel.WHATSAPP_PHONE_NUMBER_ID)+
+        ', confirm the permanent system-user token, redeploy once, then do Step 3 (test Hi).');
+    },800);
+  },{config_id:cfg.config_id,response_type:'code',
+     override_default_response_type:true,
+     extras:{setup:{},featureType:'whatsapp_business_app_onboarding',
+       sessionInfoVersion:'3'}});
+}
+async function coexVerify(){
+  if(localStorage.getItem('pwc_role')!=='Admin'){coexOut('Admin only.');return;}
+  coexOut('Verifying with Meta…');
+  var r=await coexPost('coexistence_verify');
+  if(!r.ok){coexOut('<b>Cannot verify yet.</b> '+esc(r.j.error||'')+
+    ((r.j.missing_env||[]).length?(' Missing: '+esc(r.j.missing_env.join(', '))):''));return;}
+  var accts=Object.keys(r.j.accounts||{}).map(function(k){var a=r.j.accounts[k];
+    return 'Account …'+k+': '+((a.subscribed_fields||[]).join(', ')||'none')+
+      ((a.missing_fields||[]).length?(' — STILL MISSING: '+a.missing_fields.join(', ')):'');}).join('<br>');
+  coexOut((r.j.ok?'<b>Verified: coexistence is live.</b> ':'<b>Not live yet.</b> ')+
+    'Number ending '+esc(r.j.display_last4||'—')+
+    ', in WhatsApp Business app: '+(r.j.is_on_biz_app?'yes':'no')+
+    '.<br>'+esc(accts).replace(/&lt;br&gt;/g,'<br>')+
+    '<br>'+esc(r.j.note||''));
+  if(typeof whatsappIntegrateStatus==='function')whatsappIntegrateStatus();
+}
 </script>
 </body></html>

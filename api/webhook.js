@@ -400,11 +400,27 @@ async function upsertChat(digits,name,agent,lastMessage,nowIso,status,reopen){
   return ins&&Array.isArray(ins.body)&&ins.body[0]?ins.body[0].id:null;
  }catch{return null;}
 }
-async function recordMessage({digits,name,sender,agent,body,waId,tsSec,chatStatus}){
+async function historyChatId(digits,name,agent){
+ try{
+  const r=await withTimeout(sb('crm_chats?select=id,phone&phone=ilike.*'+digits+'*&limit=5'),3000);
+  const chat=Array.isArray(r&&r.body)?r.body.find(x=>last10(x.phone)===digits):null;
+  if(chat)return chat.id;
+  const ins=await withTimeout(sb('crm_chats',{method:'POST',body:JSON.stringify(
+   {name:name||('+91'+digits),phone:'+91'+digits,agent:agent||'',status:'Open'})}),3000);
+  return ins&&Array.isArray(ins.body)&&ins.body[0]?ins.body[0].id:null;
+ }catch{return null;}
+}
+async function recordMessage({digits,name,sender,agent,body,waId,tsSec,chatStatus,history}){
  if(!dbConfig()||digits.length<10)return;
  try{
   const createdAt=tsSec?new Date(Number(tsSec)*1000).toISOString():new Date().toISOString();
-  const chatId=await upsertChat(digits,name,agent,body,createdAt,chatStatus,sender==='customer');
+  // History sync (coexistence backfill) must not look like live activity:
+  // no last_message/updated_at bump (that would corrupt the inbox order
+  // and the handoff auto-resume clock), no status change, no lead. The
+  // wa_message_id unique index dedupes against live-recorded messages.
+  const chatId=history
+   ? await historyChatId(digits,name,agent)
+   : await upsertChat(digits,name,agent,body,createdAt,chatStatus,sender==='customer');
   const core={phone:'+91'+digits,sender,body,agent:agent||''};
   const ext={...core,text:body,direction:sender==='customer'?'inbound':'outbound',
    created_at:createdAt,...(chatId?{chat_id:chatId}:{}),...(waId?{wa_message_id:String(waId)}:{})};
@@ -412,7 +428,9 @@ async function recordMessage({digits,name,sender,agent,body,waId,tsSec,chatStatu
   const path=waId?'crm_messages?on_conflict=wa_message_id':'crm_messages';
   const headers=waId?{Prefer:'return=representation,resolution=ignore-duplicates'}:undefined;
   let ins=await withTimeout(sb(path,{method:'POST',headers,body:JSON.stringify(ext)}),3000);
-  if(!ins||!ins.ok){ // schema not migrated yet: core columns only, still recorded
+  if((!ins||!ins.ok)&&!history){ // schema not migrated yet: core only.
+   // History NEVER falls back: core rows get timestamp=now and no dedupe
+   // id, which would reset the handoff clock and duplicate on re-sync.
    ins=await withTimeout(sb('crm_messages',{method:'POST',body:JSON.stringify(core)}),3000);}
  }catch{/* CRM recording must never break Kiara */}
 }
@@ -549,7 +567,53 @@ export default async function handler(req,res){
     if(st.status==='failed')console.error('kiara: WhatsApp delivery failed, graph error',
      String((st.errors&&st.errors[0]&&st.errors[0].code)||'unknown'));
    }
+   // --- Coexistence sync/account fields: record or log safely, NEVER
+   // reply. Sync payloads are not customer activity: no Kiara reply, no
+   // lead creation, no handoff change, no inbox bump (history mode). ---
+   if(change.field==='history'){
+    let recorded=0;
+    for(const h of value.history||[]){
+     for(const thread of h.threads||[]){
+      // Group/other thread ids are not a customer wa_id — skip them
+      // instead of inventing a customer from their last 10 digits.
+      if(String(thread.id||'').replace(/\D/g,'').length>13)continue;
+      const custDigits=last10(thread.id);
+      if(custDigits.length<10)continue;
+      const agent=await assignedAgent(custDigits);
+      for(const m of thread.messages||[]){
+       // from == customer id -> inbound; otherwise the business sent it
+       // from the app (agent credit, same rule as live echoes).
+       const fromCust=last10(m.from)===custDigits;
+       // No agent credit on backfilled business messages: history must
+       // never unlock the Mark Done gate for a current follow-up.
+       await recordMessage({digits:custDigits,name:'',history:true,
+        sender:fromCust?'customer':'agent',agent:fromCust?agent:'',
+        body:msgText(m),waId:m.id,tsSec:m.timestamp});
+       recorded++;
+      }
+     }
+    }
+    console.error('kiara: history sync chunk recorded (deduped), messages',recorded);
+    continue;
+   }
+   if(change.field==='smb_app_state_sync'){
+    // Contacts sync only: count and log. Contacts are NOT leads and must
+    // never create chats/leads or trigger any message.
+    console.error('kiara: smb_app_state_sync received, entries',
+     (value.state_sync||[]).length);
+    continue;
+   }
+   if(change.field==='account_update'){
+    // e.g. PARTNER_REMOVED / ACCOUNT_OFFBOARDED: log the event name only
+    // (no ids/numbers) so a disconnect is visible in server logs.
+    console.error('kiara: account_update event',
+     String(value.event||'unknown').slice(0,60));
+    continue;
+   }
    // Agent replies typed in the shared inbox (coexistence echoes).
+   // Loop guard: echoes are recorded as sender='agent' and NEVER reach
+   // the Kiara reply path below (only value.messages does), so Kiara
+   // cannot reply to her own or an agent's app-sent message.
    for(const echo of value.message_echoes||[]){
     const digits=last10(echo.to);const agent=await assignedAgent(digits);
     await recordMessage({digits,name:'',sender:'agent',agent,body:msgText(echo),waId:echo.id,tsSec:echo.timestamp});

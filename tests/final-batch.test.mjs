@@ -340,7 +340,7 @@ const ist = (s) => Date.parse(s + '+05:30');
       'Target achieved (100%+)', 'role="progressbar"', 'Save Target',
       'Missed Follow-ups', 'many follow-ups', 'Quiet Hours Queue',
       'read-only; only the admin can change it',
-      'Target ₹ Business', 'Target Matured']) {
+      'Target Business (30 days)', 'Target Matured']) {
     assert.ok(html.includes(needle), 'UI missing: ' + needle);
   }
   ok(true, 'UI: date tabs, target bar/bands, missed-red, quiet queue present');
