@@ -1,0 +1,186 @@
+// UI + reminders acceptance checks — static file checks + stubbed-fetch handler test.
+// Run: node tests/ui.test.mjs
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const remindersSrc = readFileSync(new URL('../api/reminders.js', import.meta.url), 'utf8');
+let n = 0;
+const ok = (cond, name) => { assert.ok(cond, name); console.log('PASS', ++n, name); };
+
+// Colour system: legend + labelled badges for every stage/state (not colour-only)
+ok(html.includes('Colour guide:'), 'colour legend present');
+for (const s of ['● New', '◐ In Conversation', '◑ Preview Sent', '✓ Order Confirmed', '✓✓ Delivered', '✕ Lost'])
+  ok(html.includes(s), 'status badge label: ' + s);
+for (const s of ['⚠ Overdue', '⏰ Due in', '▲ High', '⚠ Unassigned', 'SLA breach'])
+  ok(html.includes(s), 'state badge: ' + s);
+ok(html.includes('statusBadge') && html.includes('sourceBadge') && html.includes('agentBadge') && html.includes('priBadge'),
+  'status/source/agent/priority badge helpers present');
+
+// Phone: normalised tel: + wa.me, call log + disposition, duplicate warning
+ok(html.includes("'+91'+d") && html.includes('tel:') && html.includes('https://wa.me/'),
+  'phone normalised to +91 for tel: and wa.me');
+ok(html.includes('logCall') && html.includes('Save Call Log') && html.includes('Not answered'),
+  'call log with disposition outcomes present');
+ok(html.includes('Duplicate warning'), 'duplicate lead warning present');
+ok(html.includes('does not unlock Mark Done'), 'call log cannot bypass Mark Done gate (copy)');
+ok(html.includes('Reply to the customer on WhatsApp first'), 'Mark Done gate copy intact');
+
+// Reminders client: repeats every 2 min, due-now + escalation, sound respects mute
+ok(html.includes('REPEAT=120000') && html.includes('Repeats every 2 minutes until Mark Done'),
+  'client reminder repeats every 2 minutes');
+ok(html.includes('Admin Alert:') && html.includes('missed follow-up'), 'client admin escalation present');
+ok(html.includes("alertsOn()"), 'alert sound respects admin mute toggle');
+
+// E-commerce essentials: filters/sort, extra KPIs, pivots/bars
+for (const s of ['allStatus', 'allAgent', 'allSource', 'allSort', 'kpiOverdue', 'kpiUnass', 'kpiConv', 'kpiAov'])
+  ok(html.includes(s), 'UI element: ' + s);
+for (const s of ['Leads by stage (pipeline pivot)', 'Leads by source', 'Agent performance',
+                 'Shopify orders by payment', 'Follow-up health', 'bar-fill'])
+  ok(html.includes(s), 'report pivot: ' + s);
+
+// Safety invariants: English UI, agents never delete, no hard-coded personal/shared numbers in new code
+ok(html.includes("localStorage.getItem('pwc_role')==='Admin'"), 'delete stays admin-only in UI');
+const block = html.slice(html.indexOf('builder-20270101 UI'));
+ok(!/\b\d{10}\b/.test(block.replace(/120000/g, '')), 'no hard-coded 10-digit number in new UI block');
+
+// reminders.js: fail-closed + escalation + repeat dedupe
+ok(remindersSrc.includes('CRON_SECRET not configured'), 'reminders fail closed without CRON_SECRET');
+ok(remindersSrc.includes('ESCALATE_AFTER_MS') && remindersSrc.includes('Admin Alert:'),
+  'server escalates missed follow-ups to admin');
+ok(remindersSrc.includes('REPEAT_MS = 110000'), 'server repeat dedupe ~2 minutes');
+
+// reminders handler behaviour with stubbed fetch
+process.env.CRON_SECRET = 'test-secret';
+process.env.SUPABASE_URL = 'https://example.supabase.co';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-key';
+process.env.PHONE_NUMBER_ID = '123';
+process.env.WHATSAPP_TOKEN = 'test-token';
+const sentTo = [];
+const now = Date.now();
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  const json = body => ({ ok: true, status: 200, json: async () => body });
+  if (u.includes('crm_users')) return json([
+    { id: 1, name: 'Admin', role: 'Admin', phone: '9000000001' },
+    { id: 2, name: 'Agent A', role: 'Agent', phone: '9000000002' }]);
+  if (u.includes('crm_followups') && (!opts.method || opts.method === 'GET')) return json([
+    { id: 11, name: 'Due Soon', agent: 'Agent A', note: 'call', time: new Date(now + 3 * 60000).toISOString(), done: false },
+    { id: 12, name: 'Missed', agent: 'Agent A', note: 'call', time: new Date(now - 20 * 60000).toISOString(), done: false },
+    { id: 13, name: 'Future', agent: 'Agent A', note: 'call', time: new Date(now + 60 * 60000).toISOString(), done: false }]);
+  if (u.includes('graph.facebook.com')) { sentTo.push(JSON.parse(opts.body)); return json({}); }
+  if (u.includes('crm_followups')) return json([]);
+  return json([]);
+};
+const handler = (await import('../api/reminders.js')).default;
+const res = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+await handler({ headers: { 'x-cron-secret': 'test-secret' } }, res);
+ok(res.statusCode === 200 && res.body.sent === 2, 'agent reminded for due-soon + missed only (not future)');
+ok(res.body.escalated === 1, 'admin escalated once for the missed follow-up');
+ok(sentTo.some(m => m.to === '919000000002') && sentTo.some(m => m.to === '919000000001'),
+  'reminder to agent number, escalation to admin number');
+ok(sentTo.every(m => !/\[reminded:|\[escalated:/.test(m.text.body)), 'internal markers never sent to customers/team');
+
+
+// ---- Round 2: stored-XSS escaping, empty msgs, IST timezone, cron, KPI deltas, green semantics ----
+const vercel = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+// Hobby plan allows cron at most once/day; '* * * * *' fails the whole deployment.
+// Daily 05:30 UTC (11:00 IST) is only a safety net — the real 2-minute cadence is
+// an external scheduler calling /api/reminders with the CRON_SECRET header.
+ok(vercel.crons && vercel.crons.length === 1 && vercel.crons[0].path === '/api/reminders'
+   && vercel.crons[0].schedule === '30 5 * * *', 'vercel.json cron Hobby-safe daily safety net for /api/reminders');
+ok(remindersSrc.includes("req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET"),
+   'reminders accept Vercel cron Authorization Bearer CRON_SECRET');
+
+// helpers extracted from index.html and exercised directly
+const helpersSrc = html.slice(html.indexOf('/*crm-helpers-start*/'), html.indexOf('/*crm-helpers-end*/'));
+const H = new Function(helpersSrc + ';return {esc,safeColor,parseFuTime,fuLocalToISO,fuISTDay,fuLocalInput};')();
+const payload = '<img src=x onerror="alert(1)">';
+ok(H.esc(payload) === '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;', 'esc() neutralises img onerror payload');
+ok(H.esc("a'b\"c") === 'a&#39;b&quot;c', 'esc() covers single and double quotes (attribute context)');
+ok(H.safeColor('#5b21b6') === '#5b21b6' && H.safeColor('red;}</style><script>') === '#5b21b6',
+   'safeColor whitelists hex, rejects style injection');
+
+// IST timezone: naive datetime-local is IST wall time, stored as UTC ISO
+ok(H.fuLocalToISO('2027-01-02T10:00') === '2027-01-02T04:30:00.000Z', '10:00 IST stored as 04:30 UTC');
+ok(H.parseFuTime('2027-01-02T10:00') === Date.parse('2027-01-02T04:30:00Z'), 'legacy naive follow-up parsed as IST, not UTC');
+ok(H.parseFuTime('2027-01-02T04:30:00.000Z') === Date.parse('2027-01-02T04:30:00Z'), 'UTC ISO follow-up unchanged');
+ok(H.fuLocalInput('2027-01-02T04:30:00.000Z') === '2027-01-02T10:00', 'stored UTC shown back as 10:00 IST for editing');
+ok(H.fuISTDay('2027-01-01T19:00:00Z') === '2027-01-02', 'follow-up day boundary uses IST date');
+ok(html.includes('time:fuLocalToISO(document.getElementById(\'fuTime\').value)')
+   && html.includes('time:fuLocalToISO(dt)') && html.includes('time:fuLocalToISO(time)'),
+   'all follow-up create/edit paths store IST-converted ISO');
+ok(!/new Date\([xf]\.time\)\.getTime\(\)/.test(html), 'no follow-up comparison parses time in local/UTC directly');
+
+// no raw customer-controlled interpolation left in the flagged renderers
+for (const raw of ['${c.name}', '${c.phone}', '${c.agent}', '${c.status}', '${m[3]}', '${c.color}',
+                   "'+o.name+'</td>", "'+o.customer+'</td>", "'+o.pay+'</td>", "'<b>'+u.name+'</b>'",
+                   "'+u.email+' | '", "'<b>'+x.name+'</b>'", "'+x.note+'<div", "'+c.name+'</td>",
+                   "'+l.date+'", "'+(l.lead_date", "selAgent=\\''"])
+  ok(!html.includes(raw), 'no raw innerHTML interpolation: ' + raw);
+for (const safe of ['esc(c.name)', 'esc(m[3])', 'esc(o.customer)', 'esc(u.name)', 'esc(x.name)',
+                    'esc(c.result||', 'esc(l.date)', 'pickAgent(', 'safeColor(c.color)'])
+  ok(html.includes(safe), 'escaped rendering present: ' + safe);
+
+// empty-msgs chat renders safely (functional, stubbed DOM)
+const chatSrc = html.slice(html.indexOf('const chats=[];'),
+  html.indexOf('renderList();if(chats.length)openChat(0);') + 'renderList();if(chats.length)openChat(0);'.length);
+const els = {};
+const docStub = { getElementById: id => (els[id] ||= { innerHTML: '', value: '' }) };
+const chat = new Function('document', helpersSrc + chatSrc + ';return {chats,renderList,openChat};')(docStub);
+chat.chats.push({ name: payload, phone: '9000000003', agent: payload, status: 'Open', color: 'x;}</style>', msgs: [] });
+chat.renderList();
+ok(els.chatlist.innerHTML.includes('&lt;img') && !els.chatlist.innerHTML.includes('<img src=x'),
+   'chat list escapes malicious profile name, empty msgs does not throw');
+ok(els.chatlist.innerHTML.includes('No messages yet'), 'empty msgs shows placeholder in chat list');
+chat.openChat(0);
+ok(els.chathead.innerHTML.includes('&lt;img') && els.custinfo.innerHTML.includes('&lt;img')
+   && els.chatbody.innerHTML.includes('No messages yet'), 'chat header/body/customer panel escape + empty guard');
+chat.chats[0].msgs.push(['c', payload, 'Now', payload]);
+chat.openChat(0);
+ok(els.chatbody.innerHTML.includes('&lt;img') && !els.chatbody.innerHTML.includes('<img src=x'),
+   'message body and sender name escaped in chat body');
+
+// KPI deltas are real numbers now, slogans gone
+for (const slogan of ['Assistant replies instantly', 'No lead left unattended', 'From Meta and WhatsApp',
+                      'Confirmed orders total', 'Call these customers first', 'Assign an agent now',
+                      'Shopify orders in CRM'])
+  ok(!html.includes(slogan), 'fake KPI delta removed: ' + slogan);
+for (const id of ['deltaLeads', 'deltaChats', 'deltaFu', 'deltaOrders', 'deltaOverdue', 'deltaUnass', 'deltaConv', 'deltaAov'])
+  ok(html.includes('id="' + id + '"'), 'real KPI delta element: ' + id);
+ok(html.includes("' total leads in CRM'") && html.includes("' overdue right now'")
+   && html.includes("' won of '") && html.includes("' closed chats'"), 'KPI deltas computed from live data');
+
+// green means confirmed/done only; New is blue everywhere
+ok(html.includes('.b-new{background:#dbeafe') && html.includes('.b-conf{background:#dcfce7'),
+   'badge colours: New blue, Order Confirmed green');
+ok(html.includes("'New':'#2563eb'") && html.includes("'Order Confirmed':'#16a34a'"),
+   'analytics/pipeline colours: New blue, Order Confirmed green');
+ok(!html.includes('green is new') && html.includes('blue is new, green is confirmed'),
+   'dashboard copy matches colour semantics');
+
+// reminders handler: Vercel Bearer auth + naive IST time fires on time
+const sent2 = [];
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  const json = body => ({ ok: true, status: 200, json: async () => body });
+  if (u.includes('crm_users')) return json([
+    { id: 1, name: 'Admin', role: 'Admin', phone: '9000000001' },
+    { id: 2, name: 'Agent A', role: 'Agent', phone: '9000000002' }]);
+  if (u.includes('crm_followups') && (!opts.method || opts.method === 'GET')) {
+    // naive IST wall time 3 minutes from now (no offset stored)
+    const naiveIST = new Date(Date.now() + 19800000 + 3 * 60000).toISOString().slice(0, 16);
+    return json([{ id: 21, name: 'Naive IST', agent: 'Agent A', note: 'call', time: naiveIST, done: false }]);
+  }
+  if (u.includes('graph.facebook.com')) { sent2.push(JSON.parse(opts.body)); return json({}); }
+  return json([]);
+};
+const res2 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+await handler({ headers: { authorization: 'Bearer test-secret' } }, res2);
+ok(res2.statusCode === 200 && res2.body.sent === 1, 'Bearer CRON_SECRET accepted; naive IST follow-up reminded on time (not 5.5h late)');
+ok(sent2.length === 1 && / IST/.test(sent2[0].text.body), 'reminder message shows follow-up time in IST');
+const res3 = { statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+await handler({ headers: { authorization: 'Bearer wrong-secret' } }, res3);
+ok(res3.statusCode === 401, 'wrong Bearer secret rejected with 401');
+
+console.log('ALL UI TESTS PASSED (' + n + ' checks)');

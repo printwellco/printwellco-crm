@@ -169,27 +169,41 @@ else{document.getElementById('login').style.display='';}}).catch(function(){});
 <p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Coming soon — real customer chats will appear here once the official number is live.</p>
 </div>
 <script>
+/*crm-helpers-start*/
+function esc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeColor(c){return /^#[0-9a-fA-F]{3,8}$/.test(String(c||''))?c:'#5b21b6';}
+/* Follow-up times are stored as UTC ISO. A naive datetime-local value is IST
+   wall time (Asia/Kolkata, UTC+05:30), never browser/server local time, so a
+   reminder set for 10:00 IST fires at 10:00 IST wherever it is parsed. */
+function parseFuTime(v){var t=String(v||'');if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t))t+=(t.length===16?':00':'')+'+05:30';var ms=Date.parse(t);return isNaN(ms)?0:ms;}
+function fuLocalToISO(v){var ms=parseFuTime(v);return ms?new Date(ms).toISOString():'';}
+function fuDisplay(v){var ms=parseFuTime(v);return ms?new Date(ms).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';}
+function fuISTDay(v){var ms=parseFuTime(v);return ms?new Date(ms+19800000).toISOString().slice(0,10):'';}
+function fuLocalInput(v){var ms=parseFuTime(v);return ms?new Date(ms+19800000).toISOString().slice(0,16):'';}
+/*crm-helpers-end*/
+</script>
+<script>
 const chats=[];
 let cur=0;
-function initials(n){return n.split(' ').map(x=>x[0]).join('')}
-function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>`
+function initials(n){return String(n||'?').trim().split(/\s+/).map(x=>x[0]||'').join('').slice(0,2)||'?'}
+function renderList(){document.getElementById('chatlist').innerHTML=chats.map((c,i)=>{const msgs=Array.isArray(c.msgs)?c.msgs:[];const last=msgs.length?msgs[msgs.length-1]:null;return `
 <div onclick="openChat(${i})" style="display:flex;gap:12px;padding:14px;cursor:pointer;border-bottom:1px solid #f3effc;${i===cur?'background:#f1ebff;border-left:4px solid #5b21b6':'border-left:4px solid transparent'}">
-<div style="width:46px;height:46px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800;flex-shrink:0">${initials(c.name)}</div>
-<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:14.5px">${c.name}</b><span style="font-size:11.5px;color:#059669;font-weight:700">${c.time}</span></div>
-<div style="font-size:12.5px;color:#6b6486;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.msgs[c.msgs.length-1][3]}</div>
-<div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${c.agent}</span><span style="font-size:11px;font-weight:700;background:#ecfdf5;color:#059669;padding:3px 8px;border-radius:99px">${c.status}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${c.unread}</span>`:''}</div></div></div>`).join('');}
-function openChat(i){cur=i;const c=chats[i];c.unread=0;
-document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800">${initials(c.name)}</div><div style="flex:1"><b>${c.name}</b><div style="font-size:12.5px;color:#6b6486">${c.phone} • ${c.agent} • ${c.status}</div></div><span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#059669;padding:6px 12px;border-radius:99px">● Online</span>`;
-document.getElementById('chatbody').innerHTML=c.msgs.map(m=>{
-const me=m[0]!=='c';const who=m[0]==='b'?'🤖 Bot':m[0]==='a'?'👤 '+m[1]:'';
-return `<div style="max-width:72%;padding:10px 14px 7px;border-radius:${me?'16px 16px 4px 16px':'16px 16px 16px 4px'};font-size:14px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.06);${me?'align-self:flex-end;background:#dcf8c6':'align-self:flex-start;background:#fff'}">${who?`<div style="font-size:11px;font-weight:800;color:#5b21b6;margin-bottom:3px">${who}</div>`:''}${m[3]}<div style="text-align:right;font-size:11px;color:#7a7a7a;margin-top:4px">${m[2]} ${me?'✓✓':''}</div></div>`}).join('');
-document.getElementById('custinfo').innerHTML=`<div style="text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto 10px">${initials(c.name)}</div><b>${c.name}</b><div style="color:#6b6486;font-size:13px">${c.phone}</div></div>
+<div style="width:46px;height:46px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800;flex-shrink:0">${esc(initials(c.name))}</div>
+<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:14.5px">${esc(c.name)}</b><span style="font-size:11.5px;color:#059669;font-weight:700">${esc(c.time||'')}</span></div>
+<div style="font-size:12.5px;color:#6b6486;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last?last[3]:'No messages yet')}</div>
+<div style="margin-top:5px;display:flex;gap:5px;align-items:center"><span style="font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:3px 8px;border-radius:99px">${esc(c.agent||'Unassigned')}</span><span style="font-size:11px;font-weight:700;background:#ecfdf5;color:#059669;padding:3px 8px;border-radius:99px">${esc(c.status||'Open')}</span>${c.unread?`<span style="margin-left:auto;background:#25d366;color:#fff;font-size:11px;font-weight:800;width:20px;height:20px;border-radius:50%;display:grid;place-items:center">${esc(c.unread)}</span>`:''}</div></div></div>`;}).join('')||'<div style="padding:16px;color:#6b7280;font-size:13px">No chats yet.</div>';}
+function openChat(i){cur=i;const c=chats[i];if(!c)return;c.unread=0;if(!Array.isArray(c.msgs))c.msgs=[];
+document.getElementById('chathead').innerHTML=`<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div><div style="flex:1"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(c.phone||'')} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div><span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#059669;padding:6px 12px;border-radius:99px">● Online</span>`;
+document.getElementById('chatbody').innerHTML=c.msgs.length?c.msgs.map(m=>{
+const me=m[0]!=='c';const who=m[0]==='b'?'🤖 Bot':m[0]==='a'?'👤 '+(m[1]||''):'';
+return `<div style="max-width:72%;padding:10px 14px 7px;border-radius:${me?'16px 16px 4px 16px':'16px 16px 16px 4px'};font-size:14px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.06);${me?'align-self:flex-end;background:#dcf8c6':'align-self:flex-start;background:#fff'}">${who?`<div style="font-size:11px;font-weight:800;color:#5b21b6;margin-bottom:3px">${esc(who)}</div>`:''}${esc(m[3])}<div style="text-align:right;font-size:11px;color:#7a7a7a;margin-top:4px">${esc(m[2]||'')} ${me?'✓✓':''}</div></div>`}).join(''):'<div style="color:#6b6486;font-size:13px;text-align:center;padding:18px">No messages yet in this chat.</div>';
+document.getElementById('custinfo').innerHTML=`<div style="text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800;font-size:22px;margin:0 auto 10px">${esc(initials(c.name))}</div><b>${esc(c.name)}</b><div style="color:#6b6486;font-size:13px">${esc(c.phone||'')}</div></div>
 <div style="margin-top:20px;font-size:13.5px;line-height:2.1">
-<div>🎯 <b>Requirement:</b> ${c.need}</div><div>💰 <b>Value:</b> ${c.value}</div><div>👤 <b>Agent:</b> ${c.agent}</div><div>📌 <b>Status:</b> ${c.status}</div><div>📣 <b>Source:</b> WhatsApp</div></div>
+<div>🎯 <b>Requirement:</b> ${esc(c.need||'-')}</div><div>💰 <b>Value:</b> ${esc(c.value||'-')}</div><div>👤 <b>Agent:</b> ${esc(c.agent||'Unassigned')}</div><div>📌 <b>Status:</b> ${esc(c.status||'Open')}</div><div>📣 <b>Source:</b> WhatsApp</div></div>
 <button class="btn" style="width:100%;margin-top:16px">📞 Call</button>
 <button style="width:100%;margin-top:8px;padding:11px;border-radius:12px;border:1px solid #ddd2f7;background:#fff;font:inherit;font-weight:700;cursor:pointer">Confirm Order</button>`;
 renderList();}
-function sendReply(){const i=document.getElementById('reply');if(!i.value.trim())return;chats[cur].msgs.push(['a',chats[cur].agent,'Now',i.value.trim()]);i.value='';openChat(cur);}
+function sendReply(){const i=document.getElementById('reply');if(!i.value.trim()||!chats[cur])return;if(!Array.isArray(chats[cur].msgs))chats[cur].msgs=[];chats[cur].msgs.push(['a',chats[cur].agent,'Now',i.value.trim()]);i.value='';openChat(cur);}
 function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();if(chats.length)openChat(0);
 </script>
@@ -236,20 +250,21 @@ shopList=SHOP.filter(o=>{const d=new Date(o.date);
  return true;});shopPg=1;shopRender();}
 function shopRender(){const pages=Math.max(1,Math.ceil(shopList.length/SHOP_PER));if(shopPg>pages)shopPg=pages;
 const rows=shopList.slice((shopPg-1)*SHOP_PER,shopPg*SHOP_PER);
-document.getElementById('shopRows').innerHTML=rows.map(o=>{const i=SHOP.indexOf(o);return '<tr style="border-top:1px solid #eee;cursor:pointer" onclick="shopDetail('+i+')"><td style="padding:9px">'+o.name+'</td><td>'+o.date+'</td><td>'+o.customer+'</td><td>₹'+o.amount.toLocaleString('en-IN')+'</td><td>'+o.pay+'</td><td>'+o.ship+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:14px;color:#6b7280">No orders in this range.</td></tr>';
-const tot=shopList.reduce((a,o)=>a+o.amount,0);
+document.getElementById('shopRows').innerHTML=rows.map(o=>{const i=SHOP.indexOf(o);return '<tr style="border-top:1px solid #eee;cursor:pointer" onclick="shopDetail('+i+')"><td style="padding:9px">'+esc(o.name)+'</td><td>'+esc(o.date)+'</td><td>'+esc(o.customer)+'</td><td>₹'+(Number(o.amount)||0).toLocaleString('en-IN')+'</td><td>'+esc(o.pay)+'</td><td>'+esc(o.ship)+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:14px;color:#6b7280">No orders in this range.</td></tr>';
+const tot=shopList.reduce((a,o)=>a+(Number(o.amount)||0),0);
 document.getElementById('shopStats').innerHTML='<b>'+shopList.length+'</b> orders | Total value <b>₹'+tot.toLocaleString('en-IN')+'</b>';
 document.getElementById('shopPageInfo').textContent='Page '+shopPg+' of '+pages+' ('+SHOP_PER+' per page)';}
 function shopPage(d){shopPg+=d;if(shopPg<1)shopPg=1;shopRender();}
-function shopDetail(i){const o=SHOP[i];document.getElementById('shopTitle').textContent='Order '+o.name;
+function shopDetail(i){const o=SHOP[i];if(!o)return;const money=v=>'₹'+(Number(v)||0).toLocaleString('en-IN');
+document.getElementById('shopTitle').textContent='Order '+(o.name||'');
 document.getElementById('shopBody').innerHTML=
-'<b>Date:</b> '+o.date+' '+o.time+'<br><b>Customer:</b> '+o.customer+'<br><b>Phone:</b> '+(o.phone||'-')+'<br><b>Email:</b> '+(o.email||'-')+
-'<br><br><b>Items</b><br>'+o.items.map(x=>'• '+x.title+(x.variant?' ('+x.variant+')':'')+' x'+x.qty+' — ₹'+x.price.toLocaleString('en-IN')).join('<br>')+
-'<br><br><b>Subtotal:</b> ₹'+o.subtotal.toLocaleString('en-IN')+'<br><b>Shipping:</b> ₹'+o.shipping.toLocaleString('en-IN')+'<br><b>Tax:</b> ₹'+o.tax.toLocaleString('en-IN')+'<br><b>Discount:</b> ₹'+o.discount.toLocaleString('en-IN')+'<br><b>Total:</b> ₹'+o.amount.toLocaleString('en-IN')+
-'<br><br><b>Payment:</b> '+o.pay+(o.gateway?' ('+o.gateway+')':'')+'<br><b>Fulfilment:</b> '+o.ship+
-(o.tracking.length?'<br><b>Tracking:</b> '+o.tracking.map(t=>t.company+' '+t.number+' '+t.status).join(', '):'')+
-'<br><br><b>Shipping Address</b><br>'+(o.shipAddr||'-')+'<br><br><b>Billing Address</b><br>'+(o.billAddr||'-')+
-(o.note?'<br><br><b>Note:</b> '+o.note:'')+(o.tags?'<br><b>Tags:</b> '+o.tags:'')+(o.source?'<br><b>Source:</b> '+o.source:'');
+'<b>Date:</b> '+esc(o.date)+' '+esc(o.time||'')+'<br><b>Customer:</b> '+esc(o.customer)+'<br><b>Phone:</b> '+esc(o.phone||'-')+'<br><b>Email:</b> '+esc(o.email||'-')+
+'<br><br><b>Items</b><br>'+(Array.isArray(o.items)?o.items:[]).map(x=>'• '+esc(x.title)+(x.variant?' ('+esc(x.variant)+')':'')+' x'+esc(x.qty)+' — '+money(x.price)).join('<br>')+
+'<br><br><b>Subtotal:</b> '+money(o.subtotal)+'<br><b>Shipping:</b> '+money(o.shipping)+'<br><b>Tax:</b> '+money(o.tax)+'<br><b>Discount:</b> '+money(o.discount)+'<br><b>Total:</b> '+money(o.amount)+
+'<br><br><b>Payment:</b> '+esc(o.pay)+(o.gateway?' ('+esc(o.gateway)+')':'')+'<br><b>Fulfilment:</b> '+esc(o.ship)+
+((Array.isArray(o.tracking)&&o.tracking.length)?'<br><b>Tracking:</b> '+o.tracking.map(t=>esc(t.company)+' '+esc(t.number)+' '+esc(t.status)).join(', '):'')+
+'<br><br><b>Shipping Address</b><br>'+esc(o.shipAddr||'-')+'<br><br><b>Billing Address</b><br>'+esc(o.billAddr||'-')+
+(o.note?'<br><br><b>Note:</b> '+esc(o.note):'')+(o.tags?'<br><b>Tags:</b> '+esc(o.tags):'')+(o.source?'<br><b>Source:</b> '+esc(o.source):'');
 document.getElementById('shopwin').style.display='grid';}
 shopRender();</script>
 <div class="card" id="settings"><h3>Settings</h3><div class="sub">Admin controls.</div>
@@ -324,7 +339,7 @@ const r=await fetch('/api/db?table=crm_users',{method:'POST',headers:{'Content-T
 const j=await r.json().catch(function(){return{}});
 if(!r.ok){alert((j&&j.error)||'Agent login could not be created. Check connection.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent login created for '+name);}
-function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1;min-width:160px"><b>'+u.name+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+u.role+'</span><div style="color:#6b7280;font-size:12.5px">'+u.email+' | '+(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
+function renderAgentList(){const us=usersDB();document.getElementById('agentlist').innerHTML=us.map((u,i)=>'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div></div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>').join('');}
 async function resetAgentPassword(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
 const pass=prompt('Set a temporary password for '+u.name+' (at least 8 characters). Give it to the agent in person; the agent should change it after signing in.');
 if(pass===null)return;
@@ -337,17 +352,17 @@ if(!confirm('Remove login for '+u.name+'?'))return;
 const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'DELETE'});
 if(!r.ok){alert('Only the admin can remove an agent login.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();}
-function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
+function renderAgents(){renderAgentList();return;const a=agentData();document.getElementById('agentfields').innerHTML=[0,1,2].map(i=>'<input id="agname'+i+'" placeholder="Agent '+(i+1)+' name" value="'+esc((a[i]||{}).name||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:10px;font:inherit"><input id="agnum'+i+'" placeholder="Agent '+(i+1)+' WhatsApp number" value="'+esc((a[i]||{}).num||'')+'" style="width:100%;padding:10px;border:1px solid #e2ddf5;border-radius:10px;margin-top:6px;font:inherit">').join('');}
 function saveAgents(){const a=[0,1,2].map(i=>({name:document.getElementById('agname'+i).value,num:document.getElementById('agnum'+i).value}));localStorage.setItem('pwc_agents',JSON.stringify(a));alert('Agents saved');}
 function fuData(){try{return JSON.parse(localStorage.getItem('pwc_fu')||'[]')}catch(e){return[]}}
-function addFollowup(){if(!document.getElementById('fuName').value.trim()||!document.getElementById('fuTime').value){alert('Customer name and follow-up time are required.');return;}const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:document.getElementById('fuTime').value,agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:_fu.name,note:_fu.note,agent:_fu.agent,time:_fu.time,done:false})}).then(function(r){if(!r.ok)throw new Error('save');return r.json()}).then(function(rows){if(rows&&rows[0]){_fu.id=rows[0].id;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();syncDashboard();}}).catch(function(){alert('Follow-up could not save. Check connection.');});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
+function addFollowup(){if(!document.getElementById('fuName').value.trim()||!document.getElementById('fuTime').value){alert('Customer name and follow-up time are required.');return;}const f=fuData();const _fu={name:document.getElementById('fuName').value,note:document.getElementById('fuNote').value,time:fuLocalToISO(document.getElementById('fuTime').value),agent:document.getElementById('fuAgent').value,done:false};f.push(_fu);fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:_fu.name,note:_fu.note,agent:_fu.agent,time:_fu.time,done:false})}).then(function(r){if(!r.ok)throw new Error('save');return r.json()}).then(function(rows){if(rows&&rows[0]){_fu.id=rows[0].id;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();syncDashboard();}}).catch(function(){alert('Follow-up could not save. Check connection.');});localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}
 function doneFu(i){const f=fuData();if(f[i].id){fetch('/api/db?table=crm_followups&id='+f[i].id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({done:true})}).then(async function(r){if(!r.ok){const j=await r.json().catch(function(){return{}});alert(j.error||'Could not save. Check connection and try again.');return;}f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();});}else{f[i].done=true;localStorage.setItem('pwc_fu',JSON.stringify(f));renderFu();}}
-function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+x.name+'</b> — '+x.note+'<div style="color:#6b7280;font-size:12.5px">'+x.agent+' | '+new Date(x.time).toLocaleString('en-IN')+'</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
+function renderFu(){const f=fuData();document.getElementById('fuList').innerHTML=f.length?f.map((x,i)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+fuDisplay(x.time)+' IST</div></div>'+(x.done?'<span>Done</span>':'<button class="btn" onclick="doneFu('+i+')">Mark Done</button>')+'</div>').join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';}
 function showAlert(msg){const b=document.getElementById('alertbar');b.textContent=msg;b.style.display='block';setTimeout(()=>b.style.display='none',12000);if(window.Notification&&Notification.permission==='granted')new Notification('Print Well Co. CRM',{body:msg});}
 function fuAlerted(){try{return JSON.parse(localStorage.getItem('pwc_fu_alerted')||'{}')}catch(e){return{}}}
 function fuKey(x){return x.id!=null?('id'+x.id):(x.name+'|'+x.time);}
 function clearFuAlert(id){const a=fuAlerted();delete a['id'+id];localStorage.setItem('pwc_fu_alerted',JSON.stringify(a));}
-function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;const alerted=fuAlerted();let changed=false;fuData().forEach(x=>{if(x.done)return;const t=new Date(x.time).getTime();if(!t)return;const k=fuKey(x);alerted[k]=alerted[k]||{};if(t-now<=rem&&t-now>0&&!alerted[k].rem){alerted[k].rem=now;changed=true;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!alerted[k].esc){alerted[k].esc=now;changed=true;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));}
+function checkFu(){const now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,esc=(+localStorage.getItem('pwc_escmin')||10)*60000;const alerted=fuAlerted();let changed=false;fuData().forEach(x=>{if(x.done)return;const t=parseFuTime(x.time);if(!t)return;const k=fuKey(x);alerted[k]=alerted[k]||{};if(t-now<=rem&&t-now>0&&!alerted[k].rem){alerted[k].rem=now;changed=true;showAlert('Reminder: '+x.agent+' follow-up with '+x.name+' in 5 minutes');}if(now-t>esc&&!alerted[k].esc){alerted[k].esc=now;changed=true;showAlert('Admin Alert: '+x.agent+' missed follow-up with '+x.name);}});if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));}
 document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'';if(window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
 </script>
 <div class="card" id="agents"><h3>Agents</h3><div class="sub">Select an agent to see full day history and transcripts.</div>
@@ -361,23 +376,25 @@ document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();docu
 <div style="display:flex;justify-content:space-between;align-items:center"><h3 id="transTitle" style="margin:0">Transcript</h3><button class="btn" onclick="document.getElementById('transwin').style.display='none'">Close</button></div>
 <div id="transBody" style="margin-top:14px"></div></div></div>
 <script>
-let selAgent=null;
+let selAgent=null;let agentCardNames=[];
+function pickAgent(i){selAgent=agentCardNames[i];renderAgentHistory();}
 function renderAgentsView(){const us=(typeof usersDB==='function'?usersDB():[]).filter(u=>u.role==='Agent');
 const names=us.length?us.map(u=>u.name):['Agent 1','Agent 2','Agent 3'];
-document.getElementById('agentCards').innerHTML=names.map(n=>{const cs=(chats||[]).filter(c=>c.agent===n);return '<div onclick="selAgent=\''+n+'\';renderAgentHistory()" style="border:1px solid #e2ddf5;border-radius:16px;padding:18px;cursor:pointer;background:#fbfaff"><b style="font-size:16px">'+n+'</b><div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>c.status==='Order confirm').length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View history</div></div>';}).join('');
+agentCardNames=names;
+document.getElementById('agentCards').innerHTML=names.map((n,i)=>{const cs=(chats||[]).filter(c=>c.agent===n);return '<div onclick="pickAgent('+i+')" style="border:1px solid #e2ddf5;border-radius:16px;padding:18px;cursor:pointer;background:#fbfaff"><b style="font-size:16px">'+esc(n)+'</b><div style="color:#6b7280;font-size:13px;margin-top:6px">'+cs.length+' customers | '+cs.filter(c=>c.status==='Order confirm').length+' successful</div><div style="color:#5b21b6;font-weight:700;font-size:13px;margin-top:10px">View history</div></div>';}).join('');
 if(!selAgent)selAgent=names[0];renderAgentHistory();}
 function renderAgentHistory(){if(!selAgent)return;const cs=(chats||[]).filter(c=>c.agent===selAgent);
-document.getElementById('agentHistory').innerHTML='<h3 style="margin:0 0 10px">'+selAgent+' — Customer History</h3>'+(cs.length?cs.map(c=>{const i=chats.indexOf(c);return '<div onclick="openTranscript('+i+')" style="display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;cursor:pointer"><div style="flex:1"><b>'+c.name+'</b><div style="color:#6b7280;font-size:13px">'+c.need+' | '+c.value+'</div></div><span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">'+c.status+'</span><span style="color:#6b7280;font-size:13px">'+c.time+'</span></div>';}).join(''):'<p style="color:#6b7280">No customer chats for this agent in selected range.</p>');}
-function openTranscript(i){const c=chats[i];document.getElementById('transTitle').textContent=c.name+' — Full Transcript';
-document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Agent:</b> '+c.agent+'<br><b>Phone:</b> '+c.phone+'<br><b>Requirement:</b> '+c.need+'<br><b>Value:</b> '+c.value+'<br><b>Status:</b> '+c.status+'<br><b>Result:</b> '+(c.status==='Order confirm'?'Successful — order confirmed':'In progress')+'</div>'+c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left"><b style="font-size:12px">'+m[1]+'</b><br>'+m[3]+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+m[2]+'</div></div></div>').join('');
+document.getElementById('agentHistory').innerHTML='<h3 style="margin:0 0 10px">'+esc(selAgent)+' — Customer History</h3>'+(cs.length?cs.map(c=>{const i=chats.indexOf(c);return '<div onclick="openTranscript('+i+')" style="display:flex;gap:10px;align-items:center;padding:13px;border:1px solid #eee9fb;border-radius:12px;margin-bottom:8px;cursor:pointer"><div style="flex:1"><b>'+esc(c.name)+'</b><div style="color:#6b7280;font-size:13px">'+esc(c.need||'-')+' | '+esc(c.value||'-')+'</div></div><span style="font-size:12px;font-weight:700;background:#ede9fe;color:#5b21b6;padding:5px 11px;border-radius:99px">'+esc(c.status||'Open')+'</span><span style="color:#6b7280;font-size:13px">'+esc(c.time||'')+'</span></div>';}).join(''):'<p style="color:#6b7280">No customer chats for this agent in selected range.</p>');}
+function openTranscript(i){const c=chats[i];if(!c)return;document.getElementById('transTitle').textContent=(c.name||'')+' — Full Transcript';
+document.getElementById('transBody').innerHTML='<div style="line-height:1.7;font-size:14px;margin-bottom:14px"><b>Agent:</b> '+esc(c.agent||'Unassigned')+'<br><b>Phone:</b> '+esc(c.phone||'-')+'<br><b>Requirement:</b> '+esc(c.need||'-')+'<br><b>Value:</b> '+esc(c.value||'-')+'<br><b>Status:</b> '+esc(c.status||'Open')+'<br><b>Result:</b> '+(c.status==='Order confirm'?'Successful — order confirmed':'In progress')+'</div>'+((Array.isArray(c.msgs)&&c.msgs.length)?c.msgs.map(m=>'<div style="margin-bottom:10px;text-align:'+(m[0]==='c'?'left':'right')+'"><div style="display:inline-block;max-width:82%;padding:10px 14px;border-radius:14px;background:'+(m[0]==='c'?'#f3f4f6':'#dcfce7')+';font-size:14px;line-height:1.5;text-align:left"><b style="font-size:12px">'+esc(m[1]||'')+'</b><br>'+esc(m[3])+'<div style="color:#6b7280;font-size:11px;margin-top:4px">'+esc(m[2]||'')+'</div></div></div>').join(''):'<p style="color:#6b7280;font-size:13px">No messages yet in this chat.</p>');
 document.getElementById('transwin').style.display='grid';}
 document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600));
 </script>
 <div class="kpis">
-<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta">From Meta and WhatsApp</div></div>
-<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta">Assistant replies instantly</div></div>
-<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta">No lead left unattended</div></div>
-<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta">Confirmed orders total</div></div>
+<div class="kpi"><div class="ic" style="background:#ede9fe">◎</div><div class="num" id="kpiLeads">0</div><div class="lbl">New Leads</div><div class="delta" id="deltaLeads" style="color:#1d4ed8">—</div></div>
+<div class="kpi"><div class="ic" style="background:#fef3c7">💬</div><div class="num" id="kpiChats">0</div><div class="lbl">Pending Replies</div><div class="delta" id="deltaChats" style="color:#92400e">—</div></div>
+<div class="kpi"><div class="ic" style="background:#dbeafe">📅</div><div class="num" id="kpiFu">0</div><div class="lbl">Follow-ups Today</div><div class="delta" id="deltaFu" style="color:#1d4ed8">—</div></div>
+<div class="kpi"><div class="ic" style="background:#dcfce7">🧾</div><div class="num" id="kpiOrders">₹0</div><div class="lbl">Order Value</div><div class="delta" id="deltaOrders">—</div></div>
 </div>
 <div class="grid">
 <div class="card"><h3>Lead Pipeline</h3><div class="sub">Every lead by stage</div>
@@ -393,6 +410,71 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 <div id="salesTeam"></div>
 <div class="agent"><div class="av" style="background:#111827">T</div><div><b>Tarun (Admin)</b><span>All leads and reports</span></div><span class="pill">Admin</span></div>
 </div>
+</div>
+<!-- Analytics dashboard: pivot tables + graphs, colour-coded. Real DB data only, no demo rows. -->
+<style>
+#analytics{margin-top:16px}
+.an-range{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 16px}
+.an-range button{border:1px solid #ddd2f7;background:#f7f5ff;color:#4c1d95;border-radius:99px;padding:8px 16px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.an-range button.on{background:#5b21b6;color:#fff;border-color:#5b21b6}
+.an-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.an-kpi{border-radius:14px;padding:14px 16px;border:1px solid #eee9fb;border-top:5px solid #5b21b6;background:#fbfaff}
+.an-kpi b{font-size:24px;display:block}.an-kpi span{font-size:12px;color:#6b6486;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.an-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+@media(max-width:900px){.an-grid{grid-template-columns:1fr}}
+.an-box{border:1px solid #eee9fb;border-radius:16px;padding:16px;background:#fff;min-width:0}
+.an-box h4{margin:0 0 2px;font-size:15px}.an-box .sub{color:#6b6486;font-size:12.5px;margin-bottom:12px}
+.an-bars{display:flex;align-items:flex-end;gap:4px;height:150px;border-bottom:2px solid #eee9fb;padding-top:18px}
+.an-bar{flex:1;min-width:8px;border-radius:6px 6px 0 0;position:relative;background:linear-gradient(180deg,#8b5cf6,#5b21b6)}
+.an-bar i{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10.5px;font-weight:700;color:#4c1d95;white-space:nowrap}
+.an-x{display:flex;gap:4px;margin-top:6px}.an-x span{flex:1;min-width:8px;text-align:center;font-size:9.5px;color:#6b6486;overflow:hidden;white-space:nowrap}
+.an-hbar{display:grid;grid-template-columns:128px 1fr 52px;gap:10px;align-items:center;margin:9px 0;font-size:13px}
+.an-hbar .track{background:#f1ebff;border-radius:99px;height:16px;overflow:hidden}
+.an-hbar .fill{height:100%;border-radius:99px;min-width:2px}
+.an-hbar b{text-align:right}
+.an-donutwrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.an-donut{width:150px;height:150px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center}
+.an-donut .hole{width:92px;height:92px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center;font-weight:800;font-size:19px;line-height:1.15}
+.an-donut .hole small{display:block;font-size:10.5px;color:#6b6486;font-weight:600}
+.an-legend{font-size:13px;line-height:2;min-width:170px}
+.an-legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:8px;vertical-align:-1px}
+.an-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.an-pivot{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+table.an-pivot th{background:#2a0a5e;color:#fff;padding:10px 8px;text-align:right;font-size:11.5px}
+table.an-pivot th:first-child{text-align:left;border-radius:10px 0 0 0}
+table.an-pivot th:last-child{border-radius:0 10px 0 0}
+table.an-pivot td{padding:9px 8px;text-align:right;border-bottom:1px solid #f0ecfb}
+table.an-pivot td:first-child{text-align:left;font-weight:700}
+table.an-pivot tr.tot td{background:#ede9fe;font-weight:800;border-top:2px solid #5b21b6}
+.an-pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.an-empty{color:#6b6486;font-size:13px;padding:18px 4px;text-align:center}
+.kpis .kpi:nth-child(1){border-top:5px solid #2563eb}.kpis .kpi:nth-child(2){border-top:5px solid #f59e0b}
+.kpis .kpi:nth-child(3){border-top:5px solid #2563eb}.kpis .kpi:nth-child(4){border-top:5px solid #059669}
+#pipeBox .stage:nth-child(1){background:#dbeafe;border-color:#93c5fd}#pipeBox .stage:nth-child(1) b{color:#1d4ed8}
+#pipeBox .stage:nth-child(2){background:#fef3c7;border-color:#fcd34d}#pipeBox .stage:nth-child(2) b{color:#92400e}
+#pipeBox .stage:nth-child(3){background:#ede9fe;border-color:#c4b5fd}#pipeBox .stage:nth-child(3) b{color:#5b21b6}
+#pipeBox .stage:nth-child(4){background:#dcfce7;border-color:#86efac}#pipeBox .stage:nth-child(4) b{color:#166534}
+#pipeBox .stage:nth-child(5){background:#d1fae5;border-color:#6ee7b7}#pipeBox .stage:nth-child(5) b{color:#065f46}
+</style>
+<div class="card" id="analytics"><h3>Business Dashboard</h3><div class="sub">Leads, orders, follow-ups and campaigns — graphs and pivot summaries from live CRM data.</div>
+<div class="an-range" id="anRange">
+<button data-days="1" onclick="anSetRange(1,this)">Today</button>
+<button data-days="7" onclick="anSetRange(7,this)">Last 7 days</button>
+<button data-days="30" class="on" onclick="anSetRange(30,this)">Last 30 days</button>
+<button data-days="0" onclick="anSetRange(0,this)">All time</button>
+<span id="anUpdated" style="align-self:center;color:#6b6486;font-size:12.5px"></span></div>
+<div class="an-kpis" id="anKpis"></div>
+<div class="an-grid">
+<div class="an-box"><h4>Leads Trend</h4><div class="sub" id="anTrendSub">New leads per day</div><div id="anTrend"></div></div>
+<div class="an-box"><h4>Lead Pipeline</h4><div class="sub">Every lead by stage — blue is new, green is confirmed, red needs attention</div><div id="anFunnel"></div></div>
+<div class="an-box"><h4>Leads by Source</h4><div class="sub">Where leads are coming from</div><div id="anSource"></div></div>
+<div class="an-box"><h4>Follow-up Health</h4><div class="sub">Done, pending, due today and overdue</div><div id="anFu"></div></div>
+<div class="an-box" id="anRevenueBox"><h4>Revenue Trend</h4><div class="sub">Order value per day (paid and pending, excluding voided/refunded)</div><div id="anRevenue"></div></div>
+<div class="an-box"><h4>Agent Leaderboard</h4><div class="sub">Assigned leads, conversions and value by agent</div><div id="anAgents"></div></div>
+</div>
+<div class="an-box" style="margin-bottom:16px"><h4>Pivot — Agent × Lead Status</h4><div class="sub">Darker cell = more leads. Conversion = Order Confirmed + Delivered.</div><div class="an-scroll" id="anPivotAgent"></div></div>
+<div class="an-box" style="margin-bottom:16px"><h4>Pivot — Source × Performance</h4><div class="sub">Which source brings orders, not just leads</div><div class="an-scroll" id="anPivotSource"></div></div>
+<div class="an-box" id="anCampaignBox"><h4>Pivot — Campaign Performance</h4><div class="sub">Spend, clicks, results and cost per result by campaign</div><div class="an-scroll" id="anPivotCampaign"></div></div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Recent Leads</h3><div class="sub">Latest leads from Meta and WhatsApp</div>
 <table><tr><th>Customer</th><th>Source</th><th>Requirement</th><th>Agent</th><th>Status</th><th>Value</th></tr>
@@ -413,17 +495,18 @@ document.addEventListener('DOMContentLoaded',()=>setTimeout(renderAgentsView,600
 <button onclick="winSend()" style="border:none;background:#25d366;color:#fff;width:48px;height:48px;border-radius:50%;font-size:20px;cursor:pointer;flex-shrink:0;box-shadow:0 4px 14px rgba(37,211,102,.45)">➤</button></div>
 </div></div>
 <script>
-function openWindow(i){openChat(i);const c=chats[i];
+function openWindow(i){openChat(i);const c=chats[i];if(!c)return;
 document.getElementById('winhead').innerHTML=`<button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:17px;cursor:pointer">←</button>
-<div style="width:44px;height:44px;border-radius:50%;background:${c.color};color:#fff;display:grid;place-items:center;font-weight:800">${initials(c.name)}</div>
-<div style="flex:1;min-width:0"><b>${c.name}</b><div style="font-size:12.5px;color:#6b6486">${c.phone} • ${c.agent} • ${c.status}</div></div>
+<div style="width:44px;height:44px;border-radius:50%;background:${safeColor(c.color)};color:#fff;display:grid;place-items:center;font-weight:800">${esc(initials(c.name))}</div>
+<div style="flex:1;min-width:0"><b>${esc(c.name)}</b><div style="font-size:12.5px;color:#6b6486">${esc(c.phone||'')} • ${esc(c.agent||'Unassigned')} • ${esc(c.status||'Open')}</div></div>
 <span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#059669;padding:6px 12px;border-radius:99px">● Online</span>
 <button onclick="closeWindow()" style="border:none;background:#f1ebff;width:38px;height:38px;border-radius:50%;font-size:16px;cursor:pointer">✕</button>`;
 document.getElementById('winbody').innerHTML=document.getElementById('chatbody').innerHTML;
 const w=document.getElementById('chatwin');w.style.display='grid';
 document.getElementById('winbody').scrollTop=99999;}
 function closeWindow(){document.getElementById('chatwin').style.display='none';}
-function winSend(){const i=document.getElementById('winreply');if(!i.value.trim())return;
+function winSend(){const i=document.getElementById('winreply');if(!i.value.trim()||!chats[cur])return;
+if(!Array.isArray(chats[cur].msgs))chats[cur].msgs=[];
 chats[cur].msgs.push(['a',chats[cur].agent,'Now',i.value.trim()]);i.value='';openWindow(cur);}
 document.getElementById('chatwin').addEventListener('click',e=>{if(e.target.id==='chatwin')closeWindow();});
 const _rl=renderList;renderList=function(){_rl();document.querySelectorAll('#chatlist>div').forEach((el,i)=>{el.onclick=()=>openWindow(i);});};
@@ -432,10 +515,10 @@ renderList();
 
 <script>
 function winEmoji(){const i=document.getElementById('winreply');i.value+=' 😊';i.focus();}
-function winAttach(inp){const f=inp.files[0];if(!f)return;const url=URL.createObjectURL(f);
-const isVid=f.type.startsWith('video');
-const media=isVid?`<video src="${url}" controls style="max-width:240px;width:100%;border-radius:12px;display:block"></video>`:`<img src="${url}" style="max-width:240px;width:100%;border-radius:12px;display:block">`;
-chats[cur].msgs.push(['a',chats[cur].agent,'Now',media+'<div style="margin-top:5px">'+f.name+'</div>']);
+function winAttach(inp){const f=inp.files[0];if(!f||!chats[cur])return;
+if(!Array.isArray(chats[cur].msgs))chats[cur].msgs=[];
+/* Plain text only: message bodies are escaped on render, so never store raw HTML. */
+chats[cur].msgs.push(['a',chats[cur].agent,'Now','📎 '+(f.type.startsWith('video')?'Video':'Photo')+': '+f.name]);
 openWindow(cur);inp.value='';}
 </script>
 <script>
@@ -493,14 +576,14 @@ function renderMeta(){
  rows.sort(function(a,b){return so==='date'?b.date.localeCompare(a.date):b[so]-a[so];});
  var t={views:0,reach:0,clicks:0,spent:0};rows.forEach(function(c){t.views+=c.views;t.reach+=c.reach;t.clicks+=c.clicks;t.spent+=c.spent;});
  document.getElementById('metaTotals').innerHTML=[['Campaigns',rows.length],['Views',t.views.toLocaleString('en-IN')],['Reach',t.reach.toLocaleString('en-IN')],['Clicks',t.clicks.toLocaleString('en-IN')],['Spent','₹'+t.spent.toFixed(2)]].map(function(x){return '<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:24px;font-weight:800">'+x[1]+'</div><div style="color:#6b7280;font-size:13px">'+x[0]+'</div></div>';}).join('');
- document.getElementById('metaRows').innerHTML=rows.map(function(c){return '<tr onclick="metaDetail('+META_CAMPAIGNS.indexOf(c)+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+c.name+'</td><td>'+c.date+'</td><td>'+c.status+'</td><td>'+c.views.toLocaleString('en-IN')+'</td><td>'+c.reach.toLocaleString('en-IN')+'</td><td>'+c.clicks.toLocaleString('en-IN')+'</td><td>'+(c.result||'—')+'</td><td>₹'+c.spent.toFixed(2)+'</td></tr>';}).join('')||'<tr><td colspan="8" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
+ document.getElementById('metaRows').innerHTML=rows.map(function(c){return '<tr onclick="metaDetail('+META_CAMPAIGNS.indexOf(c)+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.clicks)||0).toLocaleString('en-IN')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td></tr>';}).join('')||'<tr><td colspan="8" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
 }
 
 function metaDetail(i){var c=META_CAMPAIGNS[i];if(!c)return;
 var verdict=c.status==='PAYMENT ERROR'?'Payment error — campaign is switched ON but not delivering. Fix the payment method in Ads Manager.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well — low cost per result.':(c.spent>0&&c.res===0?'Spent with zero results — keep it paused.':'Paused / completed.'));
 var m=document.getElementById('metaModal');m.style.display='flex';
-document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+c.name+'</h3><div style="color:#6b7280;font-size:13px">'+c.date+' | '+c.status+' | Budget '+c.budget+'</div>'
-+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',c.views.toLocaleString('en-IN')],['Reach',c.reach.toLocaleString('en-IN')],['Clicks',c.clicks.toLocaleString('en-IN')],['Spent','₹'+c.spent.toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+x[1]+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
+document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(c.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(c.date)+' | '+esc(c.status)+' | Budget '+esc(c.budget)+'</div>'
++'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',(Number(c.views)||0).toLocaleString('en-IN')],['Reach',(Number(c.reach)||0).toLocaleString('en-IN')],['Clicks',(Number(c.clicks)||0).toLocaleString('en-IN')],['Spent','₹'+(Number(c.spent)||0).toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
 +'<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:12px;font-size:14px">'+verdict+'</p>'
 +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=4065868013678941&business_id=381426799044465">Open in Ads Manager (Pause / Activate)</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 
@@ -508,7 +591,7 @@ document.addEventListener('DOMContentLoaded',renderMeta);
 </script>
 <div id="metaModal" style="display:none;position:fixed;inset:0;background:rgba(20,10,50,.55);z-index:60;align-items:center;justify-content:center;padding:16px"><div id="metaModalBody" style="background:#fff;border-radius:18px;padding:22px;width:100%;max-width:560px;max-height:92dvh;overflow-y:auto"></div></div>
 <script>
-function esc(x){return String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function esc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 var META_LEADS=[];var ALL_LEADS=[];
 var leadPage=0;
 function metaSub(which){
@@ -524,13 +607,13 @@ function leadFiltered(){var q=(document.getElementById('leadSearch').value||'').
 function renderLeads(){var rows=leadFiltered();var pages=Math.max(1,Math.ceil(rows.length/20));if(leadPage>=pages)leadPage=pages-1;if(leadPage<0)leadPage=0;
  document.getElementById('leadCount').textContent=rows.length+' leads';
  document.getElementById('leadRows').innerHTML=rows.slice(leadPage*20,leadPage*20+20).map(function(l){var i=META_LEADS.indexOf(l);
- return '<tr onclick="leadDetail('+i+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+l.date+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.platform)+'</td><td>'+esc(l.campaign)+'</td></tr>';}).join('')||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No leads match these filters.</td></tr>';
+ return '<tr onclick="leadDetail('+i+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.date)+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.platform)+'</td><td>'+esc(l.campaign)+'</td></tr>';}).join('')||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No leads match these filters.</td></tr>';
  document.getElementById('leadPageInfo').textContent='Page '+(leadPage+1)+' of '+pages+' (20 per page)';}
 function leadPageMove(d){leadPage+=d;renderLeads();}
 function leadDetail(i){var l=META_LEADS[i];if(!l)return;var m=document.getElementById('metaModal');m.style.display='flex';
- document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+l.date+' | '+l.platform+'</div>'
- +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Phone',l.phone],['Email',l.email||'-'],['Platform',l.platform],['Campaign',l.campaign],['Form',l.form],['Address',l.address||'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px;word-break:break-word"><b>'+x[1]+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
- +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://wa.me/'+l.phone.replace(/[^0-9]/g,'')+'">WhatsApp</a><a class="btn" href="tel:'+l.phone+'">Call</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
+ document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(l.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(l.date)+' | '+esc(l.platform)+'</div>'
+ +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Phone',l.phone],['Email',l.email||'-'],['Platform',l.platform],['Campaign',l.campaign],['Form',l.form],['Address',l.address||'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px;word-break:break-word"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
+ +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/'+String(l.phone||'').replace(/[^0-9]/g,'')+'">WhatsApp</a><a class="btn" href="tel:'+String(l.phone||'').replace(/[^0-9+]/g,'')+'">Call</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 document.addEventListener('DOMContentLoaded',function(){metaSub('leads');renderLeads();});
 </script>
 <script>
@@ -544,7 +627,7 @@ async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_
 function renderNewLeads(){var rows=ALL_LEADS.filter(function(l){return l.source!=='Meta';});
  var el=document.getElementById('nlRows');if(!el)return;
  document.getElementById('nlCount').textContent=rows.length+' new leads';
- el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No new leads yet. Add one above.</td></tr>';}
+ el.innerHTML=rows.map(function(l){return '<tr onclick="leadEdit('+l.id+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source)+'</td><td>'+esc(l.agent||'Unassigned')+'</td><td>'+esc(l.status||'New')+'</td></tr>';}).join('')||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No new leads yet. Add one above.</td></tr>';}
 async function addNewLead(){if(!can('add_lead')){alert('You do not have permission to add leads. Ask admin.');return;}
  var body={name:document.getElementById('nlName').value.trim(),phone:document.getElementById('nlPhone').value.trim(),
  requirement:document.getElementById('nlReq').value.trim(),source:document.getElementById('nlSource').value.trim()||'Manual',
@@ -618,7 +701,7 @@ function renderAllLeads(){var el=document.getElementById('allRows');if(!el)retur
  document.getElementById('allCount').textContent=rows.length+' leads (Meta + New)';
  el.innerHTML=rows.map(function(l){
   var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
-  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td><td>'+esc(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+esc(l.source==='Meta'?(l.platform||'Meta'):(l.source||''))+'</td><td>'+esc(l.status||'New')+'</td><td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td></tr>';}).join('')
   ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No leads.</td></tr>';}
 async function assignLead(id,agent){await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:agent})});loadLeadsDB();}
 document.addEventListener('DOMContentLoaded',function(){
@@ -638,7 +721,7 @@ document.addEventListener('DOMContentLoaded',function(){
 async function addLeadFollowup(id){var l=ALL_LEADS.find(function(x){return x.id===id;});
  var dt=document.getElementById('le_followup').value;if(!dt){alert('Select follow-up date and time.');return;}
  await fetch('/api/db?table=crm_followups',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({name:l.name+' ('+l.phone+')',phone:l.phone,agent:l.agent||localStorage.getItem('pwc_user')||'',time:dt,note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
+ body:JSON.stringify({name:l.name+' ('+l.phone+')',phone:l.phone,agent:l.agent||localStorage.getItem('pwc_user')||'',time:fuLocalToISO(dt),note:'Lead follow-up: '+(l.requirement||l.source||''),done:false})});
  alert('Follow-up reminder set. You will be reminded 5 minutes before.');}
 async function deleteLead(id){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only admin can delete a lead.');return;}
  if(!confirm('Delete this lead permanently?'))return;
@@ -655,7 +738,7 @@ function fuReplied(x){var phone=String(x.phone||x.name).replace(/\D/g,'').slice(
 var _renderFu=renderFu;
 renderFu=function(){var f=fuData();var el=document.getElementById('fuList');if(!el)return;
  el.innerHTML=f.length?f.map(function(x,i){var ok=fuReplied(x);
- return '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+new Date(x.time).toLocaleString('en-IN')+(ok?'':' | Reply to the customer on WhatsApp first to enable Mark Done')+'</div></div>'
+ return '<div style="display:flex;gap:8px;align-items:center;padding:7px 10px;font-size:13px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px;'+(x.done?'opacity:.5':'')+'"><div style="flex:1"><b>'+esc(x.name)+'</b> — '+esc(x.note)+'<div style="color:#6b7280;font-size:12.5px">'+esc(x.agent)+' | '+fuDisplay(x.time)+' IST'+(ok?'':' | Reply to the customer on WhatsApp first to enable Mark Done')+'</div></div>'
  +(x.done?'<span>Done</span>':'<button class="btn" '+(ok?'':'disabled style="opacity:.45;cursor:not-allowed"')+' onclick="doneFu('+i+')">Mark Done</button>')+'</div>';}).join(''):'<p style="color:#6b7280">No follow-ups yet.</p>';};
 var _doneFu=doneFu;
 doneFu=function(i){var f=fuData();if(!fuReplied(f[i])){alert('Reply to the customer on WhatsApp first. Mark Done will enable after your message.');return;}_doneFu(i);};
@@ -670,13 +753,18 @@ async function syncDashboard(){try{
  var users=await (await fetch('/api/db?table=crm_users')).json();
  if(Array.isArray(leads)){ALL_LEADS=leads;META_LEADS=leads.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
   document.getElementById('kpiLeads').textContent=leads.filter(function(l){return l.status==='New'||!l.status;}).length;
+  var dLeads=document.getElementById('deltaLeads');if(dLeads)dLeads.textContent=leads.length+' total leads in CRM';
   var ae=document.activeElement;if(!ae||(ae.tagName!=='INPUT'&&ae.tagName!=='SELECT')){if(typeof renderLeads==='function')renderLeads();if(typeof renderAllLeads==='function')renderAllLeads();if(typeof renderNewLeads==='function')renderNewLeads();}}
  if(Array.isArray(fus)){var today=new Date(Date.now()+19800000).toISOString().slice(0,10);
-  document.getElementById('kpiFu').textContent=fus.filter(function(f){return !f.done&&String(f.time).slice(0,10)<=today;}).length;
+  document.getElementById('kpiFu').textContent=fus.filter(function(f){return !f.done&&fuISTDay(f.time)&&fuISTDay(f.time)<=today;}).length;
+  var dFu=document.getElementById('deltaFu');if(dFu)dFu.textContent=fus.filter(function(f){return !f.done&&parseFuTime(f.time)<Date.now();}).length+' overdue right now';
   localStorage.setItem('pwc_fu',JSON.stringify(fus.map(function(f){return{id:f.id,name:f.name,phone:f.phone,created_at:f.created_at,note:f.note,time:f.time,agent:f.agent,done:f.done};})));
   if(typeof renderFu==='function')renderFu();}
- if(Array.isArray(orders))document.getElementById('kpiOrders').textContent='₹'+orders.filter(function(o){return o.payment!=='VOIDED'&&o.payment!=='REFUNDED';}).reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN');
- if(Array.isArray(chatsDb))document.getElementById('kpiChats').textContent=chatsDb.filter(function(c){return c.status!=='Closed';}).length;
+ if(Array.isArray(orders)){var liveOrders=orders.filter(function(o){return o.payment!=='VOIDED'&&o.payment!=='REFUNDED';});
+  document.getElementById('kpiOrders').textContent='₹'+liveOrders.reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN');
+  var dOrders=document.getElementById('deltaOrders');if(dOrders)dOrders.textContent=liveOrders.length+' orders (excl. voided/refunded)';}
+ if(Array.isArray(chatsDb)){document.getElementById('kpiChats').textContent=chatsDb.filter(function(c){return c.status!=='Closed';}).length;
+  var dChats=document.getElementById('deltaChats');if(dChats)dChats.textContent=chatsDb.filter(function(c){return c.status==='Closed';}).length+' closed chats';}
  if(Array.isArray(users)&&users.length){localStorage.setItem('pwc_users',JSON.stringify(users));
   if(typeof renderAgents==='function')renderAgents();if(typeof renderRights==='function')renderRights();}
 }catch(e){}}
@@ -705,7 +793,7 @@ metaSub=function(which){
  _metaSub(which);syncDashboard();};
 async function renderFuTab(){var el=document.getElementById('fuTabRows');if(!el)return;
  var fus=await (await fetch('/api/db?table=crm_followups')).json();
- el.innerHTML=(fus||[]).map(function(f){return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600">'+esc(f.name)+'</td><td>'+new Date(f.time).toLocaleString('en-IN')+'</td><td>'+esc(f.agent||'')+'</td><td>'+esc((f.note||'').replace(/ \[reminded:[^\]]*\]/,''))+'</td><td>'+(f.done?'Done':'Pending')+'</td></tr>';}).join('')
+ el.innerHTML=(fus||[]).map(function(f){return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600">'+esc(f.name)+'</td><td>'+fuDisplay(f.time)+' IST'+'</td><td>'+esc(f.agent||'')+'</td><td>'+esc((f.note||'').replace(/ \[(reminded|escalated):[^\]]*\]/g,''))+'</td><td>'+(f.done?'Done':'Pending')+'</td></tr>';}).join('')
  ||'<tr><td colspan="5" style="padding:16px;color:#6b7280">No follow-ups yet.</td></tr>';}
 document.addEventListener('DOMContentLoaded',function(){
  var host=document.getElementById('metaCampaignsPanel');if(!host||document.getElementById('metaFuPanel'))return;
@@ -723,9 +811,9 @@ async function editFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin'){aler
  var fus=await (await fetch('/api/db?table=crm_followups')).json();var f=fus.find(function(x){return x.id===id;});if(!f)return;
  var note=prompt('Follow-up note',f.note||'');if(note===null)return;
  var agent=prompt('Assigned agent',f.agent||'');if(agent===null)return;
- var time=prompt('Follow-up time (YYYY-MM-DDTHH:MM)',String(f.time).slice(0,16));if(time===null)return;
+ var time=prompt('Follow-up time IST (YYYY-MM-DDTHH:MM)',fuLocalInput(f.time));if(time===null)return;
  await fetch('/api/db?table=crm_followups&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({note:note,agent:agent,time:new Date(time).toISOString()})});if(typeof clearFuAlert==='function')clearFuAlert(id);renderFuTab();syncDashboard();}
+ body:JSON.stringify({note:note,agent:agent,time:fuLocalToISO(time)})});if(typeof clearFuAlert==='function')clearFuAlert(id);renderFuTab();syncDashboard();}
 async function deleteFuTab(id){if(localStorage.getItem('pwc_role')!=='Admin')return;
  if(!confirm('Delete this follow-up?'))return;
  var r=await fetch('/api/db?table=crm_followups&id='+id,{method:'DELETE'});
@@ -798,27 +886,27 @@ async function renderReport(){var el=document.getElementById('reportBox');if(!el
 document.addEventListener('DOMContentLoaded',renderReport);
 </script>
 
-<!-- builder-20261226 colour compact: new green, old yellow (existing), missed red, done green; compact follow-up column. No pivot/graphs: none existed in local code. -->
+<!-- builder-20261226 colour compact + 2027-01-01 analytics dashboard: pivot tables, graphs, colour coding (see #analytics). -->
 <style>
 #followups{max-width:540px;padding:14px}
 #followups h3{font-size:16px;margin:0 0 4px}
 #fuList{max-height:320px;overflow-y:auto}
 #fuList>div{padding:6px 8px!important;font-size:12.5px!important;margin-bottom:5px!important}
-#subNew{background:#dcfce7;color:#166534}
+#subNew{background:#dbeafe;color:#1e40af}
 @media(max-width:700px){#followups{max-width:100%}}
 </style>
 <script>
 (function(){
- var GREEN='#dcfce7',RED='#fee2e2';
+ var GREEN='#dcfce7',RED='#fee2e2',BLUE='#dbeafe';
  function paintRows(sel,statusIdx){
    document.querySelectorAll(sel).forEach(function(tr){
      var cells=tr.querySelectorAll('td'); if(!cells.length)return;
      var st=statusIdx>=0&&cells[statusIdx]?cells[statusIdx].textContent.trim():'';
-     if(st==='New')tr.style.background=GREEN;
+     if(st==='New'||st.indexOf('● New')===0)tr.style.background=BLUE;
    });
  }
  var _rnl=renderNewLeads;
- renderNewLeads=function(){_rnl();document.querySelectorAll('#nlRows tr').forEach(function(tr){if(tr.querySelector('td'))tr.style.background=GREEN;});};
+ renderNewLeads=function(){_rnl();document.querySelectorAll('#nlRows tr').forEach(function(tr){if(tr.querySelector('td'))tr.style.background=BLUE;});};
  var _ral=renderAllLeads;
  renderAllLeads=function(){_ral();paintRows('#allRows tr',4);};
  var _rde=renderDashboardExtras;
@@ -826,17 +914,640 @@ document.addEventListener('DOMContentLoaded',renderReport);
  var _rfu=renderFu;
  renderFu=function(){_rfu();var f=fuData();var now=Date.now();
    document.querySelectorAll('#fuList>div').forEach(function(d,i){var x=f[i];if(!x)return;
-     d.style.background=x.done?GREEN:(new Date(x.time).getTime()<now?RED:'');});};
+  d.innerHTML=d.innerHTML.replace(/ \[(reminded|escalated):[^\]]*\]/g,'');
+     d.style.background=x.done?GREEN:(parseFuTime(x.time)<now?RED:'');});};
  renderFuTab=async function(){var el=document.getElementById('fuTabRows');if(!el)return;
    var fus=await (await fetch('/api/db?table=crm_followups')).json();var now=Date.now();
    var admin=localStorage.getItem('pwc_role')==='Admin';
    el.innerHTML=(fus||[]).map(function(f){
-     var missed=!f.done&&new Date(f.time).getTime()<now;
+     var missed=!f.done&&parseFuTime(f.time)<now;
      var bg=f.done?GREEN:(missed?RED:'');
      var label=f.done?'Done':(missed?'Missed':'Pending');
      var actions=admin?'<button class="btn" style="padding:4px 8px;font-size:12px" onclick="editFuTab('+f.id+')">Edit</button> <button class="btn" style="padding:4px 8px;font-size:12px" onclick="deleteFuTab('+f.id+')">Delete</button>':'';
-     return '<tr style="border-top:1px solid #eee;background:'+bg+'"><td style="padding:6px 8px;font-weight:600">'+esc(f.name)+'</td><td style="padding:6px 8px">'+new Date(f.time).toLocaleString('en-IN')+'</td><td style="padding:6px 8px">'+esc(f.agent||'')+'</td><td style="padding:6px 8px">'+esc((f.note||'').replace(/ \[reminded:[^\]]*\]/,''))+'</td><td style="padding:6px 8px">'+label+'</td><td style="padding:6px 8px;white-space:nowrap">'+actions+'</td></tr>';}).join('')
+     return '<tr style="border-top:1px solid #eee;background:'+bg+'"><td style="padding:6px 8px;font-weight:600">'+esc(f.name)+'</td><td style="padding:6px 8px">'+fuDisplay(f.time)+' IST'+'</td><td style="padding:6px 8px">'+esc(f.agent||'')+'</td><td style="padding:6px 8px">'+esc((f.note||'').replace(/ \[(reminded|escalated):[^\]]*\]/g,''))+'</td><td style="padding:6px 8px">'+label+'</td><td style="padding:6px 8px;white-space:nowrap">'+actions+'</td></tr>';}).join('')
    ||'<tr><td colspan="6" style="padding:16px;color:#6b7280">No follow-ups yet.</td></tr>';};
 })();
+</script>
+<!-- builder-20270101 UI: colour system + legend, repeating reminders, call log/disposition,
+     filters/sort, SLA + priority, duplicate warning, report pivots/bars, extra KPIs.
+     No schema change: priority is computed, call log/disposition append to lead notes. -->
+<style>
+.bdg{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px;border:1px solid;white-space:nowrap;line-height:1.5}
+.b-new{background:#dbeafe;color:#1e3a8a;border-color:#2563eb}
+.b-conv{background:#fef3c7;color:#78350f;border-color:#f59e0b}
+.b-prev{background:#ede9fe;color:#4c1d95;border-color:#7c3aed}
+.b-conf{background:#dcfce7;color:#14532d;border-color:#16a34a}
+.b-del{background:#d1fae5;color:#064e3b;border-color:#059669}
+.b-lost{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
+.b-pend{background:#dbeafe;color:#1e3a8a;border-color:#93c5fd}
+.b-over{background:#fee2e2;color:#7f1d1d;border-color:#ef4444}
+.b-soon{background:#fef3c7;color:#78350f;border-color:#f59e0b}
+.b-done{background:#dcfce7;color:#14532d;border-color:#22c55e}
+.b-hi{background:#fee2e2;color:#7f1d1d;border-color:#ef4444}
+.b-med{background:#fef3c7;color:#78350f;border-color:#f59e0b}
+.b-low{background:#f3f4f6;color:#374151;border-color:#d1d5db}
+.b-src{background:#eff6ff;color:#1e3a8a;border-color:#bfdbfe}
+.b-agent{background:#fdf2f8;color:#831843;border-color:#f9a8d4}
+.b-unass{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
+.legend{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#fff;border:1px solid #eee9fb;border-radius:14px;padding:10px 14px;margin:0 0 16px;font-size:12px;color:#374151}
+.legend b{margin-right:2px}
+.actbtn{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;padding:6px 11px;border-radius:9px;text-decoration:none;border:1px solid;cursor:pointer;font:inherit;background:#fff}
+.act-call{color:#14532d;border-color:#86efac;background:#f0fdf4}
+.act-wa{color:#065f46;border-color:#6ee7b7;background:#ecfdf5}
+.actbtn:hover{filter:brightness(.96)}
+.kpi{cursor:pointer}.kpi:hover{box-shadow:0 6px 28px rgba(76,29,149,.14)}
+.stage{border-top:5px solid #c4b5fd}
+.bar-row{display:grid;grid-template-columns:150px 1fr 90px;gap:10px;align-items:center;font-size:13px;margin:6px 0}
+.bar-track{background:#f3f0ff;border-radius:99px;height:14px;overflow:hidden}
+.bar-fill{height:100%;border-radius:99px;min-width:2px}
+.pivot{width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0 18px}
+.pivot th{text-align:left;color:#4b5563;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;padding:7px 8px;border-bottom:2px solid #e5e0f8}
+.pivot td{padding:7px 8px;border-bottom:1px solid #f0ecfb}
+@media(max-width:700px){.bar-row{grid-template-columns:105px 1fr 70px}}
+</style>
+<script>
+(function(){
+"use strict";
+/* ---------- helpers ---------- */
+function last10(p){return String(p||'').replace(/\D/g,'').slice(-10);}
+function normPhone(p){var d=last10(p);return d.length===10?'+91'+d:'';}
+function waLink(p){var n=normPhone(p);return n?'https://wa.me/'+n.slice(1):'';}
+function callBtn(p,label){var n=normPhone(p);return n?'<a class="actbtn act-call" href="tel:'+n+'" aria-label="Call customer">📞 '+(label||'Call')+'</a>':'';}
+function waBtn(p,label){var w=waLink(p);return w?'<a class="actbtn act-wa" target="_blank" rel="noopener" href="'+w+'" aria-label="WhatsApp customer">💬 '+(label||'WhatsApp')+'</a>':'';}
+var ST={ 'New':['b-new','● New'],'In Conversation':['b-conv','◐ In Conversation'],'Preview Sent':['b-prev','◑ Preview Sent'],
+ 'Order Confirmed':['b-conf','✓ Order Confirmed'],'Order confirm':['b-conf','✓ Order Confirmed'],
+ 'Delivered':['b-del','✓✓ Delivered'],'Lost':['b-lost','✕ Lost'],'Pending':['b-pend','◷ Pending'],
+ 'Open':['b-pend','◷ Open'],'Closed':['b-low','✓ Closed']};
+function statusBadge(s){var k=ST[s||'New']||['b-low','• '+(s||'New')];return '<span class="bdg '+k[0]+'">'+esc(k[1])+'</span>';}
+function sourceBadge(l){var s=l.source==='Meta'?(l.platform||'Meta Ads'):(l.source||'Manual');
+ var ic=/instagram/i.test(s)?'◎':/facebook|meta/i.test(s)?'f':/whats/i.test(s)?'💬':/shopify|website/i.test(s)?'🛍':'✎';
+ return '<span class="bdg b-src">'+ic+' '+esc(s)+'</span>';}
+function agentBadge(a){return a?'<span class="bdg b-agent">👤 '+esc(a)+'</span>':'<span class="bdg b-unass">⚠ Unassigned</span>';}
+function leadAgeH(l){var t=new Date(l.lead_date||l.created_at||'').getTime();return t?(Date.now()-t)/3600000:null;}
+function priority(l){var v=Number(l.value)||0,h=leadAgeH(l),st=l.status||'New';
+ if(st==='Delivered'||st==='Lost')return['b-low','▽ Low'];
+ if(v>=10000||(st==='New'&&h!==null&&h>48))return['b-hi','▲ High'];
+ if(v>=3000||(st==='New'&&h!==null&&h>12)||st==='Preview Sent')return['b-med','◆ Medium'];
+ return['b-low','▽ Low'];}
+function priBadge(l){var p=priority(l);return '<span class="bdg '+p[0]+'" title="Priority from order value, lead age and stage">'+p[1]+'</span>';}
+function slaBadge(l){if((l.status||'New')!=='New')return '';var h=leadAgeH(l);if(h===null)return '';
+ if(h>24)return '<span class="bdg b-over">⚠ SLA breach '+Math.floor(h/24)+'d</span>';
+ if(h>4)return '<span class="bdg b-soon">◷ Waiting '+Math.floor(h)+'h</span>';
+ return '<span class="bdg b-pend">✓ Fresh</span>';}
+function fuState(x){if(x.done)return['b-done','✓ Done','#dcfce7'];
+ var mins=(parseFuTime(x.time)-Date.now())/60000;
+ if(mins<0)return['b-over','⚠ Overdue '+Math.abs(Math.round(mins))+' min','#fee2e2'];
+ if(mins<=30)return['b-soon','⏰ Due in '+Math.max(1,Math.round(mins))+' min','#fef3c7'];
+ return['b-pend','◷ Scheduled',''];}
+window.__crmUI={normPhone:normPhone,waLink:waLink,statusBadge:statusBadge,priority:priority,fuState:fuState};
+
+/* ---------- legend (dashboard + leads) ---------- */
+function legendHTML(){return '<b>Colour guide:</b>'+statusBadge('New')+statusBadge('In Conversation')+statusBadge('Preview Sent')
+ +statusBadge('Order Confirmed')+statusBadge('Delivered')+statusBadge('Lost')
+ +'<span class="bdg b-over">⚠ Overdue</span><span class="bdg b-soon">⏰ Due soon</span>'
+ +'<span class="bdg b-hi">▲ High priority</span><span class="bdg b-unass">⚠ Unassigned</span>'
+ +'<span style="color:#6b7280">Colour is always paired with a label and symbol.</span>';}
+document.addEventListener('DOMContentLoaded',function(){
+ var kpis=document.querySelector('.kpis');
+ if(kpis&&!document.getElementById('crmLegend')){var d=document.createElement('div');d.id='crmLegend';d.className='legend';d.innerHTML=legendHTML();kpis.parentNode.insertBefore(d,kpis);}
+ /* KPI click-through */
+ var go=[["kpiLeads",function(){showView('metaleads');metaSub('all');}],
+         ["kpiChats",function(){showView('inbox');}],
+         ["kpiFu",function(){showView('metaleads');metaSub('followups');}],
+         ["kpiOrders",function(){showView('shopify');}]];
+ go.forEach(function(g){var e=document.getElementById(g[0]);if(e&&e.parentNode){e.parentNode.title='Open';e.parentNode.onclick=g[1];}});
+ /* extra KPI row */
+ if(kpis&&!document.getElementById('kpiExtra')){var x=document.createElement('div');x.id='kpiExtra';x.className='kpis';
+  x.innerHTML='<div class="kpi" style="border-top:5px solid #ef4444" onclick="showView(\'metaleads\');metaSub(\'followups\')"><div class="num" id="kpiOverdue" style="color:#b91c1c">0</div><div class="lbl">⚠ Overdue Follow-ups</div><div class="delta" id="deltaOverdue" style="color:#b91c1c">—</div></div>'
+  +'<div class="kpi" style="border-top:5px solid #f59e0b" onclick="showView(\'metaleads\');metaSub(\'all\')"><div class="num" id="kpiUnass" style="color:#92400e">0</div><div class="lbl">⚠ Unassigned Leads</div><div class="delta" id="deltaUnass" style="color:#92400e">—</div></div>'
+  +'<div class="kpi" style="border-top:5px solid #22c55e"><div class="num" id="kpiConv" style="color:#14532d">0%</div><div class="lbl">✓ Lead → Order Conversion</div><div class="delta" id="deltaConv">—</div></div>'
+  +'<div class="kpi" style="border-top:5px solid #3b82f6" onclick="showView(\'shopify\')"><div class="num" id="kpiAov" style="color:#1e3a8a">₹0</div><div class="lbl">🛍 Average Order Value</div><div class="delta" id="deltaAov" style="color:#1e3a8a">—</div></div>';
+  kpis.parentNode.insertBefore(x,kpis.nextSibling);}
+});
+
+/* ---------- All Leads: filters, sort, badges, call/WhatsApp ---------- */
+var _renderAll=renderAllLeads;
+renderAllLeads=function(){
+ var host=document.getElementById('metaAllPanel');
+ if(host&&!document.getElementById('allFilters')){
+  var f=document.createElement('div');f.id='allFilters';
+  f.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0';
+  f.innerHTML='<select id="allStatus" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All statuses</option>'
+   +['New','In Conversation','Preview Sent','Order Confirmed','Delivered','Lost'].map(function(s){return '<option>'+s+'</option>';}).join('')+'</select>'
+   +'<select id="allAgent" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All agents</option><option value="__none">⚠ Unassigned</option></select>'
+   +'<select id="allSource" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All sources</option><option>Meta</option><option>Manual</option><option>WhatsApp</option><option>Website</option></select>'
+   +'<select id="allSort" onchange="renderAllLeads()" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="value">Highest value</option><option value="name">Name A–Z</option></select>';
+  var cnt=document.getElementById('allCount');host.insertBefore(f,cnt);
+  var lg=document.createElement('div');lg.className='legend';lg.innerHTML=legendHTML();host.insertBefore(lg,f);
+  var th=host.querySelector('thead tr');
+  if(th)th.innerHTML='<th style="padding:8px">Lead</th><th>Date</th><th>Phone</th><th>Source</th><th>Status</th><th>Priority / SLA</th><th>Assigned Agent</th><th>Contact</th>';
+ }
+ var ag=document.getElementById('allAgent');
+ if(ag){var cur=ag.value,names=agentNames();
+  ag.innerHTML='<option value="">All agents</option><option value="__none">⚠ Unassigned</option>'+names.map(function(a){return '<option>'+esc(a)+'</option>';}).join('');
+  ag.value=cur;}
+ var el=document.getElementById('allRows');if(!el)return;
+ var q=(document.getElementById('allSearch').value||'').toLowerCase();
+ var st=(document.getElementById('allStatus')||{}).value||'',av=ag?ag.value:'',
+     sv=(document.getElementById('allSource')||{}).value||'',so=(document.getElementById('allSort')||{}).value||'new';
+ var rows=ALL_LEADS.filter(function(l){
+  return (!q||(l.name+' '+l.phone+' '+(l.source||'')+' '+(l.agent||'')+' '+(l.status||'New')).toLowerCase().includes(q))
+   &&(!st||(l.status||'New')===st)
+   &&(!av||(av==='__none'?!l.agent:l.agent===av))
+   &&(!sv||(l.source||'Manual')===sv||(sv==='Meta'&&l.source==='Meta'));});
+ rows.sort(function(a,b){return so==='old'?String(a.lead_date||'').localeCompare(String(b.lead_date||''))
+  :so==='value'?(Number(b.value)||0)-(Number(a.value)||0)
+  :so==='name'?String(a.name).localeCompare(String(b.name))
+  :String(b.lead_date||'').localeCompare(String(a.lead_date||''))||b.id-a.id;});
+ document.getElementById('allCount').textContent=rows.length+' leads (Meta + New)';
+ el.innerHTML=rows.map(function(l){
+  var opts='<option value="">Unassigned</option>'+agentNames().map(function(a){return '<option '+(l.agent===a?'selected':'')+'>'+esc(a)+'</option>';}).join('');
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px;font-weight:600;cursor:pointer" onclick="leadEdit('+l.id+')">'+esc(l.name)+'</td>'
+  +'<td>'+esc(l.lead_date||'')+'</td><td>'+esc(l.phone)+'</td><td>'+sourceBadge(l)+'</td><td>'+statusBadge(l.status)+'</td>'
+  +'<td>'+priBadge(l)+' '+slaBadge(l)+'</td>'
+  +'<td><select onchange="assignLead('+l.id+',this.value)" '+(can('assign_agent')?'':'disabled')+' style="padding:6px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+opts+'</select></td>'
+  +'<td style="white-space:nowrap">'+callBtn(l.phone)+' '+waBtn(l.phone,'WA')+'</td></tr>';}).join('')
+  ||'<tr><td colspan="8" style="padding:16px;color:#6b7280">No leads match these filters.</td></tr>';
+};
+
+/* ---------- dashboard extras: badges + stage colours + extra KPIs ---------- */
+var _rde2=renderDashboardExtras;
+renderDashboardExtras=function(leads,users){_rde2(leads,users);
+ var cols={'New':'#2563eb','In Conversation':'#f59e0b','Preview Sent':'#7c3aed','Order Confirmed':'#16a34a','Delivered':'#065f46'};
+ document.querySelectorAll('#pipeBox .stage').forEach(function(s){
+  var t=(s.querySelector('span')||{}).textContent||'';
+  Object.keys(cols).forEach(function(k){if(t.toLowerCase()===k.toLowerCase())s.style.borderTopColor=cols[k];});});
+ var rec=document.getElementById('recentLeads');
+ if(rec)rec.innerHTML=leads.slice().sort(function(a,b){return b.id-a.id;}).slice(0,8).map(function(l){
+  return '<tr><td style="font-weight:600;cursor:pointer" onclick="showView(\'metaleads\');metaSub(\'all\')">'+esc(l.name)+'</td><td>'+sourceBadge(l)+'</td><td>'+esc(l.requirement||'-')+'</td><td>'+agentBadge(l.agent)+'</td><td>'+statusBadge(l.status)+' '+slaBadge(l)+'</td><td>'+(l.value?'₹'+Number(l.value).toLocaleString('en-IN'):'-')+'</td></tr>';}).join('')
+  ||'<tr><td colspan="6" class="empty">No leads yet.</td></tr>';
+ var now=Date.now(),fus=(typeof fuData==='function')?fuData():[];
+ var set=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
+ var overdueN=fus.filter(function(f){return !f.done&&parseFuTime(f.time)<now;}).length;
+ var pendingN=fus.filter(function(f){return !f.done;}).length;
+ set('kpiOverdue',overdueN);set('deltaOverdue','of '+pendingN+' pending follow-ups');
+ var active=leads.filter(function(l){return (l.status||'New')!=='Delivered'&&(l.status||'New')!=='Lost';});
+ set('kpiUnass',active.filter(function(l){return !l.agent;}).length);
+ set('deltaUnass','of '+active.length+' active leads');
+ var won=leads.filter(function(l){return l.status==='Order Confirmed'||l.status==='Delivered';}).length;
+ set('kpiConv',leads.length?Math.round(won/leads.length*100)+'%':'0%');
+ set('deltaConv',won+' won of '+leads.length+' leads');
+ var ord=(typeof SHOP!=='undefined')?SHOP.filter(function(o){return o.pay!=='VOIDED'&&o.pay!=='REFUNDED';}):[];
+ set('kpiAov',ord.length?'₹'+Math.round(ord.reduce(function(a,o){return a+(Number(o.amount)||0);},0)/ord.length).toLocaleString('en-IN'):'₹0');
+ set('deltaAov','across '+ord.length+' orders');
+};
+
+/* ---------- follow-up list: state badges, overdue/due-soon, call/WhatsApp ---------- */
+var _renderFu2=renderFu;
+renderFu=function(){_renderFu2();var f=fuData();
+ document.querySelectorAll('#fuList>div').forEach(function(d,i){var x=f[i];if(!x)return;
+  d.innerHTML=d.innerHTML.replace(/ \[(reminded|escalated):[^\]]*\]/g,'');
+  var s=fuState(x);d.style.background=s[2];d.style.borderLeft='5px solid '+(x.done?'#22c55e':s[0]==='b-over'?'#ef4444':s[0]==='b-soon'?'#f59e0b':'#93c5fd');
+  var sub=d.querySelector('div div');
+  if(sub&&!sub.querySelector('.bdg'))sub.innerHTML+=' <span class="bdg '+s[0]+'">'+s[1]+'</span>';
+  if(!x.done&&x.phone&&!d.querySelector('.actbtn')){
+   var span=document.createElement('span');span.style.cssText='display:flex;gap:5px';
+   span.innerHTML=callBtn(x.phone)+waBtn(x.phone,'WA');
+   var btn=d.querySelector('button');d.insertBefore(span,btn||null);}
+ });};
+var _renderFuTab2=renderFuTab;
+renderFuTab=async function(){await _renderFuTab2();
+ var fus=[];try{fus=await (await fetch('/api/db?table=crm_followups')).json();}catch(e){}
+ var map={};(fus||[]).forEach(function(f){map[f.name+'|'+f.time]=f;});
+ document.querySelectorAll('#fuTabRows tr').forEach(function(tr){
+  var cells=tr.querySelectorAll('td');if(cells.length<5)return;
+  var label=cells[4].textContent.trim();
+  cells[4].innerHTML=label==='Done'?'<span class="bdg b-done">✓ Done</span>'
+   :label==='Missed'?'<span class="bdg b-over">⚠ Missed / Overdue</span>'
+   :'<span class="bdg b-pend">◷ Pending</span>';});
+};
+
+/* ---------- reminders: repeat every 2 min until done, accurate text ---------- */
+checkFu=function(){
+ var now=Date.now(),rem=(+localStorage.getItem('pwc_remmin')||5)*60000,
+     escMs=(+localStorage.getItem('pwc_escmin')||10)*60000,REPEAT=120000;
+ var alerted=fuAlerted(),changed=false;
+ fuData().forEach(function(x){if(x.done)return;var t=parseFuTime(x.time);if(!t)return;
+  var k=fuKey(x);alerted[k]=alerted[k]||{};
+  var mine=!x.agent||x.agent===localStorage.getItem('pwc_user')||localStorage.getItem('pwc_role')==='Admin';
+  if(!mine)return;
+  if(t-now<=rem&&t-now>0&&(!alerted[k].rem||now-alerted[k].rem>=REPEAT)){
+   alerted[k].rem=now;changed=true;
+   showAlert('⏰ Reminder: '+x.agent+' follow-up with '+x.name+' in '+Math.max(1,Math.round((t-now)/60000))+' min. Call now.');}
+  if(now>=t&&now-t<=escMs&&(!alerted[k].due||now-alerted[k].due>=REPEAT)){
+   alerted[k].due=now;changed=true;
+   showAlert('📞 Follow-up due now: '+x.agent+' — '+x.name+'. Repeats every 2 minutes until Mark Done.');}
+  if(now-t>escMs&&(!alerted[k].esc||now-alerted[k].esc>=REPEAT)){
+   alerted[k].esc=now;changed=true;
+   showAlert('⚠ Admin Alert: '+x.agent+' missed follow-up with '+x.name+' ('+Math.round((now-t)/60000)+' min overdue).');}
+ });
+ if(changed)localStorage.setItem('pwc_fu_alerted',JSON.stringify(alerted));
+ if(typeof renderFu==='function')renderFu();
+};
+/* sound/vibration only when alerts are ON (fixes muted-but-beeping) */
+var _showAlertBase=showAlert;
+showAlert=function(m){if(typeof alertsOn==='function'&&!alertsOn())return;_showAlertBase(m);};
+
+/* ---------- duplicate warning on manual lead add ---------- */
+var _addNewLead=addNewLead;
+addNewLead=async function(){
+ var phone=document.getElementById('nlPhone').value,d=last10(phone);
+ if(d.length===10){var dup=(ALL_LEADS||[]).find(function(l){return last10(l.phone)===d;});
+  if(dup&&!confirm('⚠ Duplicate warning: '+dup.name+' ('+dup.phone+') already exists — status '+(dup.status||'New')+', agent '+(dup.agent||'Unassigned')+'.\nAdd another lead for the same number anyway?'))return;}
+ return _addNewLead();
+};
+
+/* ---------- lead detail: call, WhatsApp, disposition/call log, timeline ---------- */
+var _leadEdit=leadEdit;
+leadEdit=function(id){_leadEdit(id);
+ var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l)return;
+ var body=document.getElementById('metaModalBody');if(!body||document.getElementById('le_calllog'))return;
+ var head=body.querySelector('div');
+ if(head)head.innerHTML+='<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+statusBadge(l.status)+priBadge(l)+slaBadge(l)+sourceBadge(l)+agentBadge(l.agent)+'</div>';
+ var box=document.createElement('div');box.id='le_calllog';
+ box.style.cssText='border:1px solid #e7e1f8;border-radius:12px;padding:12px;margin:12px 0;background:#fbfaff';
+ var acts=String(l.notes||'').split('\n').filter(function(s){return /^\[/.test(s.trim());});
+ box.innerHTML='<b style="font-size:13.5px">📞 Call customer &amp; log outcome</b>'
+ +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">'+callBtn(l.phone,'Call '+esc(normPhone(l.phone)||l.phone))+waBtn(l.phone,'WhatsApp')+'</div>'
+ +'<div style="display:flex;gap:8px;flex-wrap:wrap"><select id="le_disp" style="flex:1;min-width:170px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">'
+ +['Connected — interested','Connected — price quoted','Connected — order confirmed','Not answered','Busy / call later','Callback requested','Wrong number','Not interested'].map(function(o){return '<option>'+o+'</option>';}).join('')
+ +'</select><button class="btn" onclick="logCall('+id+')">Save Call Log</button></div>'
+ +'<div style="color:#6b7280;font-size:12.5px;margin-top:8px">Saving adds a timestamped entry to Notes / activity timeline below. It does not unlock Mark Done — only a real WhatsApp reply does.</div>'
+ +(acts.length?'<div style="margin-top:10px"><b style="font-size:13px">Activity timeline</b>'+acts.slice().reverse().map(function(a){return '<div style="font-size:13px;padding:6px 0;border-bottom:1px solid #f0ecfb">• '+esc(a)+'</div>';}).join('')+'</div>':'');
+ var saveBtn=body.querySelector('button.btn');
+ if(saveBtn&&saveBtn.parentNode)saveBtn.parentNode.parentNode.insertBefore(box,saveBtn.parentNode);
+ else body.appendChild(box);
+};
+window.logCall=async function(id){
+ var l=ALL_LEADS.find(function(x){return x.id===id;});if(!l)return;
+ var disp=document.getElementById('le_disp').value;
+ var stamp=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+ var entry='['+stamp+'] Call: '+disp+' — by '+(localStorage.getItem('pwc_user')||'Team');
+ var notes=(l.notes?String(l.notes).replace(/\s+$/,'')+'\n':'')+entry;
+ var body={notes:notes};
+ if(disp==='Connected — order confirmed')body.status='Order Confirmed';
+ if(disp==='Not interested'||disp==='Wrong number')body.status='Lost';
+ var r=await fetch('/api/db?table=crm_leads&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!r.ok){alert('Call log could not save. Check connection and try again.');return;}
+ l.notes=notes;if(body.status)l.status=body.status;
+ var nf=document.getElementById('le_notes');if(nf)nf.value=notes;
+ var sf=document.getElementById('le_status');if(sf&&body.status)sf.value=body.status;
+ alert('Call logged: '+disp);
+ if(typeof loadLeadsDB==='function')loadLeadsDB();
+};
+
+/* ---------- Meta lead detail + order detail + chat panel: normalised phone actions ---------- */
+var _leadDetail=leadDetail;
+leadDetail=function(i){_leadDetail(i);var l=META_LEADS[i];if(!l)return;
+ var body=document.getElementById('metaModalBody');
+ var links=body.querySelectorAll('a.btn');
+ links.forEach(function(a){if(/wa\.me/.test(a.href))a.href=waLink(l.phone)||a.href;
+  if(/^tel:/.test(a.getAttribute('href')||''))a.href='tel:'+(normPhone(l.phone)||l.phone);});
+ var head=body.querySelector('div');
+ if(head)head.innerHTML+='<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'+statusBadge(l.status)+sourceBadge({source:'Meta',platform:l.platform})+agentBadge(l.agent)+'</div>';
+};
+var _shopDetail=shopDetail;
+shopDetail=function(i){_shopDetail(i);var o=SHOP[i];if(!o||!o.phone)return;
+ var b=document.getElementById('shopBody');
+ if(b&&!b.querySelector('.actbtn'))b.innerHTML+='<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">'+callBtn(o.phone,'Call customer')+waBtn(o.phone,'WhatsApp customer')+'</div>';
+};
+var _openChat=openChat;
+openChat=function(i){_openChat(i);var c=chats[i];if(!c)return;
+ var info=document.getElementById('custinfo');
+ if(info&&c.phone&&!info.querySelector('.actbtn')){
+  var d=document.createElement('div');d.style.cssText='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap';
+  d.innerHTML=callBtn(c.phone)+waBtn(c.phone,'WhatsApp');info.appendChild(d);}
+};
+
+/* ---------- Reports: pivots + bars (leads/orders/follow-ups/agents) ---------- */
+function pivot(title,rows,cols){
+ var max=Math.max(1,Math.max.apply(null,rows.map(function(r){return r[1];}).concat([0])));
+ var bars=rows.map(function(r){return '<div class="bar-row"><span>'+r[0]+'</span><span class="bar-track"><span class="bar-fill" style="display:block;width:'+Math.round(r[1]/max*100)+'%;background:'+(r[2]||'#7c3aed')+'"></span></span><b>'+r[1]+'</b></div>';}).join('');
+ var tbl='<table class="pivot"><tr>'+cols.map(function(c){return '<th>'+c+'</th>';}).join('')+'</tr>'
+  +rows.map(function(r){return '<tr>'+r[3].map(function(c){return '<td>'+c+'</td>';}).join('')+'</tr>';}).join('')+'</table>';
+ return '<h4 style="margin:18px 0 6px">'+title+'</h4>'+bars+tbl;
+}
+var _renderReport=renderReport;
+renderReport=async function(){await _renderReport();var el=document.getElementById('reportBox');if(!el)return;
+ try{
+  var leads=await (await fetch('/api/db?table=crm_leads')).json();
+  var orders=await (await fetch('/api/db?table=crm_orders')).json();
+  var fus=await (await fetch('/api/db?table=crm_followups')).json();
+  if(!Array.isArray(leads))return;orders=Array.isArray(orders)?orders:[];fus=Array.isArray(fus)?fus:[];
+  var grp=function(arr,key){var m={};arr.forEach(function(x){var k=key(x);m[k]=(m[k]||0)+1;});return m;};
+  var val=function(arr){return '₹'+arr.reduce(function(a,x){return a+(Number(x.value)||0);},0).toLocaleString('en-IN');};
+  var byStatus=grp(leads,function(l){return l.status||'New';});
+  var sCols={'New':'#2563eb','In Conversation':'#f59e0b','Preview Sent':'#7c3aed','Order Confirmed':'#16a34a','Delivered':'#065f46','Lost':'#ef4444'};
+  var html=pivot('Leads by stage (pipeline pivot)',
+   Object.keys(sCols).filter(function(s){return byStatus[s];}).map(function(s){
+    var sub=leads.filter(function(l){return (l.status||'New')===s;});
+    return [statusBadge(s),byStatus[s],sCols[s],[statusBadge(s),byStatus[s],val(sub)]];}),
+   ['Stage','Leads','Lead value']);
+  var bySource=grp(leads,function(l){return l.source==='Meta'?(l.platform||'Meta Ads'):(l.source||'Manual');});
+  html+=pivot('Leads by source',
+   Object.keys(bySource).sort(function(a,b){return bySource[b]-bySource[a];}).map(function(s){
+    var sub=leads.filter(function(l){return (l.source==='Meta'?(l.platform||'Meta Ads'):(l.source||'Manual'))===s;});
+    var won=sub.filter(function(l){return l.status==='Order Confirmed'||l.status==='Delivered';}).length;
+    return [esc(s),bySource[s],'#3b82f6',[esc(s),bySource[s],won,sub.length?Math.round(won/sub.length*100)+'%':'0%']];}),
+   ['Source','Leads','Orders won','Conversion']);
+  var byAgent=grp(leads,function(l){return l.agent||'Unassigned';});
+  html+=pivot('Agent performance',
+   Object.keys(byAgent).sort(function(a,b){return byAgent[b]-byAgent[a];}).map(function(a){
+    var sub=leads.filter(function(l){return (l.agent||'Unassigned')===a;});
+    var won=sub.filter(function(l){return l.status==='Order Confirmed'||l.status==='Delivered';}).length;
+    var fu=fus.filter(function(f){return f.agent===a;});
+    return [agentBadge(a==='Unassigned'?'':a),byAgent[a],a==='Unassigned'?'#ef4444':'#ec4899',
+     [agentBadge(a==='Unassigned'?'':a),byAgent[a],won,sub.length?Math.round(won/sub.length*100)+'%':'0%',
+      fu.filter(function(f){return f.done;}).length+' done / '+fu.filter(function(f){return !f.done;}).length+' pending']];}),
+   ['Agent','Leads','Orders won','Conversion','Follow-ups']);
+  var byPay=grp(orders,function(o){return o.payment||'—';});
+  html+=pivot('Shopify orders by payment',
+   Object.keys(byPay).map(function(p){var sub=orders.filter(function(o){return (o.payment||'—')===p;});
+    return [esc(p),byPay[p],p==='PAID'?'#22c55e':'#f59e0b',
+     [esc(p),byPay[p],'₹'+sub.reduce(function(a,o){return a+(Number(o.total)||0);},0).toLocaleString('en-IN')]];}),
+   ['Payment','Orders','Value']);
+  var now=Date.now();
+  html+=pivot('Follow-up health',[
+   ['<span class="bdg b-done">✓ Done</span>',fus.filter(function(f){return f.done;}).length,'#22c55e',['<span class="bdg b-done">✓ Done</span>',fus.filter(function(f){return f.done;}).length]],
+   ['<span class="bdg b-pend">◷ Pending</span>',fus.filter(function(f){return !f.done&&parseFuTime(f.time)>=now;}).length,'#3b82f6',['<span class="bdg b-pend">◷ Pending</span>',fus.filter(function(f){return !f.done&&parseFuTime(f.time)>=now;}).length]],
+   ['<span class="bdg b-over">⚠ Overdue</span>',fus.filter(function(f){return !f.done&&parseFuTime(f.time)<now;}).length,'#ef4444',['<span class="bdg b-over">⚠ Overdue</span>',fus.filter(function(f){return !f.done&&parseFuTime(f.time)<now;}).length]]
+  ],['State','Follow-ups']);
+  el.innerHTML+=html;
+ }catch(e){}
+};
+document.addEventListener('DOMContentLoaded',function(){setTimeout(function(){renderReport();checkFu();setInterval(checkFu,30000);},900);});
+})();
+</script>
+
+<script>
+/* Analytics dashboard (2027-01-01): graphs + pivot tables + colour coding.
+   Real CRM data only (/api/db, server-scoped: agents see only their leads,
+   orders/campaigns are admin-only and their boxes hide for agents).
+   No external chart library: pure CSS/SVG-style bars + conic-gradient donut,
+   so it works offline of any CDN and adds no dependency. */
+/*AN-CORE-START*/
+var AN_STATUS_COLORS={'New':'#2563eb','In Conversation':'#f59e0b','Preview Sent':'#7c3aed','Order Confirmed':'#16a34a','Delivered':'#065f46','Lost':'#dc2626'};
+var AN_PALETTE=['#5b21b6','#f59e0b','#059669','#2563eb','#ec4899','#0891b2','#dc2626','#65a30d','#9333ea','#0d9488'];
+var AN_STATUSES=['New','In Conversation','Preview Sent','Order Confirmed','Delivered','Lost'];
+function anTodayIST(){return new Date(Date.now()+19800000).toISOString().slice(0,10);}
+function anDay(v){return String(v||'').slice(0,10);}
+function anInRange(dateStr,days,today){
+  if(!days)return true;
+  var d=anDay(dateStr);if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return false;
+  var start=new Date(today+'T00:00:00Z');start.setUTCDate(start.getUTCDate()-(days-1));
+  return d>=start.toISOString().slice(0,10)&&d<=today;
+}
+function anSourceLabel(l){return l.source==='Meta'?(l.platform||'Meta'):(l.source||'Manual');}
+function anStatus(l){return l.status||'New';}
+function anIsConverted(l){var s=anStatus(l);return s==='Order Confirmed'||s==='Delivered';}
+function anCountBy(rows,keyFn){
+  var m={},order=[];
+  rows.forEach(function(r){var k=keyFn(r);if(!(k in m)){m[k]=0;order.push(k);}m[k]++;});
+  return order.map(function(k){return{label:k,count:m[k]};}).sort(function(a,b){return b.count-a.count;});
+}
+function anTrend(rows,dateFn,days,today,valueFn){
+  var n=days||30,out=[],byDay={};
+  for(var i=n-1;i>=0;i--){var d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-i);
+    var k=d.toISOString().slice(0,10);out.push({day:k,value:0});byDay[k]=out[out.length-1];}
+  rows.forEach(function(r){var k=anDay(dateFn(r));if(byDay[k])byDay[k].value+=valueFn?valueFn(r):1;});
+  return out;
+}
+function anPivotAgent(leads){
+  var statuses=AN_STATUSES.slice();
+  leads.forEach(function(l){var s=anStatus(l);if(statuses.indexOf(s)<0)statuses.push(s);});
+  var rows={};
+  leads.forEach(function(l){
+    var a=l.agent||'Unassigned';
+    if(!rows[a]){rows[a]={agent:a,total:0,converted:0,value:0,cells:{}};statuses.forEach(function(s){rows[a].cells[s]=0;});}
+    rows[a].cells[anStatus(l)]++;rows[a].total++;
+    if(anIsConverted(l))rows[a].converted++;
+    rows[a].value+=Number(l.value)||0;
+  });
+  var list=Object.keys(rows).map(function(k){return rows[k];})
+    .sort(function(a,b){return (a.agent==='Unassigned')-(b.agent==='Unassigned')||b.total-a.total;});
+  var totals={total:0,converted:0,value:0,cells:{}};
+  statuses.forEach(function(s){totals.cells[s]=0;});
+  list.forEach(function(r){totals.total+=r.total;totals.converted+=r.converted;totals.value+=r.value;
+    statuses.forEach(function(s){totals.cells[s]+=r.cells[s];});});
+  return{statuses:statuses,rows:list,totals:totals};
+}
+function anPivotSource(leads){
+  var rows={};
+  leads.forEach(function(l){
+    var s=anSourceLabel(l);
+    if(!rows[s])rows[s]={source:s,total:0,converted:0,lost:0,value:0};
+    rows[s].total++;if(anIsConverted(l))rows[s].converted++;
+    if(anStatus(l)==='Lost')rows[s].lost++;
+    rows[s].value+=Number(l.value)||0;
+  });
+  return Object.keys(rows).map(function(k){return rows[k];}).sort(function(a,b){return b.total-a.total;});
+}
+function anPct(n,d){return d?Math.round(n*1000/d)/10:0;}
+function anMoney(n){return '₹'+Math.round(Number(n)||0).toLocaleString('en-IN');}
+/*AN-CORE-END*/
+
+var AN={days:30,leads:[],orders:null,followups:[],campaigns:null,loaded:false};
+function anSetRange(days,btn){
+  AN.days=days;
+  document.querySelectorAll('#anRange button').forEach(function(b){b.classList.toggle('on',Number(b.dataset.days)===days);});
+  anRender();
+}
+function anBars(series,color,fmt){
+  var max=Math.max.apply(null,series.map(function(x){return x.value;}).concat([1]));
+  var step=series.length>14?5:(series.length>7?2:1);
+  var bars=series.map(function(x,i){
+    var h=Math.max(2,Math.round(x.value*100/max));
+    var lbl=(series.length<=14||i%step===0)&&x.value?'<i>'+fmt(x.value)+'</i>':'';
+    return '<div class="an-bar" title="'+x.day+': '+fmt(x.value)+'" style="height:'+h+'%;background:linear-gradient(180deg,'+color+'cc,'+color+')">'+lbl+'</div>';
+  }).join('');
+  var xs=series.map(function(x,i){
+    var t=(i%step===0||i===series.length-1)?x.day.slice(8)+'/'+x.day.slice(5,7):'';
+    return '<span>'+t+'</span>';
+  }).join('');
+  return '<div class="an-bars">'+bars+'</div><div class="an-x">'+xs+'</div>';
+}
+function anHBars(items){
+  var max=Math.max.apply(null,items.map(function(x){return x.value;}).concat([1]));
+  return items.map(function(x){
+    return '<div class="an-hbar"><span>'+esc(x.label)+'</span>'
+      +'<span class="track"><span class="fill" style="display:block;width:'+Math.max(1,Math.round(x.value*100/max))+'%;background:'+x.color+'"></span></span>'
+      +'<b>'+esc(x.text)+'</b></div>';
+  }).join('')||'<div class="an-empty">No data yet.</div>';
+}
+function anHeat(n,max){
+  if(!n)return '';
+  var a=0.10+0.65*(n/max);
+  return 'background:rgba(91,33,182,'+a.toFixed(2)+');color:'+(a>0.45?'#fff':'#2a0a5e')+';font-weight:700';
+}
+function anRender(){
+  var host=document.getElementById('analytics');if(!host||!AN.loaded)return;
+  var today=anTodayIST(),days=AN.days;
+  var leads=AN.leads.filter(function(l){return anInRange(l.lead_date,days,today);});
+  var orders=AN.orders?AN.orders.filter(function(o){return anInRange(o.order_date,days,today)&&o.payment!=='VOIDED'&&o.payment!=='REFUNDED';}):null;
+  var campaigns=AN.campaigns?AN.campaigns.filter(function(c){return anInRange(c.start_date,days,today);}):null;
+  var fus=AN.followups,now=Date.now();
+  var fuDone=fus.filter(function(f){return f.done;}).length;
+  var fuPending=fus.filter(function(f){return !f.done;});
+  var fuOverdue=fuPending.filter(function(f){return parseFuTime(f.time)<now;}).length;
+  var fuToday=fuPending.filter(function(f){return fuISTDay(f.time)===today;}).length;
+  var converted=leads.filter(anIsConverted).length;
+  var unassigned=leads.filter(function(l){return !l.agent;}).length;
+  var leadValue=leads.reduce(function(a,l){return a+(Number(l.value)||0);},0);
+  var orderValue=orders?orders.reduce(function(a,o){return a+(Number(o.total)||0);},0):null;
+
+  /* KPI strip */
+  var kpis=[
+    ['Leads',leads.length,'#2563eb',''],
+    ['Conversion',anPct(converted,leads.length)+'%','#16a34a',''],
+    ['Converted',converted,'#065f46',''],
+    ['Pipeline Value',anMoney(leadValue),'#f59e0b',''],
+    ['Unassigned',unassigned,unassigned?'#dc2626':'#16a34a',"showView('metaleads');metaSub('all')"],
+    ['Overdue Follow-ups',fuOverdue,fuOverdue?'#dc2626':'#16a34a',"showView('metaleads');metaSub('followups')"],
+    ['Pending Follow-ups',fuPending.length,'#2563eb',"showView('metaleads');metaSub('followups')"]
+  ];
+  if(orders){
+    kpis.push(['Order Value',anMoney(orderValue),'#059669',"showView('shopify')"]);
+    kpis.push(['Orders',orders.length,'#0891b2',"showView('shopify')"]);
+    kpis.push(['Avg Order',orders.length?anMoney(orderValue/orders.length):'₹0','#0d9488','']);
+  }
+  document.getElementById('anKpis').innerHTML=kpis.map(function(k){
+    return '<div class="an-kpi" style="border-top-color:'+k[2]+(k[3]?';cursor:pointer':'')+'"'
+      +(k[3]?' title="Open" onclick="'+k[3]+'"':'')+'><b style="color:'+k[2]+'">'+k[1]+'</b><span>'+k[0]+'</span></div>';
+  }).join('');
+
+  /* Trend + funnel */
+  document.getElementById('anTrendSub').textContent='New leads per day ('+(days?('last '+days+' day'+(days>1?'s':'')):'last 30 days')+')';
+  document.getElementById('anTrend').innerHTML=leads.length||days
+    ?anBars(anTrend(leads,function(l){return l.lead_date;},days===1?7:days,today),'#5b21b6',function(v){return v;})
+    :'<div class="an-empty">No leads in this range.</div>';
+  var byStatus=anCountBy(leads,anStatus);
+  var statusOrder=AN_STATUSES.concat(byStatus.map(function(x){return x.label;}).filter(function(s){return AN_STATUSES.indexOf(s)<0;}));
+  document.getElementById('anFunnel').innerHTML=anHBars(statusOrder.map(function(s){
+    var n=leads.filter(function(l){return anStatus(l)===s;}).length;
+    return{label:s,value:n,color:AN_STATUS_COLORS[s]||'#6b7280',text:n+' · '+anPct(n,leads.length)+'%'};
+  }).filter(function(x){return x.value>0||AN_STATUSES.indexOf(x.label)<5;}));
+
+  /* Source donut */
+  var bySource=anCountBy(leads,anSourceLabel);
+  if(bySource.length){
+    var acc=0,segs=bySource.map(function(x,i){
+      var from=acc;acc+=x.count*100/leads.length;
+      return AN_PALETTE[i%AN_PALETTE.length]+' '+from.toFixed(1)+'% '+acc.toFixed(1)+'%';
+    }).join(',');
+    document.getElementById('anSource').innerHTML='<div class="an-donutwrap">'
+      +'<div class="an-donut" style="background:conic-gradient('+segs+')"><div class="hole"><div>'+leads.length+'<small>LEADS</small></div></div></div>'
+      +'<div class="an-legend">'+bySource.map(function(x,i){
+        return '<div><i style="background:'+AN_PALETTE[i%AN_PALETTE.length]+'"></i>'+esc(x.label)
+          +' — <b>'+x.count+'</b> ('+anPct(x.count,leads.length)+'%)</div>';
+      }).join('')+'</div></div>';
+  }else{
+    document.getElementById('anSource').innerHTML='<div class="an-empty">No leads in this range.</div>';
+  }
+
+  /* Follow-up health (current state, all follow-ups) */
+  document.getElementById('anFu').innerHTML=anHBars([
+    {label:'Done',value:fuDone,color:'#16a34a',text:String(fuDone)},
+    {label:'Pending',value:fuPending.length,color:'#2563eb',text:String(fuPending.length)},
+    {label:'Due Today',value:fuToday,color:'#f59e0b',text:String(fuToday)},
+    {label:'Overdue',value:fuOverdue,color:'#dc2626',text:String(fuOverdue)}
+  ]);
+
+  /* Revenue (admin only) */
+  var revBox=document.getElementById('anRevenueBox');
+  if(orders){
+    revBox.style.display='';
+    document.getElementById('anRevenue').innerHTML=anBars(
+      anTrend(orders,function(o){return o.order_date;},days===1?7:days,today,function(o){return Number(o.total)||0;}),
+      '#059669',function(v){return v>=1000?'₹'+Math.round(v/1000)+'k':'₹'+v;});
+  }else{revBox.style.display='none';}
+
+  /* Agent leaderboard + pivot */
+  var piv=anPivotAgent(leads);
+  document.getElementById('anAgents').innerHTML=piv.rows.length?anHBars(piv.rows.map(function(r,i){
+    return{label:r.agent,value:r.total,color:r.agent==='Unassigned'?'#dc2626':AN_PALETTE[i%AN_PALETTE.length],
+      text:r.total+' · '+anPct(r.converted,r.total)+'%'};
+  })):'<div class="an-empty">No leads in this range.</div>';
+  var maxCell=Math.max.apply(null,piv.rows.reduce(function(a,r){return a.concat(piv.statuses.map(function(s){return r.cells[s];}));},[1]));
+  document.getElementById('anPivotAgent').innerHTML=piv.rows.length
+    ?'<table class="an-pivot"><thead><tr><th>Agent</th>'+piv.statuses.map(function(s){return '<th>'+esc(s)+'</th>';}).join('')
+      +'<th>Total</th><th>Conversion</th><th>Value</th></tr></thead><tbody>'
+      +piv.rows.map(function(r){
+        return '<tr><td>'+(r.agent==='Unassigned'?'<span class="an-pill" style="background:#fee2e2;color:#991b1b">Unassigned</span>':esc(r.agent))+'</td>'
+          +piv.statuses.map(function(s){return '<td style="'+anHeat(r.cells[s],maxCell)+'">'+(r.cells[s]||'—')+'</td>';}).join('')
+          +'<td><b>'+r.total+'</b></td><td>'+anPct(r.converted,r.total)+'%</td><td>'+anMoney(r.value)+'</td></tr>';
+      }).join('')
+      +'<tr class="tot"><td>All Agents</td>'+piv.statuses.map(function(s){return '<td>'+piv.totals.cells[s]+'</td>';}).join('')
+      +'<td>'+piv.totals.total+'</td><td>'+anPct(piv.totals.converted,piv.totals.total)+'%</td><td>'+anMoney(piv.totals.value)+'</td></tr>'
+      +'</tbody></table>'
+    :'<div class="an-empty">No leads in this range.</div>';
+
+  /* Source pivot */
+  var src=anPivotSource(leads);
+  document.getElementById('anPivotSource').innerHTML=src.length
+    ?'<table class="an-pivot"><thead><tr><th>Source</th><th>Leads</th><th>Share</th><th>Converted</th><th>Conversion</th><th>Lost</th><th>Value</th></tr></thead><tbody>'
+      +src.map(function(r,i){
+        var conv=anPct(r.converted,r.total);
+        return '<tr><td><i style="display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px;background:'+AN_PALETTE[i%AN_PALETTE.length]+'"></i>'+esc(r.source)+'</td>'
+          +'<td><b>'+r.total+'</b></td><td>'+anPct(r.total,leads.length)+'%</td><td>'+r.converted+'</td>'
+          +'<td><span class="an-pill" style="background:'+(conv>=20?'#dcfce7;color:#166534':conv>=5?'#fef3c7;color:#92400e':'#fee2e2;color:#991b1b')+'">'+conv+'%</span></td>'
+          +'<td>'+r.lost+'</td><td>'+anMoney(r.value)+'</td></tr>';
+      }).join('')+'</tbody></table>'
+    :'<div class="an-empty">No leads in this range.</div>';
+
+  /* Campaign pivot (admin only) */
+  var campBox=document.getElementById('anCampaignBox');
+  if(campaigns){
+    campBox.style.display='';
+    var rows=campaigns.slice().sort(function(a,b){return (Number(b.spent)||0)-(Number(a.spent)||0);});
+    var tSpent=rows.reduce(function(a,c){return a+(Number(c.spent)||0);},0);
+    var tClicks=rows.reduce(function(a,c){return a+(Number(c.clicks)||0);},0);
+    var tRes=rows.reduce(function(a,c){return a+(parseFloat(c.result)||0);},0);
+    document.getElementById('anPivotCampaign').innerHTML=rows.length
+      ?'<table class="an-pivot"><thead><tr><th>Campaign</th><th>Status</th><th>Views</th><th>Clicks</th><th>Results</th><th>Spent</th><th>Cost / Result</th></tr></thead><tbody>'
+        +rows.map(function(c){
+          var res=parseFloat(c.result)||0,spent=Number(c.spent)||0;
+          var cpr=res?spent/res:null;
+          var st=String(c.status||'').toUpperCase();
+          var pill=st==='ACTIVE'?'background:#dcfce7;color:#166534':st.indexOf('ERROR')>=0?'background:#fee2e2;color:#991b1b':'background:#fef3c7;color:#92400e';
+          return '<tr><td>'+esc(c.name)+'</td><td><span class="an-pill" style="'+pill+'">'+esc(c.status||'-')+'</span></td>'
+            +'<td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.clicks)||0).toLocaleString('en-IN')+'</td>'
+            +'<td>'+(res||'—')+'</td><td>'+anMoney(spent)+'</td>'
+            +'<td>'+(cpr===null?'—':'<span class="an-pill" style="background:'+(cpr<=30?'#dcfce7;color:#166534':cpr<=100?'#fef3c7;color:#92400e':'#fee2e2;color:#991b1b')+'">'+anMoney(cpr)+'</span>')+'</td></tr>';
+        }).join('')
+        +'<tr class="tot"><td>All Campaigns</td><td></td><td>'+rows.reduce(function(a,c){return a+(Number(c.views)||0);},0).toLocaleString('en-IN')
+        +'</td><td>'+tClicks.toLocaleString('en-IN')+'</td><td>'+(tRes||'—')+'</td><td>'+anMoney(tSpent)+'</td><td>'+(tRes?anMoney(tSpent/tRes):'—')+'</td></tr>'
+        +'</tbody></table>'
+      :'<div class="an-empty">No campaigns started in this range. Try All time.</div>';
+  }else{campBox.style.display='none';}
+
+  var upd=document.getElementById('anUpdated');
+  if(upd)upd.textContent='Updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+}
+async function anLoad(){
+  try{
+    var res=await Promise.all(['crm_leads','crm_orders','crm_followups','crm_campaigns'].map(function(t){
+      return fetch('/api/db?table='+t).then(function(r){return r.json();}).catch(function(){return null;});
+    }));
+    if(Array.isArray(res[0]))AN.leads=res[0];
+    AN.orders=Array.isArray(res[1])?res[1]:null;
+    if(Array.isArray(res[2]))AN.followups=res[2];
+    AN.campaigns=Array.isArray(res[3])?res[3]:null;
+    AN.loaded=true;anRender();
+  }catch(e){}
+}
+/* Colour status pills in Recent Leads to match the dashboard palette. */
+if(typeof renderDashboardExtras==='function'){
+  var _anRde=renderDashboardExtras;
+  renderDashboardExtras=function(leads,users){
+    _anRde(leads,users);
+    document.querySelectorAll('#recentLeads tr').forEach(function(tr){
+      var cells=tr.querySelectorAll('td');if(cells.length<5||cells[4].querySelector('.bdg,.an-pill'))return;
+      var st=cells[4].textContent.trim(),c=AN_STATUS_COLORS[st]||'#6b7280';
+      cells[4].innerHTML='<span class="an-pill" style="background:'+c+'22;color:'+c+'">'+esc(st)+'</span>';
+    });
+  };
+}
+document.addEventListener('DOMContentLoaded',function(){anLoad();setInterval(anLoad,60000);});
+
 </script>
 </body></html>

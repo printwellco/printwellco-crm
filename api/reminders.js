@@ -1,29 +1,76 @@
 export default async function handler(req, res) {
   // Fail closed: without CRON_SECRET set in Vercel env, send nothing (503) rather than run unauthenticated.
+  // Vercel Cron (vercel.json) sends Authorization: Bearer <CRON_SECRET> automatically,
+  // but the Hobby plan allows cron only once/day (daily safety net in vercel.json).
+  // The real 2-minute cadence must come from an external scheduler calling this
+  // endpoint with Authorization: Bearer <CRON_SECRET> or x-cron-secret header.
   if (!process.env.CRON_SECRET) return res.status(503).json({error:'CRON_SECRET not configured'});
   if (req.headers['x-cron-secret'] !== process.env.CRON_SECRET && req.headers.authorization !== 'Bearer ' + process.env.CRON_SECRET) return res.status(401).json({error:'unauthorized'});
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({error:'database not configured'});
+  if (!process.env.PHONE_NUMBER_ID || !process.env.WHATSAPP_TOKEN) return res.status(503).json({error:'WhatsApp sending not configured'});
   const base = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const H = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
   const users = await (await fetch(base + '/rest/v1/crm_users?select=*', { headers: H })).json();
   const fus = await (await fetch(base + '/rest/v1/crm_followups?select=*&done=eq.false', { headers: H })).json();
-  const now = Date.now(); let sent = 0;
-  for (const f of (fus || [])) {
-    const t = new Date(f.time).getTime();
-    if (!t || t - now > 5 * 60 * 1000 || now - t > 7 * 24 * 3600 * 1000) continue;
-    const m=(f.note||'').match(/\[reminded:([^\]]+)\]/); if(m && now-new Date(m[1]).getTime() < 110000) continue;
-    
-    const agent = (users || []).find(u => u.name === f.agent) || (users || []).find(u => u.role === 'Admin');
-    const phone = agent && agent.phone ? '91' + String(agent.phone).replace(/\D/g, '').slice(-10) : null;
-    if (!phone) continue;
+  const now = Date.now(); let sent = 0, escalated = 0;
+  const REMIND_BEFORE_MS = 5 * 60 * 1000;   // first reminder 5 minutes before
+  const ESCALATE_AFTER_MS = 10 * 60 * 1000; // missed by 10 minutes -> admin too
+  const REPEAT_MS = 110000;                 // repeat roughly every 2 minutes until done
+  const phoneOf = u => (u && u.phone ? '91' + String(u.phone).replace(/\D/g, '').slice(-10) : null);
+  // Follow-up times are stored as UTC ISO. Legacy naive values (no offset) are
+  // IST wall time (Asia/Kolkata, UTC+05:30) — this server runs in UTC, so a
+  // naive value must never be parsed as UTC or reminders fire 5.5 hours late.
+  const parseFuTime = v => {
+    let t = String(v || '');
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(t)) t += (t.length === 16 ? ':00' : '') + '+05:30';
+    const ms = Date.parse(t); return isNaN(ms) ? 0 : ms;
+  };
+  const fuTimeIST = v => { const ms = parseFuTime(v);
+    return ms ? new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' IST' : ''; };
+  const cleanNote = n => (n || '').replace(/ \[(reminded|escalated):[^\]]*\]/g, '');
+  async function sendWhatsApp(phone, body) {
     const r = await fetch('https://graph.facebook.com/v21.0/' + process.env.PHONE_NUMBER_ID + '/messages', {
       method: 'POST', headers: { Authorization: 'Bearer ' + process.env.WHATSAPP_TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text',
-        text: { body: 'Follow-up Reminder (5 min): ' + f.name + '\n' + (f.note || '').replace(/ \[reminded:[^\]]*\]/,'') + '\nTime: ' + f.time + '\nOpen CRM: https://printwellco-crm.vercel.app' } })
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body } })
     });
-    if (r.ok) { sent++;
+    return r.ok;
+  }
+  for (const f of (fus || [])) {
+    const t = parseFuTime(f.time);
+    if (!t || t - now > REMIND_BEFORE_MS || now - t > 7 * 24 * 3600 * 1000) continue;
+    const agent = (users || []).find(u => u.name === f.agent) || (users || []).find(u => u.role === 'Admin');
+    const admin = (users || []).find(u => u.role === 'Admin');
+    const mins = Math.round((t - now) / 60000);
+    const when = mins > 0 ? 'in ' + mins + ' min' : mins === 0 ? 'now' : Math.abs(mins) + ' min overdue';
+    const markers = [];
+    // Agent reminder: 5 min before, then repeats every ~2 min until Mark Done.
+    const m = (f.note || '').match(/\[reminded:([^\]]+)\]/);
+    if (!(m && now - new Date(m[1]).getTime() < REPEAT_MS)) {
+      const phone = phoneOf(agent);
+      if (phone && await sendWhatsApp(phone,
+        'Follow-up Reminder (' + when + '): ' + f.name + '\n' + cleanNote(f.note) +
+        '\nTime: ' + fuTimeIST(f.time) + '\nOpen CRM: https://printwellco-crm.vercel.app')) {
+        sent++; markers.push('[reminded:' + new Date().toISOString() + ']');
+      }
+    }
+    // Admin escalation: missed by more than 10 minutes, repeats every ~2 min
+    // until done. Skipped when the agent already is the admin (no double send).
+    if (now - t > ESCALATE_AFTER_MS && admin && (!agent || admin.id !== agent.id)) {
+      const e = (f.note || '').match(/\[escalated:([^\]]+)\]/);
+      if (!(e && now - new Date(e[1]).getTime() < REPEAT_MS)) {
+        const phone = phoneOf(admin);
+        if (phone && await sendWhatsApp(phone,
+          'Admin Alert: ' + (f.agent || 'Agent') + ' missed follow-up with ' + f.name +
+          ' (' + Math.abs(mins) + ' min overdue)\n' + cleanNote(f.note) +
+          '\nOpen CRM: https://printwellco-crm.vercel.app')) {
+          escalated++; markers.push('[escalated:' + new Date().toISOString() + ']');
+        }
+      }
+    }
+    if (markers.length) {
       await fetch(base + '/rest/v1/crm_followups?id=eq.' + f.id, { method: 'PATCH', headers: H,
-        body: JSON.stringify({ note: (f.note || '').replace(/ \[reminded:[^\]]*\]/,'') + ' [reminded:' + new Date().toISOString() + ']' }) });
+        body: JSON.stringify({ note: cleanNote(f.note) + ' ' + markers.join(' ') }) });
     }
   }
-  return res.status(200).json({ sent });
+  return res.status(200).json({ sent, escalated });
 }
