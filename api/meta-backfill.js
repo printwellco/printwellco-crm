@@ -19,14 +19,28 @@ import {
 export default async function handler(req, res) {
   const session = readSession(req);
   if (!session) return res.status(401).json({ error: 'Not signed in.' });
-  if ((session.role !== 'Admin' || session.preview)) return res.status(403).json({ error: 'Admin access required.' });
   const body = req.body || {};
+  // Auto-sync (Tarun 2 Jan: Meta leads every 30s): signed-in CRM polls this
+  // for the hoodie lead form only; server throttles Graph pulls to 25s and
+  // dedupe makes repeats safe. Manual import/diagnose stay Admin-only.
+  const AUTO_FORM_ID = '4274969532802667';
+  const auto = body.auto === true && String(body.form_id || '') === AUTO_FORM_ID &&
+    body.diagnose !== true && !(req.query && (req.query.diagnose === '1' || req.query.diagnose === 'true')) &&
+    !(Array.isArray(body.leadgen_ids) && body.leadgen_ids.length);
+  if (auto && session.preview) return res.status(403).json({ error: 'Not available in preview.' });
+  if (!auto && (session.role !== 'Admin' || session.preview)) return res.status(403).json({ error: 'Admin access required.' });
   const query = req.query || {};
   const diagnose = body.diagnose === true || query.diagnose === '1' || query.diagnose === 'true';
   if (req.method !== 'POST' && !(diagnose && req.method === 'GET')) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
-  if (rateLimited(req, (diagnose ? 'meta-diagnose:' : 'meta-backfill:') + session.uid,
+  if (auto) {
+    if (rateLimited(req, 'meta-auto:' + session.uid, 4, 60 * 1000)) return tooMany(res);
+    if (globalThis.__metaAutoLast && Date.now() - globalThis.__metaAutoLast < 25000) {
+      return res.status(200).json({ ok: true, auto: true, throttled: true, inserted: 0 });
+    }
+    globalThis.__metaAutoLast = Date.now();
+  } else if (rateLimited(req, (diagnose ? 'meta-diagnose:' : 'meta-backfill:') + session.uid,
       diagnose ? 30 : 10, 60 * 60 * 1000)) return tooMany(res);
   if (!process.env.PAGE_ACCESS_TOKEN) {
     return res.status(503).json({ error: 'PAGE_ACCESS_TOKEN is not configured on the server.' });
@@ -85,14 +99,15 @@ export default async function handler(req, res) {
         });
       }
     } else if (form_id && /^\d{5,25}$/.test(String(form_id))) {
-      const r = await fetchFormLeads(form_id, resolved);
+      const r = await fetchFormLeads(form_id, resolved, auto ? { limit: 25 } : {});
       leads = r.leads;
       fetchMeta = { token_source: r.token_source, page_matched: r.page_matched };
       if (r.graph_error && !r.incomplete) {
         await audit(req, session, 'meta_backfill', 'crm_leads', String(form_id), {
           found: 0, ...fetchMeta, graph_error_code: r.graph_error.code,
         });
-        return res.status(502).json({
+        return res.status(auto ? 200 : 502).json({
+          ok: false, auto: !!auto,
           error: 'Meta lead fetch failed (HTTP ' + (r.graph_error.http_status || 0) + ').',
           graph_error: r.graph_error,
           hint: r.hint,

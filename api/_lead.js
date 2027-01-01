@@ -29,9 +29,9 @@ export async function pickAgent() {
   }
   if (agents.length === 1) return agents[0].name;
   const last = await sb('crm_leads?select=agent,source,created_by&order=id.desc&limit=50');
-  const AUTO_SOURCES = ['Meta', 'WhatsApp', 'Facebook', 'Instagram'];
+  const AUTO_SOURCES = ['Meta', 'WhatsApp', 'Facebook', 'Instagram', 'Abandoned Cart'];
   const lastRow = (Array.isArray(last.body) ? last.body : [])
-    .find(l => l.created_by === 'meta' || AUTO_SOURCES.includes(l.source));
+    .find(l => l.created_by === 'meta' || l.created_by === 'system' || AUTO_SOURCES.includes(l.source));
   const lastAgent = lastRow ? lastRow.agent : null;
   const idx = agents.findIndex(u => u.name === lastAgent);
   return agents[(idx + 1) % agents.length].name; // idx -1 (none/unknown) -> first agent
@@ -188,6 +188,15 @@ async function graphGet(path, token, secrets = []) {
 // Cache only a successful Page match (warm serverless reuse); keyed by a
 // hash of the raw token + Page id so a rotated token never hits a stale entry.
 let pageTokenCache = null;
+// Print Well Co. Page: profile id 61588951273873 (facebook.com URL) vs real
+// Page id 1117997291399992 (/me/accounts). META_PAGE_ID was set to the
+// profile id, so the Page-token match always failed and lead fetch used the
+// raw token -> Graph 100/33. Accept either id for this Page.
+const PAGE_ID_ALIASES = { '61588951273873': '1117997291399992', '1117997291399992': '61588951273873' };
+export function pageIdCandidates(pageId) {
+  const id = String(pageId || '');
+  return PAGE_ID_ALIASES[id] ? [id, PAGE_ID_ALIASES[id]] : [id];
+}
 export function clearPageTokenCache() { pageTokenCache = null; }
 
 export async function resolvePageAccessToken(options = {}) {
@@ -204,7 +213,8 @@ export async function resolvePageAccessToken(options = {}) {
   const acc = await graphGet('/me/accounts?fields=id,name,access_token,tasks&limit=100', raw);
   if (!acc.ok) return { ...base, page_matched: false, accounts_error: acc.error };
   const pages = Array.isArray(acc.body && acc.body.data) ? acc.body.data : [];
-  const match = pages.find(p => String(p.id) === String(pageId) && p.access_token);
+  const candidates = pageIdCandidates(pageId);
+  const match = pages.find(p => candidates.includes(String(p.id)) && p.access_token);
   const value = {
     token: match ? match.access_token : raw,
     source: match ? 'page' : 'raw',
@@ -245,7 +255,8 @@ export async function fetchGraphLead(leadgenId) {
 // All leads for one Instant Form (max 5 pages x 100). On a mid-paging
 // failure the leads already fetched are returned with incomplete:true so
 // the caller can import them (dedupe-safe) instead of losing the page.
-export async function fetchFormLeads(formId, resolved) {
+export async function fetchFormLeads(formId, resolved, options = {}) {
+  const pageLimit = Math.min(100, Math.max(1, Number(options.limit) || 100));
   const r0 = resolved || await resolvePageAccessToken();
   const out = { leads: [], token_source: r0.source, page_matched: r0.page_matched,
     accounts_error: r0.accounts_error || null, graph_error: null, hint: null, incomplete: false };
@@ -256,11 +267,11 @@ export async function fetchFormLeads(formId, resolved) {
     return out;
   }
   let after = null;
-  for (let page = 0; page < 5; page++) {
+  for (let page = 0; page < (options.limit ? 1 : 5); page++) {
     // Rebuild paging URLs from the cursor instead of following paging.next,
     // which embeds the access token in the URL.
     const path = '/' + encodeURIComponent(formId) + '/leads?fields=' + LEAD_FIELDS +
-      '&limit=100' + (after ? '&after=' + encodeURIComponent(after) : '');
+      '&limit=' + pageLimit + (after ? '&after=' + encodeURIComponent(after) : '');
     const r = await graphGet(path, r0.token);
     if (!r.ok) {
       out.graph_error = r.error;

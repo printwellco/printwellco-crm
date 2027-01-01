@@ -41,8 +41,36 @@ function authorized(req) {
     secretMatches(req.headers && req.headers['x-cron-secret'], expected);
 }
 
+function nameFrom(v) {
+  if (!v) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'object') {
+    return String(v.name || [v.first_name, v.last_name].filter(Boolean).join(' ') || '').trim();
+  }
+  return '';
+}
 function cleanOrder(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  // Name mapping fix (Tarun 2 Jan: recent order showed, customer name blank):
+  // sync callers may send the name as name/customer_name/billing/shipping or
+  // a Shopify customer object instead of the CRM 'customer' field.
+  raw = { ...raw };
+  const custObj = raw.customer && typeof raw.customer === 'object' ? raw.customer : null;
+  if (!raw.email && custObj && custObj.email) raw.email = custObj.email;
+  if (!raw.phone && custObj && custObj.phone) raw.phone = custObj.phone;
+  if (!raw.phone && raw.shipping_address && typeof raw.shipping_address === 'object') raw.phone = raw.shipping_address.phone;
+  if (!raw.address && raw.shipping_address && typeof raw.shipping_address === 'object') {
+    const a = raw.shipping_address;
+    raw.address = [a.address1, a.address2, a.city, a.province, a.zip, a.country].filter(Boolean).join(', ');
+  }
+  if (!nameFrom(raw.customer)) {
+    raw.customer = nameFrom(raw.customer_name) || nameFrom(raw.customerName) ||
+      nameFrom(raw.billing_name) || nameFrom(raw.shipping_name) ||
+      nameFrom(raw.billing_address) || nameFrom(raw.shipping_address) ||
+      nameFrom(raw.customer) ||
+      (typeof raw.name === 'string' && !/^#/.test(raw.name.trim()) ? raw.name.trim() : '');
+  } else raw.customer = nameFrom(raw.customer);
+  if (!raw.order_no && typeof raw.name === 'string' && /^#/.test(raw.name.trim())) raw.order_no = raw.name.trim();
   const out = {};
   for (const f of FIELDS) {
     if (!Object.prototype.hasOwnProperty.call(raw, f)) continue;
@@ -62,7 +90,8 @@ function cleanOrder(raw) {
       }
       out.items = JSON.stringify(fitted);
     } else if (typeof v === 'string' || typeof v === 'number') {
-      out[f] = String(v).slice(0, MAX_LEN);
+      const str = String(v).slice(0, MAX_LEN);
+      if (str.trim() !== '' || f === 'order_no') out[f] = str;
     } else {
       return null; // objects/arrays never reach the database
     }

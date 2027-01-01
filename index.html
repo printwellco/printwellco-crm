@@ -673,10 +673,10 @@ document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRigh
 <script>
 async function loadDBAll(){try{
  var c=await (await fetch('/api/db?table=crm_campaigns')).json();
- if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent),result:x.result,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();}
+ if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent),result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
  if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
- return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer,email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
+ return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.name||x.customer_name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});
  if(typeof shopFilter==='function')shopFilter();}
 }catch(e){}}
 document.addEventListener('DOMContentLoaded',function(){loadDBAll();});
@@ -1560,7 +1560,18 @@ function anRender(){
   var campBox=document.getElementById('anCampaignBox');
   if(campaigns){
     campBox.style.display='';
-    var rows=campaigns.slice().sort(function(a,b){return (Number(b.spent)||0)-(Number(a.spent)||0);});
+    var leadCountByCampaign={};
+    (AN.leads||[]).forEach(function(l){var cn=String(l.campaign||'').trim().toLowerCase();if(cn)leadCountByCampaign[cn]=(leadCountByCampaign[cn]||0)+1;});
+    var campRows=campaigns.map(function(c){
+      var lc=leadCountByCampaign[String(c.name||'').trim().toLowerCase()]||0;
+      var res=Math.max(parseFloat(c.result)||0,lc);
+      return Object.assign({},c,{result:res||c.result});
+    });
+    Object.keys(leadCountByCampaign).forEach(function(cn){
+      if(!campRows.some(function(c){return String(c.name||'').trim().toLowerCase()===cn;}))
+        campRows.push({name:(AN.leads.find(function(l){return String(l.campaign||'').trim().toLowerCase()===cn;})||{}).campaign||cn,status:'Leads synced',views:0,clicks:0,spent:0,result:leadCountByCampaign[cn]});
+    });
+    var rows=campRows.slice().sort(function(a,b){return (Number(b.spent)||0)-(Number(a.spent)||0)||(parseFloat(b.result)||0)-(parseFloat(a.result)||0);});
     var tSpent=rows.reduce(function(a,c){return a+(Number(c.spent)||0);},0);
     var tClicks=rows.reduce(function(a,c){return a+(Number(c.clicks)||0);},0);
     var tRes=rows.reduce(function(a,c){return a+(parseFloat(c.result)||0);},0);
@@ -1609,7 +1620,7 @@ if(typeof renderDashboardExtras==='function'){
     });
   };
 }
-document.addEventListener('DOMContentLoaded',function(){anLoad();setInterval(anLoad,60000);});
+document.addEventListener('DOMContentLoaded',function(){anLoad();setInterval(anLoad,30000);});
 
 </script>
 
@@ -2021,5 +2032,25 @@ document.addEventListener('DOMContentLoaded',function(){
  loadReports();
  setInterval(function(){if(window._crmView==='reports')loadReports();},60000);
 });
+</script>
+
+<script>
+var _autoSyncBusy=false;
+async function autoSync30(){
+  if(_autoSyncBusy||document.hidden)return;
+  if(!localStorage.getItem('pwc_user'))return;
+  _autoSyncBusy=true;
+  try{
+    var r=await fetch('/api/meta-backfill',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({auto:true,form_id:'4274969532802667'})});
+    var j=await r.json().catch(function(){return{};});
+    if(j&&j.inserted>0&&typeof alertSound==='function')alertSound();
+    window._lastAutoSync={at:new Date().toISOString(),ok:!!(j&&j.ok!==false),inserted:(j&&j.inserted)||0,error:(j&&j.error)||null};
+  }catch(e){window._lastAutoSync={at:new Date().toISOString(),ok:false,error:String(e)};}
+  _autoSyncBusy=false;
+  if(typeof refreshAll==='function')refreshAll(true);
+}
+setInterval(autoSync30,30000);
+setTimeout(autoSync30,4000);
 </script>
 </body></html>
