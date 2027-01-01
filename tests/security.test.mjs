@@ -819,4 +819,67 @@ delete process.env.PREVIEW_TEMP_PASSWORD;
 delete process.env.PREVIEW_TEMP_LOGIN_UNTIL;
 console.log('PASS 25b preview session env-bound + agent/far-future/webhook fail-closed');
 
-console.log('ALL ACCEPTANCE TESTS PASSED (25 groups)');
+// 26) Shopify sync token endpoint: CRON_SECRET only, orders-only, dedupe
+const shopifySyncHandler = (await import('../api/shopify-sync.js')).default;
+process.env.CRON_SECRET = 'test-cron-secret-0123456789';
+let orderRows = [{ order_no: '#SE1030' }];
+route = (call) => {
+  if (call.url.includes('crm_orders') && call.method === 'GET') return { ok: true, status: 200, body: orderRows };
+  if (call.url.includes('crm_orders') && call.method === 'POST') {
+    orderRows.push({ order_no: call.body.order_no });
+    return { ok: true, status: 201, body: [{ id: 100 + orderRows.length, ...call.body }] };
+  }
+  return { ok: true, status: 201, body: [] }; // audit log
+};
+const syncAuth = { authorization: 'Bearer test-cron-secret-0123456789' };
+r = mockRes(); calls = [];
+await shopifySyncHandler({ method: 'GET', headers: {}, query: {} }, r);
+assert.equal(r.statusCode, 401, 'sync GET without token rejected');
+r = mockRes();
+await shopifySyncHandler({ method: 'GET', headers: { authorization: 'Bearer wrong' }, query: {} }, r);
+assert.equal(r.statusCode, 401, 'sync GET wrong token rejected');
+r = mockRes();
+await shopifySyncHandler({ method: 'GET', headers: syncAuth, query: {} }, r);
+assert.equal(r.statusCode, 200, 'sync GET with token ok');
+assert.deepEqual(r.body.orders, [{ order_no: '#SE1030' }], 'sync GET returns order numbers only');
+r = mockRes(); calls = [];
+await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
+  body: { orders: [
+    { order_no: '#SE1030', customer: 'Dup', total: 100 },
+    { order_no: '#SE1031', customer: 'New', total: '499', evil: 'x', pass_hash: 'y' },
+    { order_no: '#SE1031', customer: 'DupInBatch', total: 1 },
+  ] } }, r);
+assert.equal(r.statusCode, 200);
+assert.equal(r.body.inserted, 1, 'only the new order inserted');
+assert.equal(r.body.skipped, 2, 'existing + in-batch duplicates skipped');
+const insertedCall = calls.find(c => c.url.includes('crm_orders') && c.method === 'POST');
+assert.ok(insertedCall && !('evil' in insertedCall.body) && !('pass_hash' in insertedCall.body),
+  'field allowlist enforced');
+assert.equal(insertedCall.body.total, 499, 'total coerced to number');
+// Re-run inserts nothing (idempotent)
+r = mockRes();
+await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
+  body: { orders: [{ order_no: '#SE1031', total: 499 }] } }, r);
+assert.equal(r.body.inserted, 0, 're-run inserts nothing');
+// Invalid order / oversized batch rejected, nothing written
+r = mockRes(); calls = [];
+await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
+  body: { orders: [{ customer: 'No order no' }] } }, r);
+assert.equal(r.statusCode, 400, 'order without order_no rejected');
+r = mockRes();
+await shopifySyncHandler({ method: 'POST', headers: syncAuth, query: {},
+  body: { orders: Array.from({ length: 51 }, (_, i) => ({ order_no: '#X' + i })) } }, r);
+assert.equal(r.statusCode, 400, 'batch over 50 rejected');
+// Fail closed when secret unset; DELETE never allowed
+delete process.env.CRON_SECRET;
+r = mockRes();
+await shopifySyncHandler({ method: 'GET', headers: syncAuth, query: {} }, r);
+assert.equal(r.statusCode, 401, 'sync fails closed without CRON_SECRET');
+process.env.CRON_SECRET = 'test-cron-secret-0123456789';
+r = mockRes();
+await shopifySyncHandler({ method: 'DELETE', headers: syncAuth, query: {} }, r);
+assert.equal(r.statusCode, 405, 'sync endpoint has no delete');
+delete process.env.CRON_SECRET;
+console.log('PASS 26 shopify sync token endpoint: auth, dedupe, allowlist, fail-closed');
+
+console.log('ALL ACCEPTANCE TESTS PASSED (26 groups)');
