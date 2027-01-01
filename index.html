@@ -299,14 +299,16 @@ shopRender();</script>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0">
 <input id="metaSearch" placeholder="Search campaign…" oninput="renderMeta()" style="flex:1;min-width:160px;padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <select id="metaStatus" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All Status</option><option>ACTIVE</option><option>PAUSED</option><option>PAYMENT ERROR</option><option>ARCHIVED</option></select>
-<select id="metaSort" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="views">Highest Views</option><option value="spent">Highest Spend</option><option value="clicks">Highest Clicks</option><option value="date">Newest Date</option></select>
+<select id="metaSort" onchange="renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="views">Highest Views</option><option value="spent">Highest Spend</option><option value="clicks">Highest Clicks</option><option value="date">Newest Date</option><option value="roas">Highest ROAS</option><option value="cpc">Lowest CPC</option><option value="revenue">Highest Revenue</option></select>
 <select id="metaRange" onchange="datePresetChange('metaRange','metaFrom','metaTo',renderMeta)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
 <input id="metaFrom" type="date" onchange="document.getElementById('metaRange').value='custom';renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <input id="metaTo" type="date" onchange="document.getElementById('metaRange').value='custom';renderMeta()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 </div>
 <div id="metaTotals" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:14px 0"></div>
-<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th></tr></thead><tbody id="metaRows"></tbody></table></div>
-<p style="color:#6b7280;font-size:13px;margin-top:12px">Totals above are computed live from synced campaigns. Click any campaign for full detail and performance verdict.</p></div></div>
+<div id="metaSyncLabel" style="color:#6b7280;font-size:12.5px;margin:4px 0 10px">Auto-sync every 30 seconds</div>
+<div id="metaGraphs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px;margin:14px 0"></div>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:720px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Campaign</th><th>Date</th><th>Status</th><th>Views</th><th>Reach</th><th>Clicks</th><th>Results / Leads</th><th>Spent</th><th>Revenue</th><th>CPC</th><th>ROAS</th></tr></thead><tbody id="metaRows"></tbody></table></div>
+<p style="color:#6b7280;font-size:13px;margin-top:12px">Revenue is all-time converted CRM lead value (Order Confirmed + Delivered) by campaign. ROAS = Revenue / Spent. CPC = Spent / Clicks. Graphs and totals refresh automatically every 30 seconds. Click any campaign for full detail and performance verdict.</p></div></div>
 <div class="card" id="newleads" style="display:none"><h3>New Leads</h3><div class="sub">Leads from outside Meta — added by agents or auto-added by the assistant, assigned to an agent</div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0">
 <input id="nlName" placeholder="Customer name" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
@@ -573,20 +575,63 @@ document.querySelectorAll('input[type=password]').forEach(function(inp){
 </script>
 <script>
 var META_CAMPAIGNS=[];
+function metaRevenueByCampaign(){
+ var map=Object.create(null);var leads=(typeof ALL_LEADS!=='undefined'&&Array.isArray(ALL_LEADS))?ALL_LEADS:[];
+ leads.forEach(function(l){if(l.status!=='Order Confirmed'&&l.status!=='Delivered')return;
+  var k=String(l.campaign||'').trim().toLowerCase();if(!k)return;
+  map[k]=(map[k]||0)+(Number(l.value)||0);});
+ return map;
+}
+function metaEnrich(c,revMap){
+ var revenue=revMap[String(c.name||'').trim().toLowerCase()]||0;
+ var spent=Number(c.spent)||0,clicks=Number(c.clicks)||0;
+ return Object.assign({},c,{name:String(c.name||'Unnamed campaign'),date:String(c.date||''),status:String(c.status||''),views:Number(c.views)||0,reach:Number(c.reach)||0,clicks:clicks,spent:spent,revenue:revenue,res:parseFloat(c.result)||0,cpr:(parseFloat(c.result)>0&&spent>0)?(spent/parseFloat(c.result)).toFixed(2):null,cpc:clicks>0?spent/clicks:null,roas:spent>0?revenue/spent:null});
+}
+function metaBars(title,sub,rows,getVal,fmt,color){
+ var vals=rows.map(getVal).filter(function(v){return v!==null&&isFinite(v);});
+ var max=vals.length?Math.max.apply(null,vals):0;
+ var body=rows.slice(0,10).map(function(c){var v=getVal(c);
+  var w=(v!==null&&v>0&&max>0)?Math.max(2,Math.round(v/max*100)):0;
+  return '<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0" title="'+esc(c.name)+'">'+esc(c.name)+'</span><b>'+fmt(v,c)+'</b></div>'
+  +'<div style="height:10px;background:#ede9fe;border-radius:99px;overflow:hidden;margin-top:4px"><div style="height:100%;width:'+w+'%;background:'+color+';border-radius:99px"></div></div></div>';}).join('');
+ return '<div style="border:1px solid #e7e1f8;border-top:5px solid '+color+';border-radius:14px;padding:16px;background:#fff;min-width:0"><h4 style="margin:0 0 4px">'+title+'</h4><div style="color:#6b7280;font-size:12.5px;margin-bottom:8px">'+sub+'</div>'
+ +(body||'<p style="color:#6b7280;font-size:13px">No campaign data yet.</p>')
+ +(rows.length>10?'<div style="color:#6b7280;font-size:12px;margin-top:8px">Top 10 shown — use search/filter for others.</div>':'')+'</div>';
+}
 function renderMeta(){
  var q=(document.getElementById('metaSearch').value||'').toLowerCase(),st=document.getElementById('metaStatus').value,so=document.getElementById('metaSort').value,fr=document.getElementById('metaFrom').value,to=document.getElementById('metaTo').value;
- var rows=META_CAMPAIGNS.filter(function(c){return(!q||c.name.toLowerCase().includes(q))&&(!st||c.status===st)&&(!fr||c.date>=fr)&&(!to||c.date<=to);});
- rows.sort(function(a,b){return so==='date'?b.date.localeCompare(a.date):b[so]-a[so];});
- var t={views:0,reach:0,clicks:0,spent:0};rows.forEach(function(c){t.views+=c.views;t.reach+=c.reach;t.clicks+=c.clicks;t.spent+=c.spent;});
- document.getElementById('metaTotals').innerHTML=[['Campaigns',rows.length],['Views',t.views.toLocaleString('en-IN')],['Reach',t.reach.toLocaleString('en-IN')],['Clicks',t.clicks.toLocaleString('en-IN')],['Spent','₹'+t.spent.toFixed(2)]].map(function(x){return '<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:24px;font-weight:800">'+x[1]+'</div><div style="color:#6b7280;font-size:13px">'+x[0]+'</div></div>';}).join('');
- document.getElementById('metaRows').innerHTML=rows.map(function(c){return '<tr onclick="metaDetail('+META_CAMPAIGNS.indexOf(c)+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.clicks)||0).toLocaleString('en-IN')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td></tr>';}).join('')||'<tr><td colspan="8" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
+ var revMap=metaRevenueByCampaign();
+ var agg=Object.create(null),aggList=[];
+ META_CAMPAIGNS.forEach(function(c){var k=String(c.name||'Unnamed campaign').trim().toLowerCase();
+  if(!agg[k]){agg[k]=Object.assign({},c);aggList.push(agg[k]);}
+  else{var a=agg[k];a.views=(Number(a.views)||0)+(Number(c.views)||0);a.reach=(Number(a.reach)||0)+(Number(c.reach)||0);a.clicks=(Number(a.clicks)||0)+(Number(c.clicks)||0);a.spent=(Number(a.spent)||0)+(Number(c.spent)||0);a.result=(parseFloat(a.result)||0)+(parseFloat(c.result)||0);if(String(c.date||'')<String(a.date||''))a.date=c.date;if(c.status==='ACTIVE')a.status='ACTIVE';}});
+ var rows=aggList.map(function(c){return metaEnrich(c,revMap);}).filter(function(c){return(!q||c.name.toLowerCase().includes(q))&&(!st||c.status===st)&&(!fr||c.date>=fr)&&(!to||c.date<=to);});
+ rows.sort(function(a,b){
+  if(so==='date')return b.date.localeCompare(a.date);
+  if(so==='cpc'){if(a.cpc===null)return 1;if(b.cpc===null)return -1;return a.cpc-b.cpc;}
+  if(so==='roas')return (b.roas||0)-(a.roas||0);
+  return (Number(b[so])||0)-(Number(a[so])||0);});
+ var t={views:0,reach:0,clicks:0,spent:0,revenue:0,results:0};
+ rows.forEach(function(c){t.views+=c.views;t.reach+=c.reach;t.clicks+=c.clicks;t.spent+=c.spent;t.revenue+=c.revenue;t.results+=(parseFloat(c.result)||0);});
+ var avgCpc=t.clicks>0?t.spent/t.clicks:null,totalRoas=t.spent>0?t.revenue/t.spent:null;
+ document.getElementById('metaTotals').innerHTML=[['Campaigns',rows.length],['Views',t.views.toLocaleString('en-IN')],['Reach',t.reach.toLocaleString('en-IN')],['Clicks',t.clicks.toLocaleString('en-IN')],['Spent','₹'+t.spent.toFixed(2)],['Revenue (all time)','₹'+t.revenue.toLocaleString('en-IN')],['Avg CPC',avgCpc===null?'—':'₹'+avgCpc.toFixed(2)],['ROAS',totalRoas===null?'—':totalRoas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:12px;padding:16px"><div style="font-size:24px;font-weight:800">'+x[1]+'</div><div style="color:#6b7280;font-size:13px">'+x[0]+'</div></div>';}).join('');
+ var byRoas=rows.slice().sort(function(a,b){return (b.roas||0)-(a.roas||0);});
+ var byCpc=rows.slice().filter(function(c){return c.cpc!==null;}).sort(function(a,b){return a.cpc-b.cpc;});
+ var byPerf=rows.slice().sort(function(a,b){return b.revenue-a.revenue||b.spent-a.spent;});
+ document.getElementById('metaGraphs').innerHTML=
+  metaBars('ROAS by Campaign','Revenue / Spent — higher is better',byRoas,function(c){return c.roas;},function(v){return v===null?'—':v.toFixed(2)+'x';},'#16a34a')
+ +metaBars('CPC by Campaign','Spent / Clicks — lower is better',byCpc,function(c){return c.cpc;},function(v){return v===null?'—':'₹'+v.toFixed(2);},'#2563eb')
+ +metaBars('Performance by Campaign','Revenue bar · label Revenue / Spent',byPerf,function(c){return c.revenue;},function(v,c){return '₹'+Math.round(c.revenue).toLocaleString('en-IN')+' / ₹'+Math.round(c.spent).toLocaleString('en-IN');},'#7c3aed');
+ globalThis._metaRows=rows;document.getElementById('metaRows').innerHTML=rows.map(function(c,idx){
+  return '<tr onclick="metaDetailRow('+idx+')" style="border-top:1px solid #eee;cursor:pointer"><td style="padding:8px;font-weight:600">'+esc(c.name)+'</td><td>'+esc(c.date)+'</td><td>'+esc(c.status)+'</td><td>'+(Number(c.views)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.reach)||0).toLocaleString('en-IN')+'</td><td>'+(Number(c.clicks)||0).toLocaleString('en-IN')+'</td><td>'+esc(c.result||'—')+'</td><td>₹'+(Number(c.spent)||0).toFixed(2)+'</td><td>₹'+c.revenue.toLocaleString('en-IN')+'</td><td>'+(c.cpc===null?'—':'₹'+c.cpc.toFixed(2))+'</td><td>'+(c.roas===null?'—':c.roas.toFixed(2)+'x')+'</td></tr>';}).join('')||'<tr><td colspan="11" style="padding:16px;color:#6b7280">No campaigns match these filters.</td></tr>';
 }
 
-function metaDetail(i){var c=META_CAMPAIGNS[i];if(!c)return;
+function metaDetailRow(i){var c=(globalThis._metaRows||[])[i];if(c)metaDetail(c);}
+function metaDetail(i){var raw=(i&&typeof i==='object')?i:META_CAMPAIGNS[i];if(!raw)return;var c=(raw.revenue!==undefined&&raw.cpc!==undefined)?raw:metaEnrich(raw,metaRevenueByCampaign());
 var verdict=c.status==='PAYMENT ERROR'?'Payment error — campaign is switched ON but not delivering. Fix the payment method in Ads Manager.':(c.res>0&&c.cpr&&c.cpr<=30?'Performing well — low cost per result.':(c.spent>0&&c.res===0?'Spent with zero results — keep it paused.':'Paused / completed.'));
 var m=document.getElementById('metaModal');m.style.display='flex';
 document.getElementById('metaModalBody').innerHTML='<h3 style="margin:0 0 6px">'+esc(c.name)+'</h3><div style="color:#6b7280;font-size:13px">'+esc(c.date)+' | '+esc(c.status)+' | Budget '+esc(c.budget)+'</div>'
-+'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',(Number(c.views)||0).toLocaleString('en-IN')],['Reach',(Number(c.reach)||0).toLocaleString('en-IN')],['Clicks',(Number(c.clicks)||0).toLocaleString('en-IN')],['Spent','₹'+(Number(c.spent)||0).toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
++'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0">'+[['Views',(Number(c.views)||0).toLocaleString('en-IN')],['Reach',(Number(c.reach)||0).toLocaleString('en-IN')],['Clicks',(Number(c.clicks)||0).toLocaleString('en-IN')],['Spent','₹'+(Number(c.spent)||0).toLocaleString('en-IN')],['Results',c.result],['Cost / Result',c.cpr?'₹'+c.cpr:'-'],['Revenue','₹'+c.revenue.toLocaleString('en-IN')],['CPC',c.cpc===null?'—':'₹'+c.cpc.toFixed(2)],['ROAS',c.roas===null?'—':c.roas.toFixed(2)+'x']].map(function(x){return '<div style="background:#f5f3ff;border-radius:10px;padding:12px"><b>'+esc(x[1])+'</b><div style="color:#6b7280;font-size:12px">'+x[0]+'</div></div>';}).join('')+'</div>'
 +'<p style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:12px;font-size:14px">'+verdict+'</p>'
 +'<div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=4065868013678941&business_id=381426799044465">Open in Ads Manager (Pause / Activate)</a><button class="btn" onclick="document.getElementById(\'metaModal\').style.display=\'none\'">Close</button></div>';}
 
@@ -626,7 +671,7 @@ function myRights(){try{var us=JSON.parse(localStorage.getItem('pwc_users')||'[]
 function can(r){var R=myRights();return R.all||R[r];}
 async function loadLeadsDB(){try{var rows=await (await fetch('/api/db?table=crm_leads')).json();
  if(Array.isArray(rows)){ALL_LEADS=rows.sort(function(a,b){return String(b.lead_date||'').localeCompare(String(a.lead_date||''));});META_LEADS=rows.filter(function(l){return l.source==='Meta';}).map(function(l){return{id:l.id,date:l.lead_date||'',name:l.name,phone:l.phone,email:l.email,platform:l.platform,campaign:l.campaign,form:l.form,address:l.address,agent:l.agent,status:l.status,requirement:l.requirement,notes:l.notes,value:l.value};});
- renderLeads();renderNewLeads();}}catch(e){}}
+ renderLeads();renderNewLeads();if(typeof renderMeta==='function'&&document.getElementById('metaGraphs'))renderMeta();}}catch(e){}}
 function renderNewLeads(){var fr=(document.getElementById('nlFrom')||{}).value||'',to=(document.getElementById('nlTo')||{}).value||'';var rows=ALL_LEADS.filter(function(l){var d=String(l.lead_date||'').slice(0,10);return l.source!=='Meta'&&(!fr||d>=fr)&&(!to||d<=to);});
  var el=document.getElementById('nlRows');if(!el)return;
  document.getElementById('nlCount').textContent=rows.length+' new leads';
@@ -673,7 +718,7 @@ document.addEventListener('DOMContentLoaded',function(){loadLeadsDB();renderRigh
 <script>
 async function loadDBAll(){try{
  var c=await (await fetch('/api/db?table=crm_campaigns')).json();
- if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent),result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();}
+ if(Array.isArray(c)){META_CAMPAIGNS=c.map(function(x){return{name:x.name,date:x.start_date||'',status:x.status,views:Number(x.views)||0,reach:Number(x.reach)||0,clicks:Number(x.clicks)||0,spent:Number(x.spent)||0,result:x.result,res:parseFloat(x.result)||0,cpr:(parseFloat(x.result)>0&&Number(x.spent)>0)?(Number(x.spent)/parseFloat(x.result)).toFixed(2):null,budget:x.budget};});if(typeof renderMeta==='function')renderMeta();var sl=document.getElementById('metaSyncLabel');if(sl)sl.textContent='Auto-sync every 30 seconds · Last synced '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});}
  var o=await (await fetch('/api/db?table=crm_orders')).json();
  if(Array.isArray(o)){SHOP=o.map(function(x){var items=[];try{items=JSON.parse(x.items||'[]');}catch(e){}
  return{name:x.order_no,date:(x.order_date||'').slice(0,10),time:'',customer:x.customer||x.name||x.customer_name||'',email:x.email,phone:x.phone,amount:Number(x.total)||0,subtotal:Number(x.total)||0,shipping:0,tax:0,discount:0,pay:x.payment,ship:x.fulfilment,gateway:'',source:'Shopify',note:'',tags:'',shipAddr:x.address,billAddr:x.address,items:items,tracking:[]};});

@@ -296,3 +296,29 @@ ok(repBlock.includes('esc(r.reason') && repBlock.includes('esc(r.agentName'),
   'approval list escapes agent name and reason (stored XSS)');
 
 console.log('ALL UI TESTS PASSED (' + n + ' checks)');
+
+// Meta campaign ROAS/CPC/performance graphs (2027-01-02)
+ok(html.includes('ROAS by Campaign') && html.includes('CPC by Campaign') && html.includes('Performance by Campaign'), 'campaign ROAS CPC performance graphs present');
+ok(html.includes('metaRevenueByCampaign') && html.includes("Order Confirmed") && html.includes('roas:spent>0?revenue/spent:null'), 'ROAS from converted lead revenue / spent, honest null');
+ok(html.includes('cpc:clicks>0?spent/clicks:null'), 'CPC spent/clicks honest null');
+ok(html.includes('Auto-sync every 30 seconds') && html.includes('metaSyncLabel'), '30s auto-sync label');
+ok(html.includes('Highest ROAS') && html.includes('Lowest CPC'), 'ROAS CPC sort options');
+// Functional renderMeta: one campaign must not crash, ROAS/CPC computed
+{
+  const start=html.indexOf('function metaRevenueByCampaign()');
+  const end=html.indexOf('\nfunction metaDetail',start);
+  const code=html.slice(start,end);
+  const els={};['metaSearch','metaStatus','metaSort','metaFrom','metaTo','metaTotals','metaGraphs','metaRows'].forEach(id=>els[id]={value:id==='metaSort'?'roas':'',innerHTML:'',textContent:''});
+  const fn=new Function('document','META_CAMPAIGNS','ALL_LEADS','esc','els',code+';renderMeta();return els;');
+  const out=fn({getElementById:id=>els[id]},
+    [{name:'Hoodies',date:'2026-12-31',status:'ACTIVE',views:100,reach:80,clicks:10,spent:400,result:16},
+     {name:'Zero',date:'2027-01-01',status:'PAUSED',views:0,reach:0,clicks:0,spent:0,result:0}],
+    [{campaign:'Hoodies',status:'Order Confirmed',value:2000},{campaign:'Hoodies',status:'New',value:9999}],
+    x=>String(x==null?'':x),els);
+  ok(out.metaGraphs.innerHTML.includes('5.00x'),'functional ROAS 2000/400=5x');
+  ok(out.metaGraphs.innerHTML.includes('₹40.00'),'functional CPC 400/10=40');
+  ok(out.metaRows.innerHTML.includes('Hoodies'),'functional campaign table renders');
+}
+ok(html.includes("cpr:(parseFloat(c.result)>0&&spent>0)"),'aggregated cost/result recomputed');
+ok(html.includes('Revenue (all time)'),'revenue all-time label');
+ok(html.includes('Object.create(null)'),'proto-safe campaign maps');
