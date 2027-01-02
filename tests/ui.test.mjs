@@ -231,8 +231,9 @@ ok(html.includes('not a phone number') && html.includes('reply in this chat'),
   'channel identity shown as non-dialable in chat panel');
 ok(!html.includes('Simulate Incoming Call') && !html.includes('testCall'),
   'Calls tab has no demo simulation');
-ok(html.includes('WhatsApp calling is not connected in the CRM yet'),
-  'Calls tab honest not-connected copy');
+ok(html.includes('Calls — MyOperator / Heyo') &&
+  html.includes('webhook is not yet configured in the MyOperator dashboard'),
+  'Calls tab honest not-configured copy (MyOperator)');
 ok(!html.includes('>Confirm Order</button>'), 'dead Confirm Order button removed');
 ok(html.includes('Photo/video sending is not available in the CRM yet') &&
   !html.includes("chats[cur].msgs.push(['a',chats[cur].agent,'Now','📎 '"),

@@ -239,7 +239,7 @@ else{localStorage.removeItem('pwc_user');localStorage.removeItem('pwc_role');loc
 </div>
 <div class="top"><div><h1>Business Dashboard</h1><p>Leads, follow-ups and orders at a glance.</p></div>
 <div class="search"><input id="topSearch" placeholder="Search leads, names or numbers…" onkeydown="if(event.key==='Enter'){showView('metaleads');metaSub('all');var a=document.getElementById('allSearch');if(a){a.value=this.value;renderAllLeads();}}}"><button class="btn" onclick="showView('metaleads');metaSub('new')">+ New Lead</button></div></div>
-<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox. Agents see their own chats plus Unassigned chats, which they can claim.</div>
+<div class="card" id="inbox"><h3>💬 WhatsApp Shared Inbox</h3><div class="sub">WhatsApp, Facebook and Instagram conversations — assistant and agent, one inbox. CRM assignment uses department, priority weight against load, and daily cap; the assigned agent is shown on every chat. Unassigned chats are a shared claimable pool — the first agent to claim or reply keeps the chat. Agents see their own chats plus Unassigned chats, which they can claim. Actual call ringing is controlled by the MyOperator hunt group, not by CRM priority weight.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn" onclick="whatsappIntegrateStatus()">WhatsApp Integrate / Status</button><button class="btn" onclick="kiaraPreviewTest()">Test Kiara (Preview Chat)</button></div>
 <div class="whatsappStatusBox" style="color:#374151;font-size:13px;margin:4px 0 10px">Shared inbox status is checked on the server. No WhatsApp number is shown here, and the official number stays untouched.</div>
 <div id="inboxGrid" class="wa-grid">
@@ -339,9 +339,119 @@ function sendReply(){const i=document.getElementById('reply');if(!i.value.trim()
 function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();if(chats.length)openChat(0);
 </script>
-<div class="card" id="calls"><h3>📞 WhatsApp Calls</h3><div class="sub">WhatsApp calling is not connected in the CRM yet, so no calls are received or recorded here. To call a customer, use the Call button on their lead or chat. This tab will show real call history only after official calling is connected.</div>
-<table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent</th><th>Type</th><th>Duration</th><th>Status</th></tr>
-<tr style="border-top:1px solid #eee"><td style="padding:8px">—</td><td>—</td><td>—</td><td>—</td><td>No calls recorded</td></tr></table></div>
+<div class="card" id="calls"><h3>📞 Calls — MyOperator / Heyo</h3><div class="sub">Each incoming call shows a predicted primary agent (CRM assignment: department, priority weight against load, daily cap) but an unlocked call stays in the shared claimable pool — every agent can see and claim it, and the first claim locks it to that agent only. Unassigned calls are claimable the same way. A locked call is visible only to its agent and the admin. The admin can reassign anyone and is never assigned. Actual ringing is controlled by the MyOperator hunt group (source of truth), not by CRM priority weight — this tab records assignment, history and recordings. No shared number is displayed here.</div>
+<div id="callKpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0"></div>
+<div id="callGraph" style="margin:6px 0 14px"></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center">
+<input id="callSearch" type="search" oninput="renderCalls()" placeholder="Search customer, number, agent or disposition" aria-label="Search calls" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;flex:1;min-width:180px">
+<select id="callDir" onchange="renderCalls()" aria-label="Call direction" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All directions</option><option value="incoming">Incoming</option><option value="outgoing">Outgoing</option></select>
+<select id="callStatus" onchange="renderCalls()" aria-label="Call status" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All statuses</option><option value="answered">Answered</option><option value="missed">Missed</option><option value="ringing">Ringing</option><option value="busy">Busy</option><option value="failed">Failed</option><option value="completed">Completed</option></select>
+<input id="callFrom" type="date" onchange="renderCalls()" aria-label="Calls from date" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<input id="callTo" type="date" onchange="renderCalls()" aria-label="Calls to date" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
+<button class="btn" onclick="loadCalls(true)">Refresh Calls</button></div>
+<div id="callMsg" style="color:#6b7280;font-size:13px;margin:6px 0"></div>
+<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:820px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent (routing source: MyOperator)</th><th>Type</th><th>Duration</th><th>Status</th><th>Time (IST)</th><th>Disposition</th><th>Recording</th><th>Action</th></tr></thead><tbody id="callRows"></tbody></table></div>
+<div id="callEmpty" style="color:#6b7280;font-size:13.5px;padding:14px 2px">No calls recorded yet. The MyOperator webhook is not yet configured in the MyOperator dashboard, so no call history can arrive here until the admin completes the MyOperator setup in Settings and a test call is made.</div></div>
+<script>
+let CALLS=[],CALL_USERS=[];
+function callEsc(x){return typeof esc==='function'?esc(x):String(x==null?'':x);}
+function callDur(sec){sec=Math.max(0,Math.round(Number(sec)||0));var m=Math.floor(sec/60),r=sec%60;return m?m+'m '+String(r).padStart(2,'0')+'s':r+'s';}
+function callTimeIST(v){var t=Date.parse(v||'');return isNaN(t)?'—':new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}
+function callDayIST(v){var t=Date.parse(v||'');return isNaN(t)?'':new Date(t+19800000).toISOString().slice(0,10);}
+function callFiltered(){var q=(document.getElementById('callSearch').value||'').toLowerCase(),d=document.getElementById('callDir').value,st=document.getElementById('callStatus').value,f=document.getElementById('callFrom').value,t=document.getElementById('callTo').value;
+ return CALLS.filter(function(c){var day=callDayIST(c.started_at||c.created_at);
+  if(d&&c.direction!==d)return false;if(st&&c.status!==st)return false;
+  if(f&&(!day||day<f))return false;if(t&&(!day||day>t))return false;
+  if(q&&![c.customer_name,c.customer_phone,c.agent,c.agent_name,c.disposition,c.status].join(' ').toLowerCase().includes(q))return false;
+  return true;});}
+function renderCallGraph(rows){
+ var days=[],counts={},ans={},miss={};
+ for(var i=6;i>=0;i--){var day=new Date(Date.now()+19800000-i*86400000).toISOString().slice(0,10);days.push(day);counts[day]=0;ans[day]=0;miss[day]=0;}
+ rows.forEach(function(c){var day=callDayIST(c.started_at||c.created_at);if(!(day in counts))return;counts[day]++;if(c.status==='answered'||c.status==='completed')ans[day]++;if(c.status==='missed')miss[day]++;});
+ var max=Math.max(1,...days.map(function(d){return counts[d];})),W=560,H=150,bw=52;
+ var bars=days.map(function(day,i){var x=30+i*74,h=Math.round(counts[day]/max*95),ah=counts[day]?Math.round(ans[day]/max*95):0,mh=counts[day]?Math.round(miss[day]/max*95):0;
+  return '<rect x="'+x+'" y="'+(115-h)+'" width="'+bw+'" height="'+h+'" rx="6" fill="#ddd6fe"><title>'+day+': '+counts[day]+' calls</title></rect>'
+  +(ah?'<rect x="'+x+'" y="'+(115-ah)+'" width="'+bw+'" height="'+ah+'" rx="6" fill="#059669"><title>Answered: '+ans[day]+'</title></rect>':'')
+  +(mh?'<rect x="'+(x+bw-14)+'" y="'+(115-mh)+'" width="14" height="'+mh+'" rx="4" fill="#dc2626"><title>Missed: '+miss[day]+'</title></rect>':'')
+  +'<text x="'+(x+bw/2)+'" y="'+(108-h)+'" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">'+counts[day]+'</text>'
+  +'<text x="'+(x+bw/2)+'" y="134" text-anchor="middle" font-size="11" fill="#6b7280">'+day.slice(5)+'</text>';}).join('');
+ var byAgent={};rows.forEach(function(c){var a=c.agent||'Unassigned';byAgent[a]=(byAgent[a]||0)+1;});
+ var agentHtml=Object.keys(byAgent).sort().map(function(a){return '<span style="display:inline-block;margin:2px 8px 2px 0;font-size:12.5px"><b>'+callEsc(a)+'</b>: '+byAgent[a]+' calls</span>';}).join('');
+ document.getElementById('callGraph').innerHTML='<div style="font-weight:800;color:#4c1d95;margin-bottom:4px">Calls by day (last 7 days, IST)</div>'
+ +'<div style="font-size:12.5px;color:#374151"><span style="color:#059669">■</span> Answered &nbsp;<span style="color:#dc2626">■</span> Missed &nbsp;<span style="color:#a78bfa">■</span> Total calls</div>'
+ +'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Bar graph of calls by day, answered versus missed" style="width:100%;max-width:640px;height:auto;display:block">'+bars+'</svg>'
+ +(agentHtml?'<div style="font-size:12.5px;color:#374151"><b>Calls by agent:</b> '+agentHtml+'</div>':'');
+}
+function renderCalls(){
+ var rows=callFiltered(),all=CALLS;
+ var answered=all.filter(function(c){return c.status==='answered'||c.status==='completed';}).length;
+ var missed=all.filter(function(c){return c.status==='missed';}).length;
+ var talk=all.filter(function(c){return Number(c.duration_seconds)>0;});
+ var avg=talk.length?Math.round(talk.reduce(function(a,c){return a+Number(c.duration_seconds||0);},0)/talk.length):0;
+ var kpi=function(label,val,color){return '<div style="background:#fbfaff;border:1px solid #eee9fb;border-radius:12px;padding:10px 12px"><div style="font-size:22px;font-weight:800;color:'+color+'">'+val+'</div><div style="font-size:12.5px;color:#6b7280;font-weight:700">'+label+'</div></div>';};
+ document.getElementById('callKpis').innerHTML=kpi('Total calls',all.length,'#4c1d95')+kpi('Answered',answered,'#059669')+kpi('Missed',missed,'#dc2626')+kpi('Incoming',all.filter(function(c){return c.direction==='incoming';}).length,'#2563eb')+kpi('Outgoing',all.filter(function(c){return c.direction==='outgoing';}).length,'#d97706')+kpi('Average talk time',callDur(avg),'#374151');
+ renderCallGraph(rows);
+ var isAdmin=localStorage.getItem('pwc_role')==='Admin',me=localStorage.getItem('pwc_user')||'';
+ var agents=CALL_USERS.filter(function(u){return u.role==='Agent';}).map(function(u){return u.name;});
+ document.getElementById('callRows').innerHTML=rows.slice().sort(function(a,b){return String(b.started_at||b.created_at||'').localeCompare(String(a.started_at||a.created_at||''));}).map(function(c){
+  var rec=/^https:\/\//i.test(c.recording_url||'')?'<a href="'+callEsc(c.recording_url)+'" target="_blank" rel="noopener noreferrer">▶ Play recording</a>':'—';
+  var order=Array.isArray(c.routing_order)&&c.routing_order.length?'<div style="font-size:11.5px;color:#6b7280">Priority order: '+callEsc(c.routing_order.join(' → '))+'</div>':'';
+  var action='';
+  if(isAdmin){action='<select id="callReassign'+Number(c.id)+'" aria-label="Reassign call" style="padding:7px;border:1px solid #e2ddf5;border-radius:8px;font:inherit;max-width:150px"><option value="">Unassigned</option>'+agents.map(function(a){return '<option'+(a===c.agent?' selected':'')+' value="'+callEsc(a)+'">'+callEsc(a)+'</option>';}).join('')+'</select> <button class="btn" style="padding:7px 11px" onclick="reassignCallUI('+Number(c.id)+')">Reassign</button>';}
+  else if(!c.agent_locked){action='<button class="btn" style="padding:7px 11px" onclick="claimCallUI('+Number(c.id)+')">Claim</button>';}
+  else if(c.agent===me){action='<span style="color:#059669;font-weight:700">Your call (locked)</span>';}
+  var statusColor=c.status==='answered'||c.status==='completed'?'#059669':c.status==='missed'?'#dc2626':c.status==='ringing'?'#d97706':'#6b7280';
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px"><b>'+callEsc(c.customer_name||'Customer')+'</b><div style="font-size:12px;color:#6b7280">'+callEsc(c.customer_phone||'')+'</div></td>'
+  +'<td>'+callEsc(c.agent||c.agent_name||'Unassigned')+(c.agent?(c.agent_locked?' <span style="font-size:11px;font-weight:700;color:#059669">locked</span>':' <span style="font-size:11px;font-weight:700;color:#d97706">primary — claimable pool</span>'):' <span style="font-size:11px;font-weight:700;color:#d97706">'+(isAdmin?'no CRM agent':'claimable pool')+'</span>')+'<div style="font-size:11.5px;color:#6b7280">via MyOperator'+(c.department?' • '+callEsc(c.department):'')+'</div>'+order+'</td>'
+  +'<td>'+callEsc(c.direction==='incoming'?'Incoming':c.direction==='outgoing'?'Outgoing':'Call')+'</td><td>'+callDur(c.duration_seconds)+'</td>'
+  +'<td style="color:'+statusColor+';font-weight:700">'+callEsc(c.status||'unknown')+'</td><td>'+callTimeIST(c.started_at||c.created_at)+'</td>'
+  +'<td>'+callEsc(c.disposition||'—')+'</td><td>'+rec+'</td><td>'+action+'</td></tr>';}).join('');
+ document.getElementById('callEmpty').style.display=all.length?'none':'';
+ if(all.length&&!rows.length)document.getElementById('callMsg').textContent='No calls match these filters.';
+ else if(all.length)document.getElementById('callMsg').textContent=rows.length+' of '+all.length+' calls shown. Times are IST.';
+}
+async function loadCalls(manual){
+ try{
+  var res=await Promise.all([fetch('/api/db?table=crm_calls'),fetch('/api/db?table=crm_users')]);
+  var rows=await res[0].json().catch(function(){return null;});
+  var users=await res[1].json().catch(function(){return null;});
+  if(Array.isArray(users))CALL_USERS=users;
+  if(Array.isArray(rows)){CALLS=rows;renderCalls();}
+  else{document.getElementById('callMsg').textContent='Call history is not available yet. The MyOperator webhook is not yet configured in the MyOperator dashboard (see Settings), or the calls table setup is pending with the admin.';renderCalls();}
+ }catch(e){document.getElementById('callMsg').textContent='Calls could not be loaded. Check the connection and tap Refresh Calls.';}
+ if(typeof renderRoutingOrder==='function')renderRoutingOrder();
+}
+async function claimCallUI(id){
+ var r=await fetch('/api/db?table=crm_calls&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({claim:true})});
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){alert(j.error||'This call could not be claimed.');}
+ loadCalls(true);
+}
+async function reassignCallUI(id){
+ var sel=document.getElementById('callReassign'+id);
+ var r=await fetch('/api/db?table=crm_calls&id='+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({reassign_agent:sel?sel.value:''})});
+ var j=await r.json().catch(function(){return{};});
+ if(!r.ok){alert(j.error||'This call could not be reassigned.');}
+ loadCalls(true);
+}
+function routingAssignOf(u){var r=u&&u.rights||{};if(typeof r==='string'){try{r=JSON.parse(r);}catch(e){r={};}}var a=(r&&r.assign)||{};return{department:a.department||'General',weight:Number(a.weight)||1,daily_cap:Number(a.daily_cap)||0};}
+function renderRoutingOrder(){
+ var isAdmin=localStorage.getItem('pwc_role')==='Admin';
+ var agents=(CALL_USERS||[]).filter(function(u){return u.role==='Agent';});
+ var html='';
+ if(isAdmin){
+  if(!agents.length){html='<span style="color:#6b7280">CRM assignment priority weight appears here for the admin once agent logins exist. Admin is never assigned WhatsApp chats or calls.</span>';}
+  else{
+   var sorted=agents.slice().sort(function(a,b){return String(a.name).localeCompare(String(b.name));});
+   html='<div style="font-size:12.5px;color:#374151;margin-bottom:4px">CRM assignment priority weight (not MyOperator ringing order — set ringing priority in MyOperator hunt group; live CRM assignment also depends on department, load, daily cap):</div>'
+   +'<ul style="margin:6px 0 6px 18px;padding:0;line-height:1.7">'+sorted.map(function(u){var a=routingAssignOf(u);return '<li><b>'+callEsc(u.name)+'</b> — '+callEsc(a.department)+' • Priority weight '+callEsc(a.weight)+' • Daily cap '+(a.daily_cap?callEsc(a.daily_cap):'No limit')+'</li>';}).join('')+'</ul>'
+   +'<div style="color:#6b7280;font-size:12.5px">MyOperator hunt-group priority is the source of truth for actual ringing. Do not copy this CRM weight list into MyOperator as the ringing order — set ringing priority directly in the MyOperator hunt group by who should ring first. CRM priority weight only influences CRM assignment (predicted primary agent in the claimable pool, WhatsApp chat assignment), together with department, current load and daily cap. Edit weight, department and daily cap in Settings agent assignment.</div>';
+  }
+ }
+ ['routingOrderSettings','routingOrderAgents'].forEach(function(id){var el=document.getElementById(id);if(!el)return;el.innerHTML=html;if(el.parentElement)el.parentElement.style.display=isAdmin?'':'none';});
+ var box=document.getElementById('myoperatorBox');if(box)box.style.display=isAdmin?'':'none';
+}
+</script>
 <div class="card" id="shopify"><h3>Shopify Store</h3><div class="sub">Print Well Co. - printwellco.in | Orders — read-only for agents. Orders cannot be edited or deleted from the CRM.</div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;align-items:center">
 <select id="shopRange" onchange="shopFilter()" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="all">All time</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="6m">Last 6 months</option><option value="1y">Last 1 year</option><option value="custom">Custom dates</option></select>
@@ -427,6 +537,17 @@ fetch('/api/auth').then(function(r){return r.ok?r.json():null;})
 </ol>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="coexCheckReady()">Step 1: Check Ready</button><button class="btn" onclick="coexStart()">Step 2: Connect Shared WhatsApp</button><button class="btn" onclick="coexVerify()">Step 3: Verify</button></div>
 <div id="coexOut" style="color:#374151;font-size:13px;margin-top:10px;line-height:1.6">Admin only. Start with Step 1.</div></div>
+<div id="myoperatorBox" style="border:1px solid #e7e1f8;border-radius:14px;padding:14px;margin:0 0 16px;background:#fbfaff"><b>MyOperator / Heyo — Calls + WhatsApp Routing (Admin)</b>
+<p style="color:#6b7280;font-size:13px;margin:8px 0">Normal calls and WhatsApp chats arrive through MyOperator. No shared number is displayed here or to customers. Actual ringing is controlled by the MyOperator hunt group (source of truth for ringing order); CRM priority weight is not ringing order. The CRM records assignment, the claimable pool and history.</p>
+<ol style="color:#374151;font-size:13px;line-height:1.7;margin:8px 0 8px 18px;padding:0">
+<li><b>Webhook URL</b> (paste in the MyOperator dashboard Calling Webhooks): <code style="word-break:break-all">https://printwellco-crm.vercel.app/api/myoperator-webhook</code></li>
+<li><b>Events to enable:</b> Incall, After Call and Disposition. If WhatsApp is routed through MyOperator, point its WhatsApp message webhook at the same URL.</li>
+<li><b>Secret header:</b> add a custom header <code>X-MyOperator-Secret</code> in MyOperator and set the same value as the <code>MYOPERATOR_WEBHOOK_SECRET</code> environment variable in Vercel. The value is never shown in the CRM. Without it the webhook stays off (fail closed).</li>
+<li><b>Ringing priority:</b> set it directly in the MyOperator hunt group by who should ring first — that hunt-group priority is the source of truth for actual ringing. Do not copy the CRM assignment priority weight list below into MyOperator as the ringing order; CRM weight only influences CRM assignment, and live CRM assignment also depends on department, load and daily cap.</li>
+<li><b>Test:</b> make one test call and send one test WhatsApp message, then check Calls and the WhatsApp Inbox here.</li>
+</ol>
+<b style="font-size:13px">CRM assignment priority weight (not MyOperator ringing order)</b>
+<div id="routingOrderSettings" style="color:#374151;font-size:13px;margin-top:6px;line-height:1.6">Loading routing order…</div></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
 <div><b>Change Password</b><input id="curpass" type="password" placeholder="Current password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0 8px;font:inherit"><input id="newpass" type="password" placeholder="New password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 8px;font:inherit"><input id="confirmpass" type="password" placeholder="Confirm new password" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:0 0 10px;font:inherit"><button class="btn" onclick="savePass()">Change Password</button><div id="passmsg" style="color:#059669;font-size:13px;margin-top:8px"></div></div>
 <div><b>Admin Alert Number</b><input id="adminnum" placeholder="Admin alert number" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Reminder before follow-up (minutes)</b><input id="remmin" type="number" value="5" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><b>Escalate to admin if missed by (minutes)</b><input id="escmin" type="number" value="10" style="width:100%;padding:11px;border:1px solid #e2ddf5;border-radius:11px;margin:10px 0;font:inherit"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
@@ -520,14 +641,17 @@ if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Agent logi
 function parseRights(v){if(v&&typeof v==='object')return v;try{return v?JSON.parse(v):{};}catch(e){return{};}}
 function assignOf(u){var a=parseRights(u.rights).assign||{};return{department:a.department||'General',weight:a.weight||1,daily_cap:a.daily_cap||0};}
 function targetOf(u){var t=parseRights(u.rights).target||{};return{amount:Number(u.target_amount!=null?u.target_amount:t.amount)||0,matured:Number(u.target_matured_count!=null?u.target_matured_count:t.matured)||0};}
-function renderAgentList(){const us=usersDB();const depts=['General','Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting'];
-document.getElementById('agentlist').innerHTML=us.map((u,i)=>{const a=assignOf(u);const tg=targetOf(u);return '<div style="padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div>'+(u.role!=='Admin'?'<div style="color:#374151;font-size:12.5px;margin-top:2px">'+esc(a.department)+' | Priority weight '+esc(a.weight)+' | Daily cap '+(a.daily_cap?esc(a.daily_cap):'No limit')+'</div>':'<div style="color:#374151;font-size:12.5px;margin-top:2px">Admin — leads are never assigned here</div>')+'</div>'+(u.role!=='Admin'?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>'
-+(u.role!=='Admin'?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:12px;font-weight:800;color:#4c1d95">Target Business (30 days) ₹ (0 = not set)</label><input id="agtarget'+i+'" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:130px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target Matured (0 = not set)</label><input id="agtargetm'+i+'" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button type="button" class="btn" style="padding:8px 10px;background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agtarget'+i+'\',250000)">₹2.5 lakh</button><button type="button" class="btn" style="padding:8px 10px;background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agtarget'+i+'\',300000)">₹3 lakh</button><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
+function renderAgentList(){const us=usersDB();const _viewerAdmin=localStorage.getItem('pwc_role')==='Admin';const depts=['General','Hoodies','T-shirts','Joining Kits','Magnetic Badges','Corporate Gifting'];
+document.getElementById('agentlist').innerHTML=us.map((u,i)=>{const a=assignOf(u);const tg=targetOf(u);return '<div style="padding:9px;border:1px solid #eee9fb;border-radius:10px;margin-bottom:6px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:160px"><b>'+esc(u.name)+'</b> <span style="color:#5b21b6;font-size:12px;font-weight:700">'+esc(u.role)+'</span><div style="color:#6b7280;font-size:12.5px">'+esc(u.email)+' | '+esc(u.phone||'')+'</div>'+(u.role!=='Admin'?'<div style="color:#374151;font-size:12.5px;margin-top:2px">'+esc(a.department)+' | Priority weight '+esc(a.weight)+' | Daily cap '+(a.daily_cap?esc(a.daily_cap):'No limit')+'</div>':'<div style="color:#374151;font-size:12.5px;margin-top:2px">Admin — leads are never assigned here</div>')+'</div>'+(u.role!=='Admin'&&_viewerAdmin?'<button class="btn" style="padding:7px 12px" onclick="resetAgentPassword('+i+')">Reset Password</button><button class="btn" style="background:#dc2626;padding:7px 12px" onclick="removeAgent('+i+')">Remove</button>':'')+'</div>'
++(u.role!=='Admin'&&!_viewerAdmin?'<div style="color:#6b7280;font-size:12.5px;margin-top:6px">MyOperator mapping (set by admin): extension '+esc((parseRights(u.rights).myoperator||{}).extension||'—')+' • email '+esc((parseRights(u.rights).myoperator||{}).email||'—')+' • name '+esc((parseRights(u.rights).myoperator||{}).name||'—')+'</div>':'')
++(u.role!=='Admin'&&_viewerAdmin?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:end"><div><label style="font-size:11.5px;font-weight:600">Department</label><select id="agdept'+i+'" style="display:block;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit">'+depts.map(function(d){return '<option '+(a.department===d?'selected':'')+'>'+d+'</option>';}).join('')+'</select></div><div><label style="font-size:11.5px;font-weight:600">Priority weight</label><input id="agweight'+i+'" type="number" min="0.1" step="0.5" value="'+esc(a.weight)+'" style="display:block;width:90px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Daily cap (0 = no limit)</label><input id="agcap'+i+'" type="number" min="0" step="1" value="'+esc(a.daily_cap)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:12px;font-weight:800;color:#4c1d95">Target Business (30 days) ₹ (0 = not set)</label><input id="agtarget'+i+'" type="number" min="0" step="1000" value="'+esc(tg.amount)+'" style="display:block;width:130px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">Target Matured (0 = not set)</label><input id="agtargetm'+i+'" type="number" min="0" step="1" value="'+esc(tg.matured)+'" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button type="button" class="btn" style="padding:8px 10px;background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agtarget'+i+'\',250000)">₹2.5 lakh</button><button type="button" class="btn" style="padding:8px 10px;background:#ede9fe;color:#4c1d95" onclick="agPresetTarget(\'agtarget'+i+'\',300000)">₹3 lakh</button><div><label style="font-size:11.5px;font-weight:600">MyOperator extension</label><input maxlength="40" autocomplete="off" id="agmyopext'+i+'" value="'+esc((parseRights(u.rights).myoperator||{}).extension||'')+'" placeholder="e.g. 101" style="display:block;width:110px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">MyOperator email</label><input type="email" maxlength="200" autocomplete="off" id="agmyopemail'+i+'" value="'+esc((parseRights(u.rights).myoperator||{}).email||'')+'" placeholder="Agent email in MyOperator" style="display:block;width:170px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><div><label style="font-size:11.5px;font-weight:600">MyOperator name</label><input maxlength="120" autocomplete="off" id="agmyopname'+i+'" value="'+esc((parseRights(u.rights).myoperator||{}).name||'')+'" placeholder="Name in MyOperator" style="display:block;width:150px;padding:8px;border:1px solid #e2ddf5;border-radius:8px;font:inherit"></div><button class="btn" style="padding:8px 14px" onclick="saveAssignSettings('+i+')">Save</button></div>':'')
 +'</div>';}).join('');}
-async function saveAssignSettings(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
+async function saveAssignSettings(i){if(localStorage.getItem('pwc_role')!=='Admin'){alert('Only the admin can edit agent settings.');return;}const us=usersDB();const u=us[i];if(!u||!u.id)return;
 const assign={department:document.getElementById('agdept'+i).value,weight:Number(document.getElementById('agweight'+i).value)||1,daily_cap:Number(document.getElementById('agcap'+i).value)||0};
 const target={amount:Number(document.getElementById('agtarget'+i).value)||0,matured:Number(document.getElementById('agtargetm'+i).value)||0};
-const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:JSON.stringify({assign:assign,target:target})})});
+const _myop={extension:document.getElementById('agmyopext'+i).value.trim().slice(0,40),email:document.getElementById('agmyopemail'+i).value.trim().toLowerCase().slice(0,200),name:document.getElementById('agmyopname'+i).value.trim().slice(0,120)};
+const _rights=Object.assign({},parseRights(u.rights),{assign:assign,target:target,myoperator:_myop});
+const r=await fetch('/api/db?table=crm_users&id='+u.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:JSON.stringify(_rights)})});
 if(!r.ok){alert('Assignment settings could not be saved.');return;}
 if(typeof dbLoad==='function')await dbLoad();renderAgentList();alert('Settings saved for '+u.name+' (department, priority, daily cap and target). Any unassigned work has been redistributed with the new settings.');}
 async function resetAgentPassword(i){const us=usersDB();const u=us[i];if(!u||!u.id)return;
@@ -575,6 +699,7 @@ function checkFu(){if(isQuietHoursIST())return;const now=Date.now(),rem=(+localS
 document.addEventListener('DOMContentLoaded',()=>{renderAgents();renderFu();document.getElementById('adminnum').value=localStorage.getItem('pwc_adminnum')||'';if(!isQuietHoursIST()&&window.Notification&&Notification.permission==='default')Notification.requestPermission();setInterval(checkFu,30000);checkFu();});
 </script>
 <div class="card" id="agents"><h3>Agents</h3><div class="sub">Select an agent to see full day history and transcripts.</div>
+<div style="border:1px solid #e7e1f8;border-radius:14px;padding:12px 14px;margin:0 0 14px;background:#fbfaff"><b>CRM assignment priority weight (not MyOperator ringing order)</b><div id="routingOrderAgents" style="color:#374151;font-size:13px;margin-top:6px;line-height:1.6">Loading routing order…</div></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
 <label id="agAgentWrap" style="font-size:13px;font-weight:700;color:#4c1d95;max-width:100%">Agent
 <select id="agAgentSel" onchange="agPickAgent(this.value)" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit;max-width:100%"></select></label>
@@ -771,8 +896,8 @@ async function agSaveTarget(userId){const amt=Number((document.getElementById('a
  /* Preserve assign (department/weight/daily cap): the server replaces
     rights wholesale, so sending target alone would wipe them. */
  const _u=(typeof usersDB==='function'?usersDB():[]).find(function(x){return x.id===userId;});
- const _rights={target:{amount:amt,matured:mat}};
- if(_u&&typeof assignOf==='function')_rights.assign=assignOf(_u);
+ const _rights=Object.assign({},_u&&typeof parseRights==='function'?parseRights(_u.rights):{},{target:{amount:amt,matured:mat}});
+ if(_u&&typeof assignOf==='function'&&!_rights.assign)_rights.assign=assignOf(_u);
  const r=await fetch('/api/db?table=crm_users&id='+userId,{method:'PATCH',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({rights:JSON.stringify(_rights)})});
  if(!r.ok){alert('Target could not be saved. Only the admin can set agent targets.');return;}
@@ -1197,11 +1322,11 @@ function winAttach(){alert('Photo/video sending is not available in the CRM yet.
 </script>
 <script>
 function showView(v,el){
-  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Business Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',abandonedcart:'Abandoned Carts',reports:'Reports',newleads:'New Leads',agents:'Agents',mypassword:'My Password'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Business Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'Incoming WhatsApp calls and call history.':v==='inbox'?'Customer chats assigned to your team.':v==='abandonedcart'?'Incomplete Shopify checkouts and their recovery status.':'Leads, follow-ups and orders at a glance.';
+  document.querySelectorAll('nav a,.mnav').forEach(a=>a.classList.toggle('active',a.dataset.view===v));const titles={dashboard:'Business Dashboard',inbox:'WhatsApp Inbox',calls:'Calls',shopify:'Shopify Orders',settings:'Settings',metaleads:'Meta and Leads',abandonedcart:'Abandoned Carts',reports:'Reports',newleads:'New Leads',agents:'Agents',mypassword:'My Password'};if(v==='agents'&&typeof renderAgentsView==='function')renderAgentsView();if(v==='calls'&&typeof loadCalls==='function')loadCalls();if((v==='settings'||v==='agents')&&typeof loadCalls==='function')loadCalls();const fu=document.getElementById('followups');if(fu)fu.style.display=(v==='settings'||v==='dashboard')?'':'none';const rc=document.getElementById('rightsCard');if(rc)rc.style.display=(v==='settings')?'':'none';if(v==='settings'&&typeof renderRights==='function')renderRights();const h1=document.querySelector('.top h1');if(h1)h1.textContent=titles[v]||'Business Dashboard';const sr=document.querySelector('.search');if(sr)sr.style.display=(v==='dashboard'?'flex':'none');const tp=document.querySelector('.top p');if(tp)tp.textContent=v==='shopify'?'Orders, filters and full order details.':v==='calls'?'MyOperator calls routed to agents by priority, with recordings and dispositions.':v==='inbox'?'Customer chats assigned to your team.':v==='abandonedcart'?'Incomplete Shopify checkouts and their recovery status.':'Leads, follow-ups and orders at a glance.';
   
   const dash=[document.querySelector('.kpis'),document.querySelector('.grid')];
   document.querySelectorAll('.card').forEach(c=>{if(!['inbox','calls','shopify','settings','followups','metaleads','abandonedcart','reports','agents','newleads','rightsCard','mypassword'].includes(c.id))dash.push(c);});
-  dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});['crmLegend','kpiExtra'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v==='dashboard'?'':'none');});window._crmView=v;if(typeof paintDashboardTitles==='function')paintDashboardTitles();
+  dash.forEach(e=>{if(e)e.style.display=(v==='dashboard'?'':'none');});['crmLegend','kpiExtra'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v==='dashboard'?'':'none');});window._crmView=v;if(typeof paintDashboardTitles==='function')paintDashboardTitles();if(typeof renderRoutingOrder==='function')renderRoutingOrder();
   ['inbox','calls','shopify','settings','metaleads','abandonedcart','reports','agents','newleads','mypassword'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=(v===id?'':'none');});
   window.scrollTo(0,0);
 }
@@ -1421,7 +1546,7 @@ function renderRights(){var box=document.getElementById('rightsBox');if(!box)ret
  box.innerHTML=us.filter(function(u){return u.role==='Agent';}).map(function(u){var R=parseRights(u.rights);
  return '<div style="border:1px solid #e7e1f8;border-radius:12px;padding:14px;margin:10px 0"><b>'+esc(u.name)+'</b> <span style="color:#6b7280;font-size:13px">'+esc(u.email)+'</span><div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">'
  +rights.map(function(r){return '<label style="font-size:13px"><input type="checkbox" '+(R[r[0]]?'checked':'')+' onchange="setRight('+u.id+',\''+r[0]+'\',this.checked)"> '+r[1]+'</label>';}).join('')+'</div></div>';}).join('')||'<p style="color:#6b7280;font-size:13px">Add an agent first, then set their rights here.</p>';}
-async function setRight(uid,key,val){var us=JSON.parse(localStorage.getItem('pwc_users')||'[]');var u=us.find(function(x){return x.id===uid;});if(!u)return;
+async function setRight(uid,key,val){if(localStorage.getItem('pwc_role')!=='Admin')return;var us=JSON.parse(localStorage.getItem('pwc_users')||'[]');var u=us.find(function(x){return x.id===uid;});if(!u)return;
  var R=parseRights(u.rights); R[key]=val;u.rights=JSON.stringify(R);
  localStorage.setItem('pwc_users',JSON.stringify(us));
  await fetch('/api/db?table=crm_users&id='+uid,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({rights:u.rights})});}

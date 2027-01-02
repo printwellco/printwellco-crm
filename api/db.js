@@ -54,6 +54,9 @@ import { sb, supaAuth, authMode, readSession, sanitizeRows, hashPassword,
   agentHasRight, canonicalPhone, identityKey, parseAgentTarget } from './_lib.js';
 import sendMessageHandler from './_send-message.js';
 import { distributeUnassignedWork } from './_lead.js';
+import { scopeCallsForSession, claimCall, reassignCall,
+  agentMappingFor, mergeRightsPreserving,
+  sanitizeMyOperatorMapping } from './_myoperator.js';
 import crypto from 'node:crypto';
 
 const TABLES = {
@@ -70,6 +73,11 @@ const TABLES = {
   // client-writable. Settings (template/offer config) are admin-only.
   crm_abandoned_carts: { agentScoped: true, serverCreateOnly: true, fields: ['agent_note', 'followup_status'] },
   crm_settings:  { adminOnlyRead: true, adminOnlyWrite: true, fields: ['key', 'value'] },
+  // MyOperator/Heyo calls (sql/009): created only by the fail-closed
+  // webhook. Agents read own + Unassigned claimable calls (special GET
+  // below, incl. provider name/email/extension mapping) and may only
+  // claim; admin reads all and can reassign anyone (never to admin).
+  crm_calls:     { agentScoped: true, agentReadOnly: true, serverCreateOnly: true, fields: ['agent'] },
 };
 
 function pick(table, body) {
@@ -396,6 +404,14 @@ function sanitizeAssignRights(row) {
       daily_cap: Math.max(0, Math.min(10000, Math.floor(Number(a.daily_cap) || 0))),
     };
   } else delete rights.assign;
+  // MyOperator mapping (admin-only: crm_users is adminOnlyWrite, so an
+  // agent can never edit their own mapping). Length-capped, invalid
+  // email dropped; empty mapping removed so clearing fields works.
+  if ('myoperator' in rights) {
+    const m = sanitizeMyOperatorMapping(rights.myoperator);
+    if (Object.keys(m).length) rights.myoperator = m;
+    else delete rights.myoperator;
+  }
   // Agent target: admin-only (crm_users is adminOnlyWrite), stored in
   // rights.target and mirrored to sql/008 columns when they exist.
   if ('target' in rights || 'target_amount' in row || 'target_matured_count' in row) {
@@ -568,6 +584,39 @@ export default async function handler(req, res) {
           .sort((a, b) => a.id - b.id).slice(-1000);
         return res.status(200).json(sanitizeRows(table, rows));
       }
+      if (table === 'crm_calls' && scoped) {
+        // Own calls + unlocked claimable pool (predicted primary or
+        // Unassigned). Final scopeCallsForSession filter is the guard:
+        // a locked call of another agent, and unknown-provider-agent
+        // calls, never leave the server.
+        const usersR = await sb('crm_users?select=id,name,email,role,rights&limit=200');
+        const mapping = agentMappingFor(session,
+          usersR.ok && Array.isArray(usersR.body) ? usersR.body : []);
+        // Claimable-pool model: own calls (incl. locked) + every
+        // UNLOCKED call (predicted primary stays claimable by the pool,
+        // first claim locks). scopeCallsForSession below removes
+        // unknown-provider-agent rows and any other agent's locked call.
+        const parts = [
+          'crm_calls?agent=eq.' + encodeURIComponent(session.name) + '&select=*&order=id.desc',
+          'crm_calls?agent_locked=eq.false&select=*&order=id.desc',
+        ];
+        for (const e of (mapping.emails || [])) {
+          parts.push('crm_calls?agent_email=eq.' +
+            encodeURIComponent(e) + '&select=*&order=id.desc');
+        }
+        if (mapping.extension) parts.push('crm_calls?agent_extension=eq.' +
+          encodeURIComponent(mapping.extension) + '&select=*&order=id.desc');
+        for (const nm of (mapping.names || [])) {
+          parts.push('crm_calls?agent_name=eq.' +
+            encodeURIComponent(nm) + '&select=*&order=id.desc');
+        }
+        const fetched = await Promise.all(parts.map(x => fetchPaged(x)));
+        const byId = new Map();
+        for (const part of fetched) for (const row of part) byId.set(row.id, row);
+        const rows = scopeCallsForSession([...byId.values()], session, mapping)
+          .sort((a, b) => a.id - b.id).slice(-1000);
+        return res.status(200).json(rows);
+      }
       if (table === 'crm_followups' && isAdmin) {
         try { await healFollowupAgents(req, session); } catch { /* list still returns */ }
       }
@@ -666,8 +715,64 @@ export default async function handler(req, res) {
         error: 'This chat is already assigned to another agent. Refresh the inbox.' });
     }
 
+    // Calls: first claim wins (agent), admin reassigns anyone. These are
+    // the only crm_calls writes from the browser; rows are webhook-created.
+    if (req.method === 'PATCH' && table === 'crm_calls' &&
+        req.body && (req.body.claim === true || 'reassign_agent' in req.body)) {
+      if (!id) return res.status(400).json({ error: 'Id is required.' });
+      const cur = await fetchRow('crm_calls', id);
+      if (!cur) return res.status(404).json({ error: 'Call not found.' });
+      let verdict;
+      if (req.body.claim === true) {
+        // Scope check inside claimCall: only calls in the caller's
+        // claimable pool can be claimed (no sequential-id guessing).
+        const usersR = await sb('crm_users?select=id,name,email,role,rights&limit=200');
+        const mapping = agentMappingFor(session,
+          usersR.ok && Array.isArray(usersR.body) ? usersR.body : []);
+        verdict = claimCall(cur, session, mapping);
+      } else {
+        const usersR = await sb('crm_users?select=name,role&limit=200');
+        verdict = reassignCall(cur, session, req.body.reassign_agent,
+          usersR.ok && Array.isArray(usersR.body) ? usersR.body : []);
+      }
+      if (!verdict.ok) {
+        await audit(req, session, 'call_assign_denied', table, id);
+        return res.status(verdict.status).json({ error: verdict.error });
+      }
+      if (verdict.already) return res.status(200).json([cur]);
+      // Guarded update: a claim only lands if the call is still in
+      // exactly the state read (agent + lock unchanged; race = exactly
+      // one winner, second claim matches nothing -> 409). Covers the
+      // provider-mapped handler row (locked, agent still empty).
+      let guard = '';
+      if (req.body.claim === true && !isAdmin) {
+        guard = '&agent_locked=eq.' + (cur.agent_locked ? 'true' : 'false') +
+          '&agent=eq.' + encodeURIComponent(cur.agent || '');
+      }
+      const r = await sb('crm_calls?id=eq.' + id + guard, {
+        method: 'PATCH', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ agent: verdict.row.agent,
+          agent_locked: verdict.row.agent_locked,
+          updated_at: new Date().toISOString() }),
+      });
+      if (!r.ok || !Array.isArray(r.body) || !r.body.length) {
+        await audit(req, session, 'call_assign_denied_race', table, id);
+        return res.status(409).json({
+          error: 'This call is already assigned to another agent. Refresh Calls.' });
+      }
+      await audit(req, session,
+        req.body.claim === true ? 'claim_call' : 'reassign_call', table, id,
+        { agent: verdict.row.agent });
+      return res.status(200).json(r.body);
+    }
+
     // Agents can read their chats/messages but never write them: a fake
     // outbound row would otherwise unlock the Mark Done gate below.
+    if (req.method === 'PATCH' && table === 'crm_calls') {
+      // Only claim/reassign above may change a call; no generic edit
+      // (prevents admin self-assignment or history tampering).
+      return res.status(403).json({ error: 'Calls are read-only. Use claim or reassign.' });
+    }
     if ((req.method === 'POST' || req.method === 'PATCH') &&
         TABLES[table].agentReadOnly && !isAdmin) {
       await audit(req, session, 'write_denied_agent_readonly', table, id);
@@ -897,7 +1002,10 @@ export default async function handler(req, res) {
         // PATCH also merges, so target_amount mirrors into rights.target
         // without wiping the agent's saved rights.
         const cur = await fetchRow('crm_users', id);
-        if (cur) row.rights = { ...parseRights(cur.rights), ...parseRights(row.rights) };
+        // Deep-preserving merge: assignment/target saves never wipe
+        // rights.myoperator or the edit-rights checkboxes (and a
+        // partial mapping update keeps the other mapping fields).
+        if (cur) row.rights = mergeRightsPreserving(cur.rights, row.rights);
         sanitizeAssignRights(row);
       }
       if (table === 'crm_followups' && 'done' in row) {

@@ -30,6 +30,10 @@
     {
       "source": "/api/shopify-webhook",
       "destination": "/api/leadgen?source=shopify"
+    },
+    {
+      "source": "/api/myoperator-webhook",
+      "destination": "/api/webhook?source=myoperator"
     }
   ]
 }

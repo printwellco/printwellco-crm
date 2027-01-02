@@ -30,6 +30,7 @@ export function handoffExpired(updatedAt,nowMs=Date.now()){
  return Number.isFinite(t)&&(nowMs-t)>=handoffResumeMs();
 }
 import { pickAgent, fetchGraphLead, importMetaLead } from './_lead.js';
+import { handleMyOperatorWebhook } from './_myoperator.js';
 // Stage 1 Samajhne wala | Stage 2 Training wala | Stage 3 Chhota/Human/Verify | Stage 4 Final reply
 const CATALOG_URL='https://www.printwellco.in/products.json?limit=250';
 const sessions={}; let catalogCache={at:0,products:[]};
@@ -530,6 +531,15 @@ async function profileName(id,channel){
 export const config={api:{bodyParser:false}};
 function readRaw(req){return new Promise((resolve,reject)=>{const c=[];req.on('data',x=>c.push(x));req.on('end',()=>resolve(Buffer.concat(c)));req.on('error',reject);});}
 export default async function handler(req,res){
+ // MyOperator/Heyo calls + WhatsApp routing shares this function via
+ // vercel.json rewrite /api/myoperator-webhook -> ?source=myoperator
+ // (12-function cap). Fail-closed secret auth inside _myoperator.js;
+ // the Meta/Kiara flow below is untouched.
+ if(req.query&&req.query.source==='myoperator'){
+  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed.'});
+  const raw=await readRaw(req);
+  return handleMyOperatorWebhook(req,res,raw);
+ }
  if(req.method==='GET'){const mode=req.query['hub.mode'],token=req.query['hub.verify_token'],challenge=req.query['hub.challenge'];
   const verifyToken=whatsappEnv().verifyToken; // WHATSAPP_VERIFY_TOKEN or VERIFY_TOKEN
   if(mode==='subscribe'&&verifyToken&&token===verifyToken)return res.status(200).send(challenge);return res.status(403).send('Forbidden');}
