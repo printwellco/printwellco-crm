@@ -761,7 +761,7 @@ ok(poll.normalizeSearchHitWithReason(realHit({ caller_number: '',
   'real shape without customer/start still honest no_id');
 // Architect High regression: ring 30s, explicit duration/seconds 0,
 // leg missed -> missed + duration 0 (never ring time as talk time).
-r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 1,
+r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 2,
   filename: '', fileurl: '', _an: '', comments: '',
   start_time: '2027-01-02 10:00:00', end_time: '2027-01-02 10:00:30',
   log_details: [{ received_by: '14', _did: '14', status: 'missed',
@@ -770,7 +770,7 @@ r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 1,
 ok(r && r.status === 'missed' && r.duration_seconds === 0,
   'ring-30s explicit-zero missed, duration stays 0');
 // Pool/claimable path for that missed shape on ext 11.
-r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 1,
+r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 2,
   filename: '', fileurl: '', _an: '', comments: '',
   start_time: '2027-01-02 10:05:00', end_time: '2027-01-02 10:05:30',
   log_details: [{ received_by: '11', _did: '11', status: 'missed',
@@ -898,6 +898,62 @@ ok(!JSON.stringify(aggShape).includes('Private Name') &&
    !JSON.stringify(aggShape).includes('9812345678') &&
    !JSON.stringify(aggShape).includes('real-rec-1'),
   'debug aggregates leak no name/phone/filename');
+
+
+// ---- Authoritative numeric status + received_by array + _us -------------
+r = poll.normalizeSearchHit(realHit({ status: 1, duration: 30, seconds: 0,
+  start_time: '2027-01-02 14:00:00',
+  log_details: [{ received_by: ['11', '12'], _did: 0, status: 'missed',
+    duration: 0 }] }));
+ok(r && r.status === 'answered' && r.recording_filename === 'real-rec-1.mp3',
+  'status=1 authoritative answered despite seconds=0/leg missed');
+r = poll.normalizeSearchHit(realHit({ status: 2, duration: 125, seconds: 125,
+  start_time: '2027-01-02 14:10:00',
+  log_details: [{ received_by: [{ extension: '12', name: 'Gagan' }],
+    status: 'answered', duration: 125 }] }));
+ok(r && r.status === 'missed' && r.duration_seconds === 0 &&
+   r.recording_filename === '' && r.recording_url === '' &&
+   r.agent_extension === '12',
+  'status=2 authoritative missed, recording stripped, array ext mapped');
+r = poll.normalizeSearchHit(realHit({ status: 1, _an: '',
+  _us: [{ extension: '14', name: 'Mansi Mam', email: 'mansi@example.com' }],
+  start_time: '2027-01-02 14:20:00',
+  log_details: [{ received_by: ['Mansi Mam'], _did: 0,
+    status: 'answered', duration: 60 }] }));
+ok(r && r.agent_extension === '14' && r.agent_name === 'Mansi Mam' &&
+   r.agent_email === 'mansi@example.com',
+  'ext/name/email mapped from top _us array');
+r = poll.normalizeSearchHit(realHit({ status: 1, _an: '', _us: '12',
+  start_time: '2027-01-02 14:25:00', log_details: [] }));
+ok(r && r.agent_extension === '12', 'ext mapped from scalar _us');
+const wh = mo.normalizeMyOperatorCall({ caller_number: '9812345678',
+  event: 1, status: 2, seconds: 90, duration: 90,
+  start_time: '2027-01-02 14:30:00', filename: 'no.mp3',
+  fileurl: 'https://recordings.example.com/no.mp3',
+  _us: [{ extension: '11', name: 'Print Well Service' }],
+  log_details: [{ received_by: ['11', '12'], status: 'answered',
+    duration: 90 }] });
+ok(wh && wh.status === 'missed' && wh.duration_seconds === 0 &&
+   wh.recording_filename === '' && wh.recording_url === '' &&
+   wh.agent_extension === '11',
+  'webhook: status=2 missed, recording stripped, array/_us ext');
+const deepShape = await poll.debugMyOperatorSearchShape({ token: TOKEN,
+  now: NOW, fetchImpl: async () => resp({ status: 'success',
+    data: { total: 1, hits: [realHit({ _an: 'Private Name',
+      _us: [{ extension: '14', name: 'Private Name' }],
+      log_details: [{ received_by: [{ extension: '14',
+        name: 'Private Name' }], _us: [{ ext: '14' }],
+        status: 'answered', duration: 60 }] })] } }) });
+const deepJson = JSON.stringify(deepShape);
+ok(deepJson.includes('leg_received_by_keys') &&
+   deepJson.includes('extension:number') === false &&
+   deepJson.includes('extension:string') &&
+   deepJson.includes('top_us_keys') && deepJson.includes('leg_us_keys') &&
+   deepJson.includes('"received_by"') && deepJson.includes('"item"'),
+  'debug deeper: received_by/_us item keys+types only');
+ok(!deepJson.includes('Private Name') && !deepJson.includes('9812345678') &&
+   !deepJson.includes('real-rec-1'),
+  'debug deeper leaks no name/phone/filename');
 
 // ---- Static guards --------------------------------------------------------------
 const apiFiles = readdirSync(new URL('../api/', import.meta.url))

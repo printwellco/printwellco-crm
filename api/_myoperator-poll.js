@@ -132,6 +132,33 @@ function pick(p, keys) {
   }
   return '';
 }
+// Provider identity fields (received_by/_us/_an) may be scalar, array
+// of scalars, or array/object with extension/name/email keys. Flatten
+// defensively; short numeric = extension, other string = name.
+function identityOf(v, out = { extension: '', name: '', email: '' }, depth = 0) {
+  if (v === null || v === undefined || depth > 3) return out;
+  if (Array.isArray(v)) { for (const x of v) identityOf(x, out, depth + 1); return out; }
+  if (typeof v === 'object') {
+    const ext = str(scalar(v.extension ?? v.ext ?? v._ext ??
+      v.agent_extension ?? v.extension_number ?? v._did));
+    if (!out.extension && /^\d{1,6}$/.test(ext) && Number(ext) > 0) out.extension = ext;
+    const name = str(scalar(v.name ?? v.agent_name ?? v.user_name ??
+      v._an ?? v.label));
+    if (!out.name && name && !/^\d{1,6}$/.test(name)) out.name = name.slice(0, 120);
+    const email = str(scalar(v.email ?? v.agent_email ?? v.user_email)).toLowerCase();
+    if (!out.email && email.includes('@')) out.email = email.slice(0, 200);
+    for (const k of ['received_by', 'transfered_to', 'transferred_to',
+                     '_us', 'user', 'users', 'agent']) {
+      if (v[k] !== undefined) identityOf(v[k], out, depth + 1);
+    }
+    return out;
+  }
+  const t = str(v);
+  if (/^\d{1,6}$/.test(t) && Number(t) > 0) { if (!out.extension) out.extension = t; }
+  else if (t.includes('@')) { if (!out.email) out.email = t.toLowerCase().slice(0, 200); }
+  else if (t && !out.name) out.name = t.slice(0, 120);
+  return out;
+}
 // Explicit talk duration incl. 0: present means provider stated it, so
 // ring time (end-start) must never overwrite it (missed-call High fix).
 function explicitDuration(p, keys) {
@@ -207,14 +234,15 @@ function legList(src) {
 function legAgent(leg) {
   // Real search shape: log_details[].received_by / transfered_to carry
   // the handler — a short numeric value is an extension, else a name.
-  const receivedBy = str(pick(leg, ['received_by', 'transfered_to',
-    'transferred_to']));
-  const receivedExt = /^\d{1,6}$/.test(receivedBy) ? receivedBy : '';
+  const received = identityOf([leg && leg.received_by,
+    leg && leg.transfered_to, leg && leg.transferred_to, leg && leg._us]);
+  const receivedExt = received.extension;
   return {
-    name: (str(pick(leg, ['agent_name', 'name', 'executive_name', 'user_name',
-      '_an', 'an', 'agent'])) || (receivedExt ? '' : receivedBy)).slice(0, 120),
-    email: str(pick(leg, ['agent_email', 'email', 'executive_email',
-      'user_email', '_ae', 'ae'])).toLowerCase().slice(0, 200),
+    name: (identityOf([leg && leg.agent_name, leg && leg.name,
+      leg && leg.executive_name, leg && leg.user_name, leg && leg._an,
+      leg && leg.an, leg && leg.agent]).name || received.name).slice(0, 120),
+    email: (str(pick(leg, ['agent_email', 'email', 'executive_email',
+      'user_email', '_ae', 'ae'])).toLowerCase() || received.email).slice(0, 200),
     // _did can be 0 (department id, live ext-0 bug): a zero/oversized
     // value must never shadow received_by's real extension.
     extension: ((() => { const e = str(pick(leg,
@@ -274,6 +302,11 @@ function directionOf(src) {
   return 'unknown';
 }
 function statusOf(src, duration) {
+  // Authoritative provider codes (live-verified): 1=answered, 2=missed.
+  // They win over duration/leg inference in both directions.
+  const code = str(scalar(src && src.status));
+  if (code === '1') return 'answered';
+  if (code === '2') return 'missed';
   const raw = str(pick(src, ['call_status', 'status', '_st', 'st',
     '_status', 'disposition_status', 'result', 'outcome', '_cs',
     'call_result', 'final_status'])).toLowerCase();
@@ -286,10 +319,7 @@ function statusOf(src, duration) {
   if (duration > 0 || /answer|connect|complete|success|ended|hangup/.test(raw)) {
     return duration > 0 ? 'answered' : 'completed';
   }
-  // Numeric status (docs order Connected/Missed/Voicemail) with zero
-  // talk time: finished unanswered, not ringing forever. Numeric
-  // event is direction, never status evidence.
-  if (/^\d+$/.test(raw)) return 'missed';
+  if (/^\d+$/.test(raw)) return 'unknown'; // other codes: no guess
   return 'unknown';
 }
 
@@ -337,18 +367,20 @@ export function normalizeSearchHitWithReason(hit) {
   const customerPhone = canonicalPhone(customerRaw) ||
     (digits.length >= 10 ? '+' + digits : '');
   const leg = bestLeg(src);
+  const topIdentity = identityOf([src._us, src._an, src.an, src.agent,
+    src._agent, src.executive, src.handled_by, src.answered_by]);
   const agentName = (str(pick(src, ['agent_name', 'executive_name',
-    'user_name', 'handled_by', 'answered_by', 'employee_name', '_an', 'an',
-    'agent', '_agent', 'executive', 'handled_by_name']))
-    || (leg ? leg.name : '')).slice(0, 120);
+    'user_name', 'employee_name', 'handled_by_name']))
+    || topIdentity.name || (leg ? leg.name : '')).slice(0, 120);
   const agentEmailRaw = (str(pick(src, ['agent_email', 'executive_email',
-    'user_email', '_ae', 'ae', 'email', '_email'])) || (leg ? leg.email : '')).toLowerCase();
+    'user_email', '_ae', 'ae', 'email', '_email'])) || topIdentity.email ||
+    (leg ? leg.email : '')).toLowerCase();
   const topExt = str(pick(src, ['agent_extension', 'extension',
     'ext', '_ext', 'agent_ext', 'executive_extension', '_ex', 'ex',
     'extension_number']));
   const agentExtension = ((/^\d{1,6}$/.test(topExt) &&
       Number(topExt) > 0 ? topExt : '')
-    || (leg ? leg.extension : '')).slice(0, 40);
+    || topIdentity.extension || (leg ? leg.extension : '')).slice(0, 40);
   const startedAt = parseCallTime(pick(src, ['start_time', 'started_at',
     'call_start_time', '_ts', 'ts', 'timestamp', 'created_at', 'call_time',
     'date_time', '_stime', 'stime', 'start', 'time', '_ct', 'call_date',
@@ -383,6 +415,25 @@ export function normalizeSearchHitWithReason(hit) {
     duration = Math.max(0, Math.round(
       (Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
   }
+  const finalStatus = (() => {
+      const code = str(scalar(src && src.status));
+      if (code === '1') return 'answered';
+      if (code === '2') return 'missed';
+      const topRaw = str(pick(src, ['call_status', 'status', '_st', 'st',
+        '_status', 'result', 'outcome', '_cs'])).toLowerCase();
+      if (explicitZero && (/miss|no.?answer|unanswer|abandon/.test(topRaw) ||
+          (leg && /miss|no.?answer|unanswer|abandon/.test(leg.status)) ||
+          pick(src, ['_missed', 'missed', 'is_missed']) === true ||
+          str(pick(src, ['_missed', 'missed', 'is_missed'])) === '1')) {
+        return 'missed';
+      }
+      const st = statusOf(src, duration);
+      if (st !== 'unknown' || !leg) return st;
+      if (/miss|no.?answer|unanswer|abandon/.test(leg.status)) return 'missed';
+      if (/busy/.test(leg.status)) return 'busy';
+      if (/fail|reject|declin|cancel/.test(leg.status)) return 'failed';
+      return duration > 0 ? 'answered' : st; })();
+  if (finalStatus === 'missed') duration = 0;
   const recordingRaw = str(pick(src, ['filename', '_filename',
     'recording_filename', 'recording_file', 'file', '_file', '_fn',
     '_rec', 'rec_file', 'audio_file', 'voice_file']));
@@ -406,29 +457,15 @@ export function normalizeSearchHitWithReason(hit) {
     agent_email: agentEmailRaw.includes('@') ? agentEmailRaw : '',
     agent_extension: agentExtension,
     agent_locked: false,
-    status: (() => {
-      // Missed precedence: explicit zero talk + leg/top missed status
-      // is missed even if other fields suggest answered/completed.
-      const topRaw = str(pick(src, ['call_status', 'status', '_st', 'st',
-        '_status', 'result', 'outcome', '_cs'])).toLowerCase();
-      if (explicitZero && (/miss|no.?answer|unanswer|abandon/.test(topRaw) ||
-          (leg && /miss|no.?answer|unanswer|abandon/.test(leg.status)) ||
-          pick(src, ['_missed', 'missed', 'is_missed']) === true ||
-          str(pick(src, ['_missed', 'missed', 'is_missed'])) === '1')) {
-        return 'missed';
-      }
-      const st = statusOf(src, duration);
-      if (st !== 'unknown' || !leg) return st;
-      if (/miss|no.?answer|unanswer|abandon/.test(leg.status)) return 'missed';
-      if (/busy/.test(leg.status)) return 'busy';
-      if (/fail|reject|declin|cancel/.test(leg.status)) return 'failed';
-      return duration > 0 ? 'answered' : st; })(),
+    status: finalStatus,
     disposition: dispositionText(src),
     started_at: startedAt,
     ended_at: endedAt,
     duration_seconds: duration,
-    recording_url: recordingUrl,
-    recording_filename: recordingFilename,
+    // Recordings exist only for answered calls; a filename on a
+    // missed/other row is provider noise, never shown/playable.
+    recording_url: finalStatus === 'answered' ? recordingUrl : '',
+    recording_filename: finalStatus === 'answered' ? recordingFilename : '',
     routing_source: 'MyOperator',
     routing_order: [],
     department: detectDepartment(str(pick(src, ['department_name', 'department', 'queue',
@@ -959,8 +996,15 @@ function typeOf(v) {
   return typeof v; // string/number/boolean/object/undefined
 }
 function shapeOf(v, depth = 0) {
+  // Keys + types only, deeper (depth 5) so log_details[].received_by[]
+  // and _us item shapes are visible without any values.
+  if (depth > 5) return { type: typeOf(v) };
+  if (Array.isArray(v)) {
+    return { type: 'array',
+      item: v.length ? shapeOf(v[0], depth + 1) : { type: 'empty' } };
+  }
   const obj = asObject(v);
-  if (!obj || depth > 2) return { type: typeOf(v) };
+  if (!obj) return { type: typeOf(v) };
   const fields = {};
   for (const k of Object.keys(obj).slice(0, 80)) {
     const val = obj[k];
@@ -970,7 +1014,7 @@ function shapeOf(v, depth = 0) {
         ? { type: 'json-string', fields: shapeOf(val, depth + 1).fields }
         : { type: typeOf(val) };
   }
-  return { type: Array.isArray(v) ? 'array' : 'object', fields };
+  return { type: 'object', fields };
 }
 export async function debugMyOperatorSearchShape(deps = {}) {
   const token = myOperatorToken(deps);
@@ -1024,6 +1068,8 @@ export async function debugMyOperatorSearchShape(deps = {}) {
     normalized_status: {}, normalized_extension: {},
     leg_received_by: {}, leg_transfered_to: {}, leg_did: {},
     leg_an_type: {}, leg_status: {}, leg_duration_zero: 0,
+    leg_received_by_items: {}, leg_received_by_keys: {},
+    top_us: {}, top_us_keys: {}, leg_us: {}, leg_us_keys: {},
     leg_duration_nonzero: 0, legs_total: 0 };
   for (const hit of hits) {
     const { row, reason } = normalizeSearchHitWithReason(hit);
@@ -1056,6 +1102,18 @@ export async function debugMyOperatorSearchShape(deps = {}) {
     if (sec.present && sec.value === 0 && hasFile) {
       agg.seconds_zero_x_filename += 1;
     }
+    bump(agg.top_us, typeOf(src._us));
+    if (src._us && typeof src._us === 'object') {
+      const usItems = Array.isArray(src._us) ? src._us : [src._us];
+      for (const item of usItems) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          for (const k of Object.keys(item).slice(0, 40)) {
+            bump(agg.top_us_keys, safeKey(k) + ':' + typeOf(item[k]));
+          }
+        } else bump(agg.top_us_keys, 'item:' + typeOf(item) +
+          ':' + smallNum(item));
+      }
+    }
     for (const leg of legList(src)) {
       agg.legs_total += 1;
       for (const [field, map] of [['received_by', agg.leg_received_by],
@@ -1065,6 +1123,30 @@ export async function debugMyOperatorSearchShape(deps = {}) {
         bump(map, typeOf(v) + ':' + smallNum(v));
       }
       bump(agg.leg_an_type, typeOf(leg._an));
+      const rbItems = Array.isArray(leg.received_by)
+        ? leg.received_by : [leg.received_by];
+      for (const item of rbItems) {
+        bump(agg.leg_received_by_items,
+          typeOf(item) + ':' + smallNum(item));
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          for (const k of Object.keys(item).slice(0, 40)) {
+            bump(agg.leg_received_by_keys,
+              safeKey(k) + ':' + typeOf(item[k]));
+          }
+        }
+      }
+      bump(agg.leg_us, typeOf(leg._us));
+      if (leg._us && typeof leg._us === 'object') {
+        const usItems = Array.isArray(leg._us) ? leg._us : [leg._us];
+        for (const item of usItems) {
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            for (const k of Object.keys(item).slice(0, 40)) {
+              bump(agg.leg_us_keys, safeKey(k) + ':' + typeOf(item[k]));
+            }
+          } else bump(agg.leg_us_keys, 'item:' + typeOf(item) +
+            ':' + smallNum(item));
+        }
+      }
       const ls = str(pick(leg, ['status', 'action'])).toLowerCase();
       bump(agg.leg_status,
         /^[a-z ]{1,24}$/.test(ls) ? ls : 'other');

@@ -64,7 +64,7 @@ c = mo.normalizeMyOperatorCall({ call_id: 'm1', status: 'No Answer',
 ok(c.status === 'missed', 'no-answer maps to missed');
 // Architect High regression (webhook): ring 30s, explicit 0, leg missed.
 c = mo.normalizeMyOperatorCall({ call_id: 'ring30', type: 1,
-  caller_number: '9812345678', duration: 0, seconds: 0, status: 1,
+  caller_number: '9812345678', duration: 0, seconds: 0, status: 2,
   start_time: '2027-01-02 10:00:00', end_time: '2027-01-02 10:00:30',
   log_details: [{ received_by: '14', _did: '14', status: 'missed',
     duration: 0, action: 'ring' }] });

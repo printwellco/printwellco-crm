@@ -126,7 +126,33 @@ function normalizeDirection(v, p) {
   if (pick(p, ['caller_number', 'caller', 'from_number'])) return 'incoming';
   return 'unknown';
 }
+function identityOf(v, out = { extension: '', name: '', email: '' }, depth = 0) {
+  if (v === null || v === undefined || depth > 3) return out;
+  if (Array.isArray(v)) { for (const x of v) identityOf(x, out, depth + 1); return out; }
+  if (typeof v === 'object') {
+    const ext = str(v.extension ?? v.ext ?? v._ext ?? v.agent_extension ??
+      v.extension_number ?? v._did);
+    if (!out.extension && /^\d{1,6}$/.test(ext) && Number(ext) > 0) out.extension = ext;
+    const name = str(v.name ?? v.agent_name ?? v.user_name ?? v._an ?? v.label);
+    if (!out.name && name && !/^\d{1,6}$/.test(name)) out.name = name.slice(0, 120);
+    const email = str(v.email ?? v.agent_email ?? v.user_email).toLowerCase();
+    if (!out.email && email.includes('@')) out.email = email.slice(0, 200);
+    for (const k of ['received_by', 'transfered_to', 'transferred_to',
+                     '_us', 'user', 'users', 'agent']) {
+      if (v[k] !== undefined) identityOf(v[k], out, depth + 1);
+    }
+    return out;
+  }
+  const t = str(v);
+  if (/^\d{1,6}$/.test(t) && Number(t) > 0) { if (!out.extension) out.extension = t; }
+  else if (t.includes('@')) { if (!out.email) out.email = t.toLowerCase().slice(0, 200); }
+  else if (t && !out.name) out.name = t.slice(0, 120);
+  return out;
+}
 function normalizeStatus(p, eventType, duration, legStatus = '', explicitZero = false) {
+  const code = str(p && p.status);
+  if (code === '1') return 'answered'; // authoritative provider code
+  if (code === '2') return 'missed';
   const raw = str(pick(p, ['call_status', 'status', 'disposition_status',
     'call_disposition', 'result', 'outcome'])).toLowerCase();
   if (/miss|no.?answer|unanswered|not.?answered|abandon/.test(raw)) return 'missed';
@@ -210,21 +236,27 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
   const leg = legs.filter(x => x && typeof x === 'object')
     .sort((a, b) => parseDurationSeconds(b.duration) -
       parseDurationSeconds(a.duration))[0] || {};
-  const receivedBy = str(pick(leg, ['received_by', 'transfered_to',
-    'transferred_to']));
-  const receivedExt = /^\d{1,6}$/.test(receivedBy) ? receivedBy : '';
-  const agentName = (str(pick(p, ['agent_name', 'agent', 'executive_name',
-    'user_name', 'handled_by', 'answered_by', 'employee_name', '_an'])) ||
-    str(pick(leg, ['_an', 'agent_name', 'name'])) ||
-    (receivedExt ? '' : receivedBy)).slice(0, 120);
-  const agentEmail = str(pick(p, ['agent_email', 'executive_email',
-    'user_email', 'email'])).toLowerCase().slice(0, 200);
+  const received = identityOf([leg.received_by, leg.transfered_to,
+    leg.transferred_to, leg._us]);
+  const topIdentity = identityOf([p._us, p._an, p.agent, p.handled_by,
+    p.answered_by]);
+  const agentName = (str(pick(p, ['agent_name', 'executive_name',
+    'user_name', 'employee_name'])) || topIdentity.name ||
+    identityOf([leg._an, leg.agent_name, leg.name]).name ||
+    received.name).slice(0, 120);
+  const agentEmail = (str(pick(p, ['agent_email', 'executive_email',
+    'user_email', 'email'])).toLowerCase() || topIdentity.email ||
+    received.email).slice(0, 200);
   const extOf = (v) => { const e = str(v);
     return /^\d{1,6}$/.test(e) && Number(e) > 0 ? e : ''; };
   const agentExtension = (extOf(pick(p, ['agent_extension', 'extension',
     'ext', 'agent_ext', 'executive_extension'])) ||
     extOf(pick(leg, ['extension', 'ext', '_ext', '_did'])) ||
-    receivedExt).slice(0, 40);
+    topIdentity.extension || received.extension).slice(0, 40);
+  const finalStatus = normalizeStatus(p, eventType, duration,
+    str(pick(leg, ['status', 'call_status', 'action', '_rst'])),
+    explicitZero);
+  if (finalStatus === 'missed') duration = 0;
   return {
     provider: 'myoperator',
     provider_call_id: providerCallId.slice(0, 200),
@@ -238,22 +270,21 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     agent_email: agentEmail.includes('@') ? agentEmail : '',
     agent_extension: agentExtension,
     agent_locked: false,
-    status: normalizeStatus(p, eventType, duration,
-      str(pick(leg, ['status', 'call_status', 'action', '_rst'])),
-      explicitZero),
+    status: finalStatus,
     disposition: str(pick(p, ['disposition', 'call_disposition',
       'disposition_name', 'wrap_up', 'comments', 'comment', 'notes'])).slice(0, 300),
     started_at: startedAt,
     ended_at: endedAt,
     duration_seconds: duration,
-    recording_url: httpsUrl(pick(p, ['fileurl', 'file_url', 'recording_url',
-      'call_recording_url', 'recording_link', 'audio_url'])),
+    recording_url: finalStatus === 'answered'
+      ? httpsUrl(pick(p, ['fileurl', 'file_url', 'recording_url',
+          'call_recording_url', 'recording_link', 'audio_url'])) : '',
     // Provider recording filename (API polling refreshes a temporary
     // link from it). A non-URL 'recording' value is the filename.
-    recording_filename: str(pick(p, ['filename', 'recording_filename',
-      'recording_file']) ||
-      (/^https:\/\//i.test(str(pick(p, ['recording'])))
-        ? '' : pick(p, ['recording']))).slice(0, 300),
+    recording_filename: finalStatus === 'answered'
+      ? str(pick(p, ['filename', 'recording_filename', 'recording_file']) ||
+          (/^https:\/\//i.test(str(pick(p, ['recording'])))
+            ? '' : pick(p, ['recording']))).slice(0, 300) : '',
     routing_source: 'MyOperator',
     routing_order: [],
     department: detectDepartment(str(pick(p, ['department_name', 'department', 'queue',
@@ -331,6 +362,9 @@ export function mergeCallUpdate(existing, incoming) {
         Number(incoming.duration_seconds) || 0);
   if (pollTruth && terminal.includes(incoming.status)) {
     out.status = incoming.status;
+    if (incoming.status !== 'answered') {
+      out.recording_url = ''; out.recording_filename = '';
+    }
     if (!incoming.agent_extension) out.agent_extension = '';
     if (!incoming.agent_name) out.agent_name = '';
   } else if (incomingWinsTerminal) out.status = incoming.status;
