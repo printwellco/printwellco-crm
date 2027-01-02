@@ -355,7 +355,7 @@ renderList();if(chats.length)openChat(0);
 <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:820px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent (routing source: MyOperator)</th><th>Type</th><th>Duration</th><th>Status</th><th>Time (IST)</th><th>Disposition</th><th>Recording</th><th>Action</th></tr></thead><tbody id="callRows"></tbody></table></div>
 <div id="callEmpty" style="color:#6b7280;font-size:13.5px;padding:14px 2px">No calls recorded yet. Call history arrives by automatic MyOperator API sync once the admin completes the MyOperator setup in Settings (API token on the server, agent extension mapping) and a test call is made.</div></div>
 <script>
-let CALLS=[],CALL_USERS=[];
+let CALLS=[],CALL_USERS=[],CALL_REC={};
 function callEsc(x){return typeof esc==='function'?esc(x):String(x==null?'':x);}
 function callDur(sec){sec=Math.max(0,Math.round(Number(sec)||0));var m=Math.floor(sec/60),r=sec%60;return m?m+'m '+String(r).padStart(2,'0')+'s':r+'s';}
 function callTimeIST(v){var t=Date.parse(v||'');return isNaN(t)?'—':new Date(t).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}
@@ -396,7 +396,12 @@ function renderCalls(){
  var isAdmin=localStorage.getItem('pwc_role')==='Admin',me=localStorage.getItem('pwc_user')||'';
  var agents=CALL_USERS.filter(function(u){return u.role==='Agent';}).map(function(u){return u.name;});
  document.getElementById('callRows').innerHTML=rows.slice().sort(function(a,b){return String(b.started_at||b.created_at||'').localeCompare(String(a.started_at||a.created_at||''));}).map(function(c){
-  var rec=(c.recording_filename||/^https:\/\//i.test(c.recording_url||''))?'<button class="btn" style="padding:7px 11px" onclick="playRecordingUI('+Number(c.id)+')">▶ Play recording</button>':'—';
+  var recState=CALL_REC[Number(c.id)]||{};
+  var rec=(c.recording_filename||/^https:\/\//i.test(c.recording_url||''))
+   ?'<button class="btn" style="padding:7px 11px" onclick="playRecordingUI('+Number(c.id)+')" '+(recState.state==='loading'?'disabled':'')+'>'+(recState.state==='loading'?'Loading recording…':'▶ Play recording')+'</button>'
+    +(recState.state==='ready'&&/^https:\/\//i.test(recState.url||'')?'<div style="margin-top:6px"><audio controls preload="metadata" style="width:230px;max-width:100%" src="'+callEsc(recState.url)+'" onerror="recordingErrorUI('+Number(c.id)+')"></audio></div>':'')
+    +(recState.state==='error'?'<div style="margin-top:6px;color:#dc2626;font-size:12.5px;max-width:240px">'+callEsc(recState.error||'Recording could not be played.')+' Tap Play recording to retry.</div>':'')
+   :'—';
   var order=Array.isArray(c.routing_order)&&c.routing_order.length?'<div style="font-size:11.5px;color:#6b7280">Priority order: '+callEsc(c.routing_order.join(' → '))+'</div>':'';
   var action='';
   if(isAdmin){action='<select id="callReassign'+Number(c.id)+'" aria-label="Reassign call" style="padding:7px;border:1px solid #e2ddf5;border-radius:8px;font:inherit;max-width:150px"><option value="">Unassigned</option>'+agents.map(function(a){return '<option'+(a===c.agent?' selected':'')+' value="'+callEsc(a)+'">'+callEsc(a)+'</option>';}).join('')+'</select> <button class="btn" style="padding:7px 11px" onclick="reassignCallUI('+Number(c.id)+')">Reassign</button>';}
@@ -443,18 +448,28 @@ async function syncCallsUI(){
  }catch(e){if(el)el.textContent='MyOperator sync could not be reached. Showing recorded history.';}
  loadCalls(true);
 }
+function recordingErrorUI(id){
+ CALL_REC[Number(id)]={state:'error',error:'Recording link expired or audio could not be played.'};
+ renderCalls();
+}
 async function playRecordingUI(id){
- var row=CALLS.filter(function(c){return Number(c.id)===Number(id);})[0]||{};
+ id=Number(id);
+ var row=CALLS.filter(function(c){return Number(c.id)===id;})[0]||{};
+ CALL_REC[id]={state:'loading'};renderCalls();
  try{
   var r=await fetch('/api/db?calls=recording&id='+encodeURIComponent(id));
   var j=await r.json().catch(function(){return null;});
-  if(r.ok&&j&&/^https:\/\//i.test(j.url||'')){window.open(j.url,'_blank','noopener,noreferrer');return;}
-  if(/^https:\/\//i.test(row.recording_url||'')){window.open(row.recording_url,'_blank','noopener,noreferrer');return;}
-  alert((j&&j.error)||'Recording is not available for this call yet.');
+  var url=(r.ok&&j&&/^https:\/\//i.test(j.url||''))?j.url
+    :(/^https:\/\//i.test(row.recording_url||'')?row.recording_url:'');
+  if(url){CALL_REC[id]={state:'ready',url:url};renderCalls();
+   var audios=document.querySelectorAll('#callRows audio');
+   audios.forEach(function(a){if(a.getAttribute('src')===url){a.play().catch(function(){});}});
+   return;}
+  CALL_REC[id]={state:'error',error:(j&&j.error)||'Recording is not available for this call yet.'};
  }catch(e){
-  if(/^https:\/\//i.test(row.recording_url||'')){window.open(row.recording_url,'_blank','noopener,noreferrer');return;}
-  alert('Recording could not be loaded. Check the connection and try again.');
+  CALL_REC[id]={state:'error',error:'Recording could not be loaded. Check the connection.'};
  }
+ renderCalls();
 }
 async function loadCalls(manual){
  loadCallSyncStatus();

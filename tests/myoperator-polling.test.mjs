@@ -686,7 +686,7 @@ const shape = await poll.debugMyOperatorSearchShape({ token: TOKEN, now: NOW,
     ] } }); } });
 const shapeJson = JSON.stringify(shape);
 ok(shape.ok && shape.total === 32 && shape.hits_on_page === 1 &&
-   shape.outcomes.normalized === 1 && shapeBody.page_size === 5,
+   shape.outcomes.normalized === 1 && shapeBody.page_size === 100,
   'shape debug bounded page, outcome counted');
 ok(!shapeJson.includes('9812345678') && !shapeJson.includes('Private') &&
    !shapeJson.includes('secret-call-id') && !shapeJson.includes(TOKEN) &&
@@ -841,6 +841,64 @@ const refresh = await poll.refreshRecordingLink(
 ok(refresh.status === 200 && refresh.json.url.includes('fresh.mp3'),
   'recording refresh-on-demand returns fresh temporary link');
 
+// ---- Truth fix (2027-01-02 live vs MyOperator: 19 in/12 out,
+// 12 connected/19 missed, ext11 most, ext10 admin, ext14 none;
+// CRM showed all incoming/answered/ext0, recording opened no player)
+r = poll.normalizeSearchHit(realHit({ type: 1, event: 2,
+  start_time: '2027-01-02 15:00:00' }));
+ok(r && r.direction === 'outgoing',
+  'event=2 outgoing beats constant type=1 (was all incoming)');
+r = poll.normalizeSearchHit(realHit({ type: 1, event: 1, status: 2,
+  duration: 30, seconds: 0, filename: '', fileurl: '', _an: '',
+  start_time: '2027-01-02 15:10:00', end_time: '2027-01-02 15:10:30',
+  log_details: [{ _an: '', _did: 0, received_by: '11',
+    transfered_to: '', status: 'no answer', duration: 30,
+    action: 'ring' }] }));
+ok(r && r.status === 'missed' && r.duration_seconds === 0 &&
+   r.agent_extension === '11',
+  'missed: seconds=0 talk beats ring duration=30, _did=0 does not shadow ext11');
+r = poll.normalizeSearchHit(realHit({ status: 1, duration: 95,
+  seconds: 80, _an: '', start_time: '2027-01-02 15:20:00',
+  log_details: [{ _an: '', _did: 0, received_by: '10',
+    status: 'answered', duration: 95 }] }));
+ok(r && r.status === 'answered' && r.duration_seconds === 80 &&
+   r.agent_extension === '10',
+  'connected admin ext10, talk seconds used not total duration');
+const corrected = mo.mergeCallUpdate(
+  { provider_call_id: 'x', direction: 'incoming', status: 'answered',
+    duration_seconds: 30, agent_extension: '0', agent_name: '',
+    agent: '', agent_locked: false, event_type: 'api_poll' },
+  { provider_call_id: 'x', direction: 'outgoing', status: 'missed',
+    duration_seconds: 0, agent_extension: '11', agent_name: '',
+    agent: '', agent_locked: false, event_type: 'api_poll' });
+ok(corrected.direction === 'outgoing' && corrected.status === 'missed' &&
+   corrected.duration_seconds === 0 &&
+   corrected.agent_extension === '11',
+  'api_poll re-sync corrects wrong answered/incoming/ext0 row');
+const aggShape = await poll.debugMyOperatorSearchShape({ token: TOKEN,
+  now: NOW, fetchImpl: async () => resp({ status: 'success',
+    data: { total: 2, hits: [
+      realHit({ type: 1, event: 2, status: 1 }),
+      realHit({ type: 1, event: 1, status: 2, duration: 30,
+        seconds: 0, filename: '', fileurl: '', _an: 'Private Name',
+        start_time: '2027-01-02 15:30:00',
+        log_details: [{ _an: 'Private Name', _did: 0,
+          received_by: '11', status: 'no answer', duration: 30 }] }),
+    ] } }) });
+const agg = aggShape.aggregates || {};
+ok(agg.event && agg.event['2'] === 1 && agg.event['1'] === 1 &&
+   agg.status['2'] === 1 && agg.seconds_zero === 1 &&
+   agg.filename_present === 1 &&
+   agg.normalized_direction.outgoing === 1 &&
+   agg.normalized_status.missed === 1 &&
+   agg.leg_did['number:0'] === 1 &&
+   agg.leg_received_by['string:11'] >= 1,
+  'debug aggregates: event/status/seconds/filename/leg counts');
+ok(!JSON.stringify(aggShape).includes('Private Name') &&
+   !JSON.stringify(aggShape).includes('9812345678') &&
+   !JSON.stringify(aggShape).includes('real-rec-1'),
+  'debug aggregates leak no name/phone/filename');
+
 // ---- Static guards --------------------------------------------------------------
 const apiFiles = readdirSync(new URL('../api/', import.meta.url))
   .filter(f => f.endsWith('.js') && !f.startsWith('_'));
@@ -853,7 +911,10 @@ ok(vercel.rewrites.some(rw => rw.source === '/api/myoperator-sync' &&
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 ok(!index.includes('developers.myoperator.co') &&
    index.includes('MYOPERATOR_API_TOKEN') &&
-   index.includes('syncCallsUI') && index.includes('playRecordingUI'),
+   index.includes('syncCallsUI') && index.includes('playRecordingUI') &&
+   index.includes('<audio controls') && index.includes('Loading recording') &&
+   index.includes('recordingErrorUI') &&
+   !index.includes("window.open(j.url"),
   'UI shows env name + sync/recording actions, provider API stays server-side');
 ok(!/[ऀ-ॿ]/.test(index), 'index.html stays English-only (no Devanagari)');
 const personal = ['98917', '73857'].join('');

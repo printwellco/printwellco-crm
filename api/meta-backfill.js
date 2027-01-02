@@ -33,6 +33,15 @@ import {
 } from './_lead.js';
 
 const HOODIE_FORM_ID = '4274969532802667';
+// Forms the 30s auto-sync pulls. A NEW campaign form must be added here
+// via META_LEAD_FORM_IDS (comma list) in Vercel — until then its leads
+// arrive only via the leadgen webhook or a manual admin import. The
+// hoodie form stays the default so existing behaviour never regresses.
+export function configuredLeadFormIds(env = process.env) {
+  const ids = String(env.META_LEAD_FORM_IDS || '').split(',')
+    .map(x => x.trim()).filter(x => /^\d{5,25}$/.test(x));
+  return [...new Set(ids.length ? ids : [HOODIE_FORM_ID])].slice(0, 10);
+}
 // Hoodie lead-form campaign (31 Dec 2026, paused 1 Jan 2027): its leads
 // reached crm_leads but no crm_campaigns row was ever created, so the
 // campaign pivot / Meta graphs (which read crm_campaigns) hid it behind
@@ -105,6 +114,40 @@ async function syncHoodieCampaign(insightsResult) {
     }) });
     return { ok: r.ok, inserted: r.ok, result, ...insightsMeta };
   } catch { return { ok: false }; } // never fail a lead import over campaign sync
+}
+// Generic campaign row for any non-hoodie Meta campaign: without it a
+// new campaign's leads land in crm_leads but stay invisible in the
+// campaign pivot/graphs. Result = CRM lead count for that campaign
+// name; spend/views/clicks stay 0/unknown until Ads insights sync —
+// never invented. Hoodie keeps its seeded sync above.
+export async function syncLeadCampaigns(leads) {
+  const names = [...new Set((leads || [])
+    .map(l => String(l.campaign_name || '').trim()).filter(Boolean)
+    .filter(n => n.toLowerCase() !== HOODIE_CAMPAIGN.name.toLowerCase()))];
+  if (!names.length) return { ok: true, campaigns: 0 };
+  try {
+    const [leadsR, campR] = await Promise.all([
+      sb('crm_leads?select=campaign&limit=2000&order=id.desc'),
+      sb('crm_campaigns?select=id,name,result&limit=1000'),
+    ]);
+    if (!leadsR.ok || !campR.ok) return { ok: false };
+    let done = 0;
+    for (const name of names) {
+      const count = (leadsR.body || []).filter(x =>
+        String(x.campaign || '').trim().toLowerCase() === name.toLowerCase()).length;
+      const existing = (campR.body || []).find(c =>
+        String(c.name || '').trim().toLowerCase() === name.toLowerCase());
+      const result = String(Math.max(count, parseFloat(existing && existing.result) || 0));
+      const r = existing
+        ? await sb('crm_campaigns?id=eq.' + encodeURIComponent(existing.id),
+            { method: 'PATCH', body: JSON.stringify({ result }) })
+        : await sb('crm_campaigns', { method: 'POST', body: JSON.stringify({
+            name, status: 'ACTIVE', start_date: new Date().toISOString().slice(0, 10),
+            budget: 0, views: 0, reach: 0, clicks: 0, spent: 0, result }) });
+      if (r.ok) done++;
+    }
+    return { ok: done === names.length, campaigns: done };
+  } catch { return { ok: false }; }
 }
 const CSV_MAX_ROWS = 100;
 // Allowlisted CSV columns with length caps; anything else in a row is
@@ -274,7 +317,8 @@ export default async function handler(req, res) {
   const statusReq = body.status === true &&
     (!body.form_id || String(body.form_id) === HOODIE_FORM_ID) &&
     body.diagnose !== true && !(Array.isArray(body.leadgen_ids) && body.leadgen_ids.length);
-  const autoReq = body.auto === true && String(body.form_id || '') === HOODIE_FORM_ID &&
+  const autoReq = body.auto === true &&
+    (!body.form_id || configuredLeadFormIds().includes(String(body.form_id))) &&
     body.diagnose !== true && !(Array.isArray(body.leadgen_ids) && body.leadgen_ids.length);
   let cron = false;
   if (!session && (autoReq || statusReq) && machineAuthorized(req)) cron = true;
@@ -283,7 +327,8 @@ export default async function handler(req, res) {
   // Auto-sync (Tarun 2 Jan: Meta leads every 30s): signed-in CRM polls this
   // for the hoodie lead form only; server throttles Graph pulls to 25s and
   // dedupe makes repeats safe. Manual import/diagnose stay Admin-only.
-  const auto = body.auto === true && String(body.form_id || '') === HOODIE_FORM_ID &&
+  const auto = body.auto === true &&
+    (!body.form_id || configuredLeadFormIds().includes(String(body.form_id))) &&
     body.diagnose !== true && !(req.query && (req.query.diagnose === '1' || req.query.diagnose === 'true')) &&
     !(Array.isArray(body.leadgen_ids) && body.leadgen_ids.length);
   if ((auto || statusReq) && effSession.preview) return res.status(403).json({ error: 'Not available in preview.' });
@@ -379,11 +424,22 @@ export default async function handler(req, res) {
           ...(resolved.accounts_error ? { accounts_error: resolved.accounts_error } : {}),
         });
       }
-    } else if (form_id && /^\d{5,25}$/.test(String(form_id))) {
-      const r = await fetchFormLeads(form_id, resolved, auto ? { limit: 25 } : {});
-      leads = r.leads;
-      fetchMeta = { token_source: r.token_source, page_matched: r.page_matched };
-      if (r.graph_error && !r.incomplete) {
+    } else if (auto || (form_id && /^\d{5,25}$/.test(String(form_id)))) {
+      // Auto-sync pulls EVERY configured form (META_LEAD_FORM_IDS), not
+      // just the form_id the browser sent — a new campaign form added to
+      // env syncs with no code change. Manual import stays single-form.
+      const formIds = auto ? configuredLeadFormIds() : [String(form_id)];
+      let r = null;
+      for (const fid of formIds) {
+        const fr = await fetchFormLeads(fid, resolved, auto ? { limit: 25 } : {});
+        leads = leads.concat(fr.leads);
+        if (!r || (fr.graph_error && !r.graph_error)) r = fr;
+        if (fr.incomplete && !fetchMeta.incomplete)
+          fetchMeta = { incomplete: true, graph_error: fr.graph_error, hint: fr.hint };
+      }
+      fetchMeta = { token_source: r.token_source, page_matched: r.page_matched,
+        forms_synced: formIds, ...fetchMeta };
+      if (r.graph_error && !r.incomplete && !leads.length) {
         // On 30s auto-sync still seed/refresh campaign insights so the
         // Meta Campaigns panel shows verified values + any insights error.
         const campaignSync = auto
@@ -433,6 +489,7 @@ export default async function handler(req, res) {
     ? await syncHoodieCampaign(auto
         ? await fetchCampaignInsights(HOODIE_CAMPAIGN.name) : null)
     : null;
+  const leadCampaignSync = await syncLeadCampaigns(leads);
   await audit(req, effSession, 'meta_backfill', 'crm_leads', form_id ? String(form_id) : null, {
     found: leads.length, inserted, duplicates, failed,
     fetch_failed: fetchFailures.length,
@@ -443,6 +500,7 @@ export default async function handler(req, res) {
   return res.status(200).json({
     ok: true, found: leads.length, inserted, duplicates, failed, detail,
     ...(campaignSync ? { campaign_sync: campaignSync } : {}),
+    lead_campaign_sync: leadCampaignSync,
     ...fetchMeta,
     ...(fetchFailures.length ? { fetch_failures: fetchFailures } : {}),
   });

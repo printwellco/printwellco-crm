@@ -215,8 +215,12 @@ function legAgent(leg) {
       '_an', 'an', 'agent'])) || (receivedExt ? '' : receivedBy)).slice(0, 120),
     email: str(pick(leg, ['agent_email', 'email', 'executive_email',
       'user_email', '_ae', 'ae'])).toLowerCase().slice(0, 200),
-    extension: (str(pick(leg, ['agent_extension', 'extension', 'ext',
-      '_ext', 'agent_ext', 'executive_extension', '_did'])) ||
+    // _did can be 0 (department id, live ext-0 bug): a zero/oversized
+    // value must never shadow received_by's real extension.
+    extension: ((() => { const e = str(pick(leg,
+      ['agent_extension', 'extension', 'ext', '_ext', 'agent_ext',
+       'executive_extension', '_did']));
+      return /^\d{1,6}$/.test(e) && Number(e) > 0 ? e : ''; })() ||
       receivedExt).slice(0, 40),
     duration: explicitDuration(leg, ['duration', 'duration_seconds',
       'talk_time', 'billsec', '_dur', 'dur']).value,
@@ -254,9 +258,14 @@ function dispositionText(src) {
   return [...new Set(parts)].join(' — ').slice(0, 300);
 }
 function directionOf(src) {
+  // Docs: event 1=incoming, 2=outgoing. `type` is a record type
+  // (live: constant, shadowed event -> all incoming), so event and
+  // explicit direction win; numeric type alone is never direction.
+  const ev = str(pick(src, ['event'])).toLowerCase();
+  if (ev === '1' || /inbound|incoming/.test(ev)) return 'incoming';
+  if (ev === '2' || /outbound|outgoing/.test(ev)) return 'outgoing';
   const raw = str(pick(src, ['direction', '_dir', 'dir', 'call_direction',
-    'call_type', '_type', 'type_of_call', '_d', 'call_dir', 'type',
-    'event'])).toLowerCase();
+    'call_type', '_type', 'type_of_call', '_d', 'call_dir'])).toLowerCase();
   if (['in', 'inbound', 'incoming', 'received', '1'].includes(raw) ||
       /inbound|incoming/.test(raw)) return 'incoming';
   if (['out', 'outbound', 'outgoing', 'dialled', 'dialed', '2'].includes(raw) ||
@@ -277,11 +286,10 @@ function statusOf(src, duration) {
   if (duration > 0 || /answer|connect|complete|success|ended|hangup/.test(raw)) {
     return duration > 0 ? 'answered' : 'completed';
   }
-  // Real search shape: numeric status/event with zero talk time is a
-  // finished unanswered call, not ringing forever.
-  if (/^\d+$/.test(raw) || /^\d+$/.test(str(pick(src, ['event'])))) {
-    return 'missed';
-  }
+  // Numeric status (docs order Connected/Missed/Voicemail) with zero
+  // talk time: finished unanswered, not ringing forever. Numeric
+  // event is direction, never status evidence.
+  if (/^\d+$/.test(raw)) return 'missed';
   return 'unknown';
 }
 
@@ -335,9 +343,11 @@ export function normalizeSearchHitWithReason(hit) {
     || (leg ? leg.name : '')).slice(0, 120);
   const agentEmailRaw = (str(pick(src, ['agent_email', 'executive_email',
     'user_email', '_ae', 'ae', 'email', '_email'])) || (leg ? leg.email : '')).toLowerCase();
-  const agentExtension = (str(pick(src, ['agent_extension', 'extension',
+  const topExt = str(pick(src, ['agent_extension', 'extension',
     'ext', '_ext', 'agent_ext', 'executive_extension', '_ex', 'ex',
-    'extension_number']))
+    'extension_number']));
+  const agentExtension = ((/^\d{1,6}$/.test(topExt) &&
+      Number(topExt) > 0 ? topExt : '')
     || (leg ? leg.extension : '')).slice(0, 40);
   const startedAt = parseCallTime(pick(src, ['start_time', 'started_at',
     'call_start_time', '_ts', 'ts', 'timestamp', 'created_at', 'call_time',
@@ -357,10 +367,12 @@ export function normalizeSearchHitWithReason(hit) {
   const endedAt = parseCallTime(pick(src, ['end_time', 'ended_at',
     'call_end_time', 'hangup_time', 'completed_at', '_etime', 'etime',
     'end', '_et', 'hangup_at', 'disconnected_at']));
+  // `seconds` = talk seconds; `duration` can include ring time
+  // (live: missed calls showed answered). Talk field wins.
   const topDuration = explicitDuration(src, ['duration_seconds',
-    'duration', 'call_duration', 'talk_time', 'billsec', '_billsec',
-    'duration_sec', 'seconds', '_dur', 'dur', '_bs', 'talk_duration',
-    'conversation_duration', 'answered_duration']);
+    'talk_time', 'billsec', '_billsec', 'seconds', 'duration_sec',
+    'talk_duration', 'conversation_duration', 'answered_duration',
+    'duration', 'call_duration', '_dur', 'dur', '_bs']);
   let duration = topDuration.value;
   const explicitZero = (topDuration.present && duration === 0) ||
     (!topDuration.present && !!(leg && leg.durationPresent &&
@@ -969,7 +981,7 @@ export async function debugMyOperatorSearchShape(deps = {}) {
   const now = deps.now || Date.now();
   const fetchImpl = deps.fetchImpl || fetch;
   const payload = { token, from: Math.floor((now - MAX_WINDOW_MS) / 1000),
-    to: Math.floor(now / 1000), log_from: 0, page_size: 5 };
+    to: Math.floor(now / 1000), log_from: 0, page_size: 100 };
   const companyId = str(deps.companyId !== undefined ? deps.companyId
     : process.env.MYOPERATOR_COMPANY_ID);
   if (companyId) payload.company_id = companyId;
@@ -996,10 +1008,70 @@ export async function debugMyOperatorSearchShape(deps = {}) {
     : (hitsRaw && typeof hitsRaw === 'object') ? Object.values(hitsRaw)
     : [];
   const outcomes = { normalized: 0, no_id: 0, own_line: 0, bad_shape: 0 };
+  // Aggregates to verify mapping vs MyOperator truth: counts of small
+  // numeric codes + zero/nonzero + presence only. No customer data,
+  // no names/phones/filenames; leg identity fields report type and
+  // small numeric (extension-sized) values only.
+  const bump = (m, k) => { m[k] = (m[k] || 0) + 1; };
+  const smallNum = (v) => { const n = Number(scalar(v));
+    return Number.isFinite(n) && Math.abs(n) < 1000 &&
+      str(scalar(v)) !== '' ? String(n) : 'non-numeric'; };
+  const agg = { type: {}, event: {}, status: {}, event_x_status: {},
+    duration_zero: 0, duration_nonzero: 0, seconds_zero: 0,
+    seconds_nonzero: 0, seconds_absent: 0, filename_present: 0,
+    fileurl_present: 0, status_x_filename: {},
+    seconds_zero_x_filename: 0, normalized_direction: {},
+    normalized_status: {}, normalized_extension: {},
+    leg_received_by: {}, leg_transfered_to: {}, leg_did: {},
+    leg_an_type: {}, leg_status: {}, leg_duration_zero: 0,
+    leg_duration_nonzero: 0, legs_total: 0 };
   for (const hit of hits) {
     const { row, reason } = normalizeSearchHitWithReason(hit);
-    if (row) outcomes.normalized += 1;
-    else outcomes[reason] = (outcomes[reason] || 0) + 1;
+    if (row) { outcomes.normalized += 1;
+      bump(agg.normalized_direction, row.direction);
+      bump(agg.normalized_status, row.status);
+      bump(agg.normalized_extension,
+        row.agent_extension || 'none');
+    } else outcomes[reason] = (outcomes[reason] || 0) + 1;
+    const unwrapped = unwrapHit(hit);
+    if (!unwrapped) continue;
+    const src = unwrapped.src;
+    bump(agg.type, smallNum(src.type));
+    bump(agg.event, smallNum(src.event));
+    bump(agg.status, smallNum(src.status));
+    bump(agg.event_x_status,
+      smallNum(src.event) + '|' + smallNum(src.status));
+    const dur = explicitDuration(src, ['duration']);
+    if (dur.present && dur.value === 0) agg.duration_zero += 1;
+    else if (dur.present) agg.duration_nonzero += 1;
+    const sec = explicitDuration(src, ['seconds']);
+    if (!sec.present) agg.seconds_absent += 1;
+    else if (sec.value === 0) agg.seconds_zero += 1;
+    else agg.seconds_nonzero += 1;
+    const hasFile = !!str(pick(src, ['filename']));
+    if (hasFile) agg.filename_present += 1;
+    if (str(pick(src, ['fileurl']))) agg.fileurl_present += 1;
+    bump(agg.status_x_filename,
+      smallNum(src.status) + '|' + (hasFile ? 'file' : 'nofile'));
+    if (sec.present && sec.value === 0 && hasFile) {
+      agg.seconds_zero_x_filename += 1;
+    }
+    for (const leg of legList(src)) {
+      agg.legs_total += 1;
+      for (const [field, map] of [['received_by', agg.leg_received_by],
+          ['transfered_to', agg.leg_transfered_to],
+          ['_did', agg.leg_did]]) {
+        const v = leg[field];
+        bump(map, typeOf(v) + ':' + smallNum(v));
+      }
+      bump(agg.leg_an_type, typeOf(leg._an));
+      const ls = str(pick(leg, ['status', 'action'])).toLowerCase();
+      bump(agg.leg_status,
+        /^[a-z ]{1,24}$/.test(ls) ? ls : 'other');
+      const ld = explicitDuration(leg, ['duration']);
+      if (ld.present && ld.value === 0) agg.leg_duration_zero += 1;
+      else if (ld.present) agg.leg_duration_nonzero += 1;
+    }
   }
   const rawTotal = (data && data.total !== undefined) ? data.total
     : (parsedBody && parsedBody.total);
@@ -1007,7 +1079,7 @@ export async function debugMyOperatorSearchShape(deps = {}) {
     ? Number(rawTotal.value) : Number(rawTotal);
   return { ok: true, configured: true, debug: 'shape_only_no_values',
     total: Number.isFinite(total) ? total : null,
-    hits_on_page: hits.length, outcomes,
+    hits_on_page: hits.length, outcomes, aggregates: agg,
     body_shape: shapeOf(parsedBody),
     first_hit_shape: hits.length ? shapeOf(hits[0]) : null };
 }

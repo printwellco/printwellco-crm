@@ -154,8 +154,10 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
   const p = flatten(payload);
   const eventType = str(pick(p, ['event_type', 'event', 'webhook_type',
     'type', 'action']) || eventHint).toLowerCase().replace(/[\s-]+/g, '_');
+  // event 1=incoming/2=outgoing (docs) beats record `type`.
   const direction = normalizeDirection(
-    pick(p, ['direction', 'call_direction', 'call_type', 'type_of_call']), p);
+    pick(p, ['direction', 'event', 'call_direction', 'call_type',
+      'type_of_call']), p);
   const caller = pick(p, ['caller_number', 'caller_number_raw', 'caller', '_cr', 'cr',
     'from_number', 'from',
     'source_number', 'cli', 'customer_number', 'customer_phone', 'phone']);
@@ -174,8 +176,8 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
   const endedAt = parseCallTime(pick(p, ['end_time', 'ended_at',
     'call_end_time', 'endtime', 'hangup_time', 'completed_at']));
   const topDuration = explicitDuration(p, ['duration_seconds',
-    'duration', 'call_duration', 'talk_time', 'billsec', 'duration_sec',
-    'seconds']);
+    'talk_time', 'billsec', 'seconds', 'duration_sec', 'duration',
+    'call_duration']);
   let duration = topDuration.value;
   const earlyLegs = Array.isArray(p.log_details) ? p.log_details
     : Array.isArray(p._ld) ? p._ld : [];
@@ -217,9 +219,11 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     (receivedExt ? '' : receivedBy)).slice(0, 120);
   const agentEmail = str(pick(p, ['agent_email', 'executive_email',
     'user_email', 'email'])).toLowerCase().slice(0, 200);
-  const agentExtension = (str(pick(p, ['agent_extension', 'extension',
+  const extOf = (v) => { const e = str(v);
+    return /^\d{1,6}$/.test(e) && Number(e) > 0 ? e : ''; };
+  const agentExtension = (extOf(pick(p, ['agent_extension', 'extension',
     'ext', 'agent_ext', 'executive_extension'])) ||
-    str(pick(leg, ['extension', 'ext', '_ext', '_did'])) ||
+    extOf(pick(leg, ['extension', 'ext', '_ext', '_did'])) ||
     receivedExt).slice(0, 40);
   return {
     provider: 'myoperator',
@@ -316,9 +320,20 @@ export function mergeCallUpdate(existing, incoming) {
       (!out.ended_at || incoming.ended_at > out.ended_at)) {
     out.ended_at = incoming.ended_at;
   }
-  out.duration_seconds = Math.max(Number(out.duration_seconds) || 0,
-    Number(incoming.duration_seconds) || 0);
-  if (incomingWinsTerminal) out.status = incoming.status;
+  // API poll = provider history truth: it may correct a wrong
+  // answered/incoming/ext-0 row from an earlier mapping bug.
+  // Webhook retries keep no-downgrade protection.
+  const pollTruth = incoming.event_type === 'api_poll' &&
+    !existing.agent_locked && !existing.agent;
+  out.duration_seconds = pollTruth
+    ? (Number(incoming.duration_seconds) || 0)
+    : Math.max(Number(out.duration_seconds) || 0,
+        Number(incoming.duration_seconds) || 0);
+  if (pollTruth && terminal.includes(incoming.status)) {
+    out.status = incoming.status;
+    if (!incoming.agent_extension) out.agent_extension = '';
+    if (!incoming.agent_name) out.agent_name = '';
+  } else if (incomingWinsTerminal) out.status = incoming.status;
   else if (!terminal.includes(out.status) && incoming.status &&
            rank(incoming.status) === 0) {
     out.status = incoming.status;

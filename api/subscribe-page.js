@@ -6,6 +6,7 @@
 // be baked into code. Webhook callback URLs are set in the Meta app dashboard:
 // Page/IG -> /api/webhook, Lead Ads -> /api/leadgen (or /api/webhook).
 import { readSession, rateLimited, tooMany, audit } from './_lib.js';
+import { pageIdCandidates } from './_lead.js';
 
 export default async function handler(req, res) {
   const session = readSession(req);
@@ -20,13 +21,17 @@ export default async function handler(req, res) {
     headers: { Authorization: 'Bearer ' + token },
   });
   const acc = await accRes.json().catch(() => ({}));
-  const p = (acc.data || []).find(x => x.id === page);
+  // META_PAGE_ID may hold the profile id while /me/accounts returns the
+  // real Page id (Print Well Co. alias pair in _lead.js): match either,
+  // subscribe the REAL id Graph returned, never the env alias.
+  const candidates = pageIdCandidates(page);
+  const p = (acc.data || []).find(x => candidates.includes(String(x.id)) && x.access_token);
   if (!p) {
     await audit(req, session, 'subscribe_page', null, page, { ok: false, reason: 'page_not_in_token' });
     return res.status(502).json({ error: 'Page not found in token accounts. Check META_PAGE_ID, token and Leads Access.' });
   }
   const fields = 'leadgen,messages,messaging_postbacks';
-  const r = await fetch('https://graph.facebook.com/v21.0/' + page +
+  const r = await fetch('https://graph.facebook.com/v21.0/' + encodeURIComponent(p.id) +
     '/subscribed_apps?subscribed_fields=' + fields, {
     method: 'POST', headers: { Authorization: 'Bearer ' + p.access_token },
   });

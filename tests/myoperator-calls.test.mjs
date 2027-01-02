@@ -453,7 +453,7 @@ ok(/create table if not exists public\.crm_calls/.test(sql) &&
 const html = readFileSync(root + 'index.html', 'utf8');
 for (const s of ['Calls — MyOperator / Heyo', 'callKpis', 'callGraph',
   'callSearch', 'callDir', 'callStatus', 'callFrom', 'callTo',
-  'Play recording', 'noopener,noreferrer',
+  'Play recording', '<audio controls',
   'MyOperator API sync is not configured on the server yet',
   'https://printwellco-crm.vercel.app/api/myoperator-webhook',
   'MYOPERATOR_WEBHOOK_SECRET', 'X-MyOperator-Secret',
