@@ -55,8 +55,10 @@ import { sb, supaAuth, authMode, readSession, sanitizeRows, hashPassword,
 import sendMessageHandler from './_send-message.js';
 import { distributeUnassignedWork } from './_lead.js';
 import { scopeCallsForSession, claimCall, reassignCall,
-  agentMappingFor, mergeRightsPreserving,
+  agentMappingFor, mergeRightsPreserving, callVisibleToAgent,
   sanitizeMyOperatorMapping } from './_myoperator.js';
+import { pollMyOperatorCalls, myOperatorPollStatusAsync,
+  refreshRecordingLink, POLL_BUDGETS } from './_myoperator-poll.js';
 import crypto from 'node:crypto';
 
 const TABLES = {
@@ -439,6 +441,21 @@ function sanitizeAssignRights(row) {
 // unassigned chat pool and read-only orders); campaigns stay admin-only.
 async function syncProbe(req, res, session, isAdmin) {
   if (rateLimited(req, 'db-probe:' + session.uid, 60, 60 * 1000)) return tooMany(res);
+  // MyOperator API polling rides the signed-in probe: server-side
+  // throttled to once per 60s with backoff (api/_myoperator-poll.js),
+  // so the 5s probe cadence never hammers MyOperator. Awaited (not
+  // fire-and-forget, which serverless may freeze after the response)
+  // but hard time-boxed (M3 POLL_BUDGETS.probe: 6s, no recording
+  // prefetch) so a slow provider cannot stall the 5s probe, and
+  // failure never fails the probe. No token configured = honest
+  // configured:false in the response, no fake sync.
+  let myoperator = null;
+  try {
+    const polled = await pollMyOperatorCalls({ ...POLL_BUDGETS.probe });
+    myoperator = { configured: !!polled.configured, ok: !!polled.ok,
+      skipped: polled.skipped || '', error: polled.error || '',
+      inserted: polled.inserted || 0, deduped: polled.deduped || 0 };
+  } catch { myoperator = { configured: false, ok: false, error: 'poll_error' }; }
   const scope = isAdmin ? '' : '&agent=eq.' + encodeURIComponent(session.name);
   const jobs = {
     leads: 'crm_leads?select=id,status,agent,value,notes,requirement&order=id.desc&limit=1000' + scope,
@@ -490,6 +507,27 @@ async function syncProbe(req, res, session, isAdmin) {
     };
   }
   for (const k of Object.keys(jobs)) if (!jobs[k] && !out.tables[k]) out.tables[k] = null;
+  // Calls signature (scoped exactly like the crm_calls GET): a new or
+  // updated MyOperator call refreshes an open CRM within one probe.
+  // Failure (e.g. sql/009 pending) reports null, never fails the probe.
+  try {
+    const cr = await sb('crm_calls?select=id,status,agent,agent_locked,' +
+      'agent_name,agent_email,agent_extension,updated_at' +
+      '&order=id.desc&limit=1000');
+    if (cr.ok && Array.isArray(cr.body)) {
+      let rows = cr.body;
+      if (!isAdmin) {
+        const usersR = await sb('crm_users?select=id,name,email,role,rights&limit=200');
+        const mapping = agentMappingFor(session,
+          usersR.ok && Array.isArray(usersR.body) ? usersR.body : []);
+        rows = scopeCallsForSession(rows, session, mapping);
+      }
+      out.tables.calls = { count: rows.length,
+        sig: crypto.createHash('sha256')
+          .update(JSON.stringify(rows)).digest('hex').slice(0, 16) };
+    } else out.tables.calls = null;
+  } catch { out.tables.calls = null; }
+  out.myoperator = myoperator;
   return res.status(200).json(out);
 }
 
@@ -504,6 +542,57 @@ export default async function handler(req, res) {
   if (req.method === 'GET' && req.query && req.query.sync === 'probe') {
     try { return await syncProbe(req, res, session, isAdmin); }
     catch { return res.status(502).json({ error: 'database query failed' }); }
+  }
+
+  // MyOperator polling dispatch (no new Vercel function): honest sync
+  // status, manual throttled sync (Refresh Calls), and recording-link
+  // refresh. All signed-in only; recording refresh is agent-scope
+  // checked exactly like the crm_calls read scope. The API token
+  // never leaves the server.
+  if (req.query && req.query.calls) {
+    try {
+      if (req.method === 'GET' && req.query.calls === 'status') {
+        return res.status(200).json({ ok: true,
+          myoperator: await myOperatorPollStatusAsync({}) });
+      }
+      if (req.method === 'POST' && req.query.calls === 'sync') {
+        if (rateLimited(req, 'myop-sync:' + session.uid, 6, 60 * 1000)) {
+          return tooMany(res);
+        }
+        const polled = await pollMyOperatorCalls(
+          { ...POLL_BUDGETS.manual });
+        return res.status(200).json({ ...polled,
+          myoperator: await myOperatorPollStatusAsync({}) });
+      }
+      if (req.method === 'GET' && req.query.calls === 'recording') {
+        if (rateLimited(req, 'myop-rec:' + session.uid, 30, 60 * 1000)) {
+          return tooMany(res);
+        }
+        if (!/^\d+$/.test(String(req.query.id || ''))) {
+          return res.status(400).json({ error: 'Bad id.' });
+        }
+        const row = await fetchRow('crm_calls', req.query.id);
+        if (!row) return res.status(404).json({ error: 'Call not found.' });
+        if (!isAdmin) {
+          const usersR = await sb('crm_users?select=id,name,email,role,rights&limit=200');
+          const mapping = agentMappingFor(session,
+            usersR.ok && Array.isArray(usersR.body) ? usersR.body : []);
+          if (!callVisibleToAgent(row, mapping)) {
+            return res.status(403).json(
+              { error: 'This call is not in your scope.' });
+          }
+        }
+        const out = await refreshRecordingLink(row, {});
+        if (out.status === 200) {
+          try { await audit(req, session, 'refresh_recording',
+            'crm_calls', row.id); } catch { /* audit is best-effort here */ }
+        }
+        return res.status(out.status).json(out.json);
+      }
+      return res.status(400).json({ error: 'Unknown calls action.' });
+    } catch {
+      return res.status(502).json({ error: 'MyOperator sync failed. Try again shortly.' });
+    }
   }
 
   const table = req.query.table;

@@ -232,7 +232,7 @@ ok(html.includes('not a phone number') && html.includes('reply in this chat'),
 ok(!html.includes('Simulate Incoming Call') && !html.includes('testCall'),
   'Calls tab has no demo simulation');
 ok(html.includes('Calls — MyOperator / Heyo') &&
-  html.includes('webhook is not yet configured in the MyOperator dashboard'),
+  html.includes('MyOperator API sync is not configured on the server yet'),
   'Calls tab honest not-configured copy (MyOperator)');
 ok(!html.includes('>Confirm Order</button>'), 'dead Confirm Order button removed');
 ok(html.includes('Photo/video sending is not available in the CRM yet') &&

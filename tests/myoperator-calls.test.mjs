@@ -260,8 +260,8 @@ r = await mo.ingestMyOperatorWhatsApp({ event_type: 'whatsapp_message',
   message_id: 'wamid-101', from_number: '9812345678', message_text: 'STOP' },
   { sbImpl: db.sbImpl, counts: {} });
 ok(r.json.opt_out === true && r.json.kiara_reply_allowed === false &&
-   db.store.crm_chats[0].status === 'Needs Human',
-  'STOP recorded, chat flagged, no Kiara reply');
+   db.store.crm_chats[0].status === 'Closed',
+  'STOP recorded, chat Closed (opt-out), no Kiara reply');
 
 // ---- Webhook handler auth + dispatch ----------------------------------------
 function fakeRes() {
@@ -440,8 +440,8 @@ ok(/create table if not exists public\.crm_calls/.test(sql) &&
 const html = readFileSync(root + 'index.html', 'utf8');
 for (const s of ['Calls — MyOperator / Heyo', 'callKpis', 'callGraph',
   'callSearch', 'callDir', 'callStatus', 'callFrom', 'callTo',
-  'Play recording', 'rel="noopener noreferrer"',
-  'webhook is not yet configured in the MyOperator dashboard',
+  'Play recording', 'noopener,noreferrer',
+  'MyOperator API sync is not configured on the server yet',
   'https://printwellco-crm.vercel.app/api/myoperator-webhook',
   'MYOPERATOR_WEBHOOK_SECRET', 'X-MyOperator-Secret',
   'Incall, After Call and Disposition',

@@ -8,6 +8,7 @@ function secretMatches(given, expected) {
 }
 import shopifySyncHandler from './_shopify-sync.js';
 import abandonedCartHandler, { runCartTick } from './_abandoned-cart.js';
+import { pollMyOperatorCalls, POLL_BUDGETS } from './_myoperator-poll.js';
 // nowMs is injectable for tests only (epoch ms, or a clock function
 // for mid-tick 21:00 IST crossing tests); Vercel calls
 // handler(req, res) and the live clock is used (re-read at every
@@ -30,6 +31,24 @@ export default async function handler(req, res, nowMs) {
   const bearer = String(req.headers.authorization || '');
   const token = bearer.startsWith('Bearer ') ? bearer.slice(7) : '';
   if (!secretMatches(token, process.env.CRON_SECRET) && !secretMatches(req.headers['x-cron-secret'], process.env.CRON_SECRET)) return res.status(401).json({error:'unauthorized'});
+  // /api/myoperator-sync rewrites here (see vercel.json): authenticated
+  // cron trigger for MyOperator Calling API polling (no new Vercel
+  // function). Call-history sync only — nothing is sent to any
+  // customer — so it runs before the quiet-hours return and does not
+  // need WhatsApp env. Throttled/backed-off inside the poller; the
+  // optional days=1..31 backfill is cron-secret-only (never browser)
+  // and skips ONLY the 60s throttle — provider/429 backoff is always
+  // respected (M1). Time-boxed like every poll trigger (M3).
+  if (req.query && req.query.sync === 'myoperator') {
+    const days = Math.min(31, Math.max(0,
+      Math.floor(Number(req.query.days) || 0)));
+    const polled = await pollMyOperatorCalls(days
+      ? { ...POLL_BUDGETS.cron, windowDays: days, skipThrottle: true,
+          timeBudgetMs: 25000, maxIngests: 2000 }
+      : { ...POLL_BUDGETS.cron });
+    return res.status(polled.configured === false ? 503 : 200)
+      .json({ myoperator: polled });
+  }
   // Quiet hours 21:00-09:00 IST (Tarun, 2027-01-02): send NOTHING
   // proactive at night — no agent reminder, no admin escalation, no
   // abandoned-cart tick, no Kiara self-heal write. Return before any
@@ -195,7 +214,6 @@ export default async function handler(req, res, nowMs) {
   // feature disabled) never breaks reminders. Tick every minute for 30/35.
   let cart = null;
   try { cart = await runCartTick(clock); } catch { cart = { skipped_reason: 'error' }; }
-
   // Kiara self-heal on the same scheduler tick (no new Vercel function —
   // Hobby cap is full; external scheduler calls this every ~2 min, Vercel
   // cron daily is only the safety net):
@@ -209,7 +227,8 @@ export default async function handler(req, res, nowMs) {
   // cart tick above already refused, and no self-heal write happens
   // at night. Sends already made before 21:00 IST stand as counted.
   if (isQuietHoursIST(clock()))
-    return res.status(200).json({ quiet_hours: true, sent, escalated, cart, kiara });
+    return res.status(200).json({ quiet_hours: true, sent, escalated, cart, kiara,
+      myoperator: { ok: true, skipped: 'quiet_hours' } });
   try {
     const cutoff = new Date(now - handoffResumeMs()).toISOString();
     const stale = await sbList('crm_chats?select=id&status=eq.Needs%20Human&updated_at=lt.' +
@@ -230,5 +249,15 @@ export default async function handler(req, res, nowMs) {
       console.error('kiara self-heal: WhatsApp token invalid, graph error', kiara.token_error);
     }
   } catch { kiara.error = 'self-heal failed'; }
-  return res.status(200).json({ quiet_hours: false, sent, escalated, cart, kiara });
+  // MyOperator call-history polling rides the same tick AFTER Kiara
+  // self-heal (M3: a slow provider must never delay Kiara), throttled
+  // to once/60s with backoff and hard time-boxed inside the poller;
+  // no token = honest configured:false, never a fake sync.
+  // Best-effort like the cart. (Night ticks return at quiet hours
+  // above; the dedicated /api/myoperator-sync endpoint and the
+  // signed-in probe still sync history at night.)
+  let myoperator = null;
+  try { myoperator = await pollMyOperatorCalls({ ...POLL_BUDGETS.reminders }); }
+  catch { myoperator = { ok: false, error: 'poll_error' }; }
+  return res.status(200).json({ quiet_hours: false, sent, escalated, cart, kiara, myoperator });
 }

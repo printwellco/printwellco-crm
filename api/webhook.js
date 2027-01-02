@@ -31,6 +31,8 @@ export function handoffExpired(updatedAt,nowMs=Date.now()){
 }
 import { pickAgent, fetchGraphLead, importMetaLead } from './_lead.js';
 import { handleMyOperatorWebhook } from './_myoperator.js';
+import { sendMyOperatorWhatsApp, myOperatorWhatsAppConfig }
+  from './_myoperator-whatsapp.js';
 // Stage 1 Samajhne wala | Stage 2 Training wala | Stage 3 Chhota/Human/Verify | Stage 4 Final reply
 const CATALOG_URL='https://www.printwellco.in/products.json?limit=250';
 const sessions={}; let catalogCache={at:0,products:[]};
@@ -538,7 +540,33 @@ export default async function handler(req,res){
  if(req.query&&req.query.source==='myoperator'){
   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed.'});
   const raw=await readRaw(req);
-  return handleMyOperatorWebhook(req,res,raw);
+  // Kiara via MyOperator: dormant until this webhook actually delivers
+  // an event AND MYOPERATOR_WHATSAPP_KIARA_ENABLED=1 (never run Meta
+  // coexistence sending and MyOperator sending on the same number).
+  // Customer-initiated only (ingest gate), STOP confirmation once,
+  // handoff state honoured with the same auto-resume clock as Meta.
+  const myopCfg=myOperatorWhatsAppConfig();
+  const kiaraReply=(myopCfg.configured&&myopCfg.kiaraEnabled&&kiaraEnabled())
+   ? async ({msg,chat,optOut})=>{
+      const digits=last10(msg.customer_phone);
+      let handoffOpt;
+      if(chat&&chat.status===HANDOFF_STATUS){
+       const lastOut=await lastOutboundAt(digits);
+       handoffOpt=!handoffExpired(lastOut||chat.updated_at);
+      } else if(chat) handoffOpt=false;
+      const products=await getCatalog();
+      const reply=replyFor(msg.text,products,msg.customer_name,
+        'myop:'+digits,{handoff:handoffOpt});
+      if(!reply.text)return {text:'',handoff:reply.handoff||null};
+      const sent=await sendMyOperatorWhatsApp(
+        {to:msg.customer_phone,text:reply.text,
+         conversationId:msg.conversation_id});
+      return {text:reply.text,handoff:reply.handoff||null,
+        sentId:sent.ok?sent.id:null,
+        errorCode:sent.ok?null:sent.errorCode};
+     }
+   : undefined;
+  return handleMyOperatorWebhook(req,res,raw,{kiaraReply});
  }
  if(req.method==='GET'){const mode=req.query['hub.mode'],token=req.query['hub.verify_token'],challenge=req.query['hub.challenge'];
   const verifyToken=whatsappEnv().verifyToken; // WHATSAPP_VERIFY_TOKEN or VERIFY_TOKEN

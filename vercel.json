@@ -34,6 +34,10 @@
     {
       "source": "/api/myoperator-webhook",
       "destination": "/api/webhook?source=myoperator"
+    },
+    {
+      "source": "/api/myoperator-sync",
+      "destination": "/api/reminders?sync=myoperator"
     }
   ]
 }

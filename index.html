@@ -264,12 +264,13 @@ else{localStorage.removeItem('pwc_user');localStorage.removeItem('pwc_role');loc
 <button onclick="quick(this)" class="wa-quick" type="button">Sending your preview 🙏</button>
 <button onclick="quick(this)" class="wa-quick" type="button">Shall I send the payment link?</button>
 <button onclick="quick(this)" class="wa-quick" type="button">Delivery update</button>
+<button onclick="sendTemplatePrompt()" class="wa-quick" type="button">Send approved template</button>
 </div>
 <div class="wa-composer-row"><label class="sr-only" for="reply">Type a reply</label><textarea id="reply" class="wa-reply" rows="1" placeholder="Type a message" aria-label="Type a reply. Press Enter to send, Shift plus Enter for a new line." onkeydown="waReplyKey(event)"></textarea><button type="button" id="waSendBtn" class="wa-send" aria-label="Send message" title="Send message" onclick="sendReply()">➤</button></div><div id="composerNote" class="wa-composer-note" aria-live="polite"></div>
 </div></div>
 <div id="custinfo" class="wa-info-pane" aria-label="Customer details"></div>
 </div>
-<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Replies send through the official Meta messaging APIs from the shared inbox. A reply recorded here unlocks Mark Done for that customer.</p>
+<p style="color:#6b6486;font-size:13px;margin:12px 2px 0">Shared WhatsApp chats reply through the shared inbox; other chats use the official Meta messaging APIs. Outside the 24-hour window, send an approved template. A reply recorded here unlocks Mark Done for that customer.</p>
 </div>
 <script>
 /*crm-helpers-start*/
@@ -339,7 +340,7 @@ function sendReply(){const i=document.getElementById('reply');if(!i.value.trim()
 function quick(b){document.getElementById('reply').value=b.textContent;sendReply();}
 renderList();if(chats.length)openChat(0);
 </script>
-<div class="card" id="calls"><h3>📞 Calls — MyOperator / Heyo</h3><div class="sub">Each incoming call shows a predicted primary agent (CRM assignment: department, priority weight against load, daily cap) but an unlocked call stays in the shared claimable pool — every agent can see and claim it, and the first claim locks it to that agent only. Unassigned calls are claimable the same way. A locked call is visible only to its agent and the admin. The admin can reassign anyone and is never assigned. Actual ringing is controlled by the MyOperator hunt group (source of truth), not by CRM priority weight — this tab records assignment, history and recordings. No shared number is displayed here.</div>
+<div class="card" id="calls"><h3>📞 Calls — MyOperator / Heyo</h3><div class="sub">Each incoming call shows a predicted primary agent (CRM assignment: department, priority weight against load, daily cap) but an unlocked call stays in the shared claimable pool — every agent can see and claim it, and the first claim locks it to that agent only. Unassigned calls are claimable the same way. A locked call is visible only to its agent and the admin. The admin can reassign anyone and is never assigned. Actual ringing is controlled by the MyOperator hunt group (source of truth), not by CRM priority weight — this tab records assignment, history and recordings. Call history syncs automatically from the MyOperator Calling API (about once a minute while the CRM is open); the MyOperator webhook can be added later and writes the same rows without duplicates. No shared number is displayed here.</div>
 <div id="callKpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0"></div>
 <div id="callGraph" style="margin:6px 0 14px"></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center">
@@ -348,10 +349,11 @@ renderList();if(chats.length)openChat(0);
 <select id="callStatus" onchange="renderCalls()" aria-label="Call status" style="padding:10px;border:1px solid #e2ddf5;border-radius:10px;font:inherit"><option value="">All statuses</option><option value="answered">Answered</option><option value="missed">Missed</option><option value="ringing">Ringing</option><option value="busy">Busy</option><option value="failed">Failed</option><option value="completed">Completed</option></select>
 <input id="callFrom" type="date" onchange="renderCalls()" aria-label="Calls from date" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
 <input id="callTo" type="date" onchange="renderCalls()" aria-label="Calls to date" style="padding:9px;border:1px solid #e2ddf5;border-radius:10px;font:inherit">
-<button class="btn" onclick="loadCalls(true)">Refresh Calls</button></div>
+<button class="btn" onclick="syncCallsUI()">Refresh Calls</button></div>
+<div id="callSyncMsg" style="color:#6b7280;font-size:13px;margin:6px 0"></div>
 <div id="callMsg" style="color:#6b7280;font-size:13px;margin:6px 0"></div>
 <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;min-width:820px"><thead><tr style="text-align:left;color:#6b7280"><th style="padding:8px">Customer</th><th>Agent (routing source: MyOperator)</th><th>Type</th><th>Duration</th><th>Status</th><th>Time (IST)</th><th>Disposition</th><th>Recording</th><th>Action</th></tr></thead><tbody id="callRows"></tbody></table></div>
-<div id="callEmpty" style="color:#6b7280;font-size:13.5px;padding:14px 2px">No calls recorded yet. The MyOperator webhook is not yet configured in the MyOperator dashboard, so no call history can arrive here until the admin completes the MyOperator setup in Settings and a test call is made.</div></div>
+<div id="callEmpty" style="color:#6b7280;font-size:13.5px;padding:14px 2px">No calls recorded yet. Call history arrives by automatic MyOperator API sync once the admin completes the MyOperator setup in Settings (API token on the server, agent extension mapping) and a test call is made.</div></div>
 <script>
 let CALLS=[],CALL_USERS=[];
 function callEsc(x){return typeof esc==='function'?esc(x):String(x==null?'':x);}
@@ -394,14 +396,14 @@ function renderCalls(){
  var isAdmin=localStorage.getItem('pwc_role')==='Admin',me=localStorage.getItem('pwc_user')||'';
  var agents=CALL_USERS.filter(function(u){return u.role==='Agent';}).map(function(u){return u.name;});
  document.getElementById('callRows').innerHTML=rows.slice().sort(function(a,b){return String(b.started_at||b.created_at||'').localeCompare(String(a.started_at||a.created_at||''));}).map(function(c){
-  var rec=/^https:\/\//i.test(c.recording_url||'')?'<a href="'+callEsc(c.recording_url)+'" target="_blank" rel="noopener noreferrer">▶ Play recording</a>':'—';
+  var rec=(c.recording_filename||/^https:\/\//i.test(c.recording_url||''))?'<button class="btn" style="padding:7px 11px" onclick="playRecordingUI('+Number(c.id)+')">▶ Play recording</button>':'—';
   var order=Array.isArray(c.routing_order)&&c.routing_order.length?'<div style="font-size:11.5px;color:#6b7280">Priority order: '+callEsc(c.routing_order.join(' → '))+'</div>':'';
   var action='';
   if(isAdmin){action='<select id="callReassign'+Number(c.id)+'" aria-label="Reassign call" style="padding:7px;border:1px solid #e2ddf5;border-radius:8px;font:inherit;max-width:150px"><option value="">Unassigned</option>'+agents.map(function(a){return '<option'+(a===c.agent?' selected':'')+' value="'+callEsc(a)+'">'+callEsc(a)+'</option>';}).join('')+'</select> <button class="btn" style="padding:7px 11px" onclick="reassignCallUI('+Number(c.id)+')">Reassign</button>';}
   else if(!c.agent_locked){action='<button class="btn" style="padding:7px 11px" onclick="claimCallUI('+Number(c.id)+')">Claim</button>';}
   else if(c.agent===me){action='<span style="color:#059669;font-weight:700">Your call (locked)</span>';}
   var statusColor=c.status==='answered'||c.status==='completed'?'#059669':c.status==='missed'?'#dc2626':c.status==='ringing'?'#d97706':'#6b7280';
-  return '<tr style="border-top:1px solid #eee"><td style="padding:8px"><b>'+callEsc(c.customer_name||'Customer')+'</b><div style="font-size:12px;color:#6b7280">'+callEsc(c.customer_phone||'')+'</div></td>'
+  return '<tr style="border-top:1px solid #eee"><td style="padding:8px"><b>'+callEsc(c.customer_name||'Customer')+'</b><div style="font-size:12px;color:#6b7280">'+callEsc(c.customer_phone||'')+(c.customer_phone?' <a href="tel:'+callEsc(String(c.customer_phone).replace(/[^0-9+]/g,''))+'">Call</a>':'')+'</div></td>'
   +'<td>'+callEsc(c.agent||c.agent_name||'Unassigned')+(c.agent?(c.agent_locked?' <span style="font-size:11px;font-weight:700;color:#059669">locked</span>':' <span style="font-size:11px;font-weight:700;color:#d97706">primary — claimable pool</span>'):' <span style="font-size:11px;font-weight:700;color:#d97706">'+(isAdmin?'no CRM agent':'claimable pool')+'</span>')+'<div style="font-size:11.5px;color:#6b7280">via MyOperator'+(c.department?' • '+callEsc(c.department):'')+'</div>'+order+'</td>'
   +'<td>'+callEsc(c.direction==='incoming'?'Incoming':c.direction==='outgoing'?'Outgoing':'Call')+'</td><td>'+callDur(c.duration_seconds)+'</td>'
   +'<td style="color:'+statusColor+';font-weight:700">'+callEsc(c.status||'unknown')+'</td><td>'+callTimeIST(c.started_at||c.created_at)+'</td>'
@@ -410,14 +412,59 @@ function renderCalls(){
  if(all.length&&!rows.length)document.getElementById('callMsg').textContent='No calls match these filters.';
  else if(all.length)document.getElementById('callMsg').textContent=rows.length+' of '+all.length+' calls shown. Times are IST.';
 }
+function callSyncText(m){
+ if(!m)return '';
+ if(!m.configured)return 'MyOperator API sync is not configured on the server yet (admin: see Settings). No call history can sync until then.';
+ var t='MyOperator API sync is on.';
+ if(m.last_success_at)t+=' Last synced '+callTimeIST(m.last_success_at)+' IST.';
+ if(m.last_error)t+=' Last sync issue: '+m.last_error+'.';
+ if(m.backoff_until)t+=' Retrying after '+callTimeIST(m.backoff_until)+' IST.';
+ return t;
+}
+async function loadCallSyncStatus(){
+ try{
+  var r=await fetch('/api/db?calls=status');var j=await r.json().catch(function(){return null;});
+  var el=document.getElementById('callSyncMsg');
+  if(el&&j&&j.myoperator)el.textContent=callSyncText(j.myoperator);
+ }catch(e){}
+}
+async function syncCallsUI(){
+ var el=document.getElementById('callSyncMsg');
+ if(el)el.textContent='Syncing calls from MyOperator…';
+ try{
+  var r=await fetch('/api/db?calls=sync',{method:'POST'});
+  var j=await r.json().catch(function(){return null;});
+  if(el&&j){
+   if(j.configured===false)el.textContent=callSyncText(j.myoperator||{configured:false});
+   else if(j.skipped==='throttled')el.textContent='Calls were synced less than a minute ago — showing the latest history.';
+   else if(j.ok)el.textContent='Synced from MyOperator: '+(j.fetched||0)+' calls checked, '+(j.inserted||0)+' new, '+(j.deduped||0)+' already recorded.';
+   else el.textContent='MyOperator sync did not complete ('+(j.error||'error')+'). It will retry automatically.';
+  }
+ }catch(e){if(el)el.textContent='MyOperator sync could not be reached. Showing recorded history.';}
+ loadCalls(true);
+}
+async function playRecordingUI(id){
+ var row=CALLS.filter(function(c){return Number(c.id)===Number(id);})[0]||{};
+ try{
+  var r=await fetch('/api/db?calls=recording&id='+encodeURIComponent(id));
+  var j=await r.json().catch(function(){return null;});
+  if(r.ok&&j&&/^https:\/\//i.test(j.url||'')){window.open(j.url,'_blank','noopener,noreferrer');return;}
+  if(/^https:\/\//i.test(row.recording_url||'')){window.open(row.recording_url,'_blank','noopener,noreferrer');return;}
+  alert((j&&j.error)||'Recording is not available for this call yet.');
+ }catch(e){
+  if(/^https:\/\//i.test(row.recording_url||'')){window.open(row.recording_url,'_blank','noopener,noreferrer');return;}
+  alert('Recording could not be loaded. Check the connection and try again.');
+ }
+}
 async function loadCalls(manual){
+ loadCallSyncStatus();
  try{
   var res=await Promise.all([fetch('/api/db?table=crm_calls'),fetch('/api/db?table=crm_users')]);
   var rows=await res[0].json().catch(function(){return null;});
   var users=await res[1].json().catch(function(){return null;});
   if(Array.isArray(users))CALL_USERS=users;
   if(Array.isArray(rows)){CALLS=rows;renderCalls();}
-  else{document.getElementById('callMsg').textContent='Call history is not available yet. The MyOperator webhook is not yet configured in the MyOperator dashboard (see Settings), or the calls table setup is pending with the admin.';renderCalls();}
+  else{document.getElementById('callMsg').textContent='Call history is not available yet. MyOperator API sync setup is pending with the admin (see Settings), or the calls table setup is pending.';renderCalls();}
  }catch(e){document.getElementById('callMsg').textContent='Calls could not be loaded. Check the connection and tap Refresh Calls.';}
  if(typeof renderRoutingOrder==='function')renderRoutingOrder();
 }
@@ -540,7 +587,11 @@ fetch('/api/auth').then(function(r){return r.ok?r.json():null;})
 <div id="myoperatorBox" style="border:1px solid #e7e1f8;border-radius:14px;padding:14px;margin:0 0 16px;background:#fbfaff"><b>MyOperator / Heyo — Calls + WhatsApp Routing (Admin)</b>
 <p style="color:#6b7280;font-size:13px;margin:8px 0">Normal calls and WhatsApp chats arrive through MyOperator. No shared number is displayed here or to customers. Actual ringing is controlled by the MyOperator hunt group (source of truth for ringing order); CRM priority weight is not ringing order. The CRM records assignment, the claimable pool and history.</p>
 <ol style="color:#374151;font-size:13px;line-height:1.7;margin:8px 0 8px 18px;padding:0">
-<li><b>Webhook URL</b> (paste in the MyOperator dashboard Calling Webhooks): <code style="word-break:break-all">https://printwellco-crm.vercel.app/api/myoperator-webhook</code></li>
+<li><b>API sync (current route):</b> set the <code>MYOPERATOR_API_TOKEN</code> environment variable in Vercel (value from MyOperator; never shown in the CRM). Call history then syncs automatically about once a minute while the CRM is open, and on Refresh Calls. Without the token, sync stays off and the Calls tab says so honestly. <code>MYOPERATOR_COMPANY_ID</code> is optional and only needed if MyOperator support asks for it.</li>
+<li><b>Agent extension mapping:</b> set each agent's MyOperator extension in Agents / Settings below (map each sales agent's own extension to that agent). A call handled by a mapped extension locks to that agent; an unmapped handler stays admin-visible only, never guessed. The shared service extension goes in the <code>MYOPERATOR_POOL_EXTENSIONS</code> server setting instead, so its calls land in the claimable pool for any agent.</li>
+<li><b>Recordings:</b> MyOperator recording links are temporary. Play recording fetches a fresh link each time; if a link has expired, tap Play recording again.</li>
+<li><b>Click-to-call:</b> not enabled yet — it needs MyOperator OBD credentials and agent mapping confirmed first. Until then, Call links dial from the agent's own phone.</li>
+<li><b>Webhook URL</b> (when MyOperator support enables Calling Webhooks, paste in the MyOperator dashboard): <code style="word-break:break-all">https://printwellco-crm.vercel.app/api/myoperator-webhook</code></li>
 <li><b>Events to enable:</b> Incall, After Call and Disposition. If WhatsApp is routed through MyOperator, point its WhatsApp message webhook at the same URL.</li>
 <li><b>Secret header:</b> add a custom header <code>X-MyOperator-Secret</code> in MyOperator and set the same value as the <code>MYOPERATOR_WEBHOOK_SECRET</code> environment variable in Vercel. The value is never shown in the CRM. Without it the webhook stays off (fail closed).</li>
 <li><b>Ringing priority:</b> set it directly in the MyOperator hunt group by who should ring first — that hunt-group priority is the source of truth for actual ringing. Do not copy the CRM assignment priority weight list below into MyOperator as the ringing order; CRM weight only influences CRM assignment, and live CRM assignment also depends on department, load and daily cap.</li>
@@ -1566,7 +1617,7 @@ document.addEventListener('DOMContentLoaded',function(){loadDBAll();});
 </script>
 <script>
 async function loadChatsDB(){try{var rows=await (await fetch('/api/db?table=crm_chats')).json();
- if(Array.isArray(rows)&&rows.length){chats.length=0;rows.forEach(function(r){chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',msgs:[]});});
+ if(Array.isArray(rows)&&rows.length){chats.length=0;rows.forEach(function(r){chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',source:r.source||'',msgs:[]});});
  if(typeof renderList==='function')renderList();}}catch(e){}}
 document.addEventListener('DOMContentLoaded',function(){loadChatsDB();});
 </script>
@@ -2564,6 +2615,7 @@ function refreshAll(force){
   var _fuPanel=document.getElementById('metaFuPanel');
   if(_fuPanel&&_fuPanel.style.display!=='none'&&typeof renderFuTab==='function')renderFuTab();
   if(window._crmView==='agents'&&typeof renderAgentsView==='function'){_agFetchAt=0;renderAgentsView();}
+ if(window._crmView==='calls'&&typeof loadCalls==='function')loadCalls();
   if(typeof renderReport==='function')renderReport();
   if(typeof applyRole==='function')applyRole();
   populateFuAgents();
@@ -2607,7 +2659,8 @@ function setChatFilter(f,el){chatFilter=f;
     s.style.color=on?'#fff':(s.dataset.chatfilter==='pending'?'#92400e':'#5b21b6');});
   renderList();}
 function chatChannel(c){var p=String(c.phone||'');
-  return p.indexOf('fb:')===0?'Facebook':p.indexOf('ig:')===0?'Instagram':'WhatsApp';}
+  return p.indexOf('fb:')===0?'Facebook':p.indexOf('ig:')===0?'Instagram'
+    :(c.source==='myoperator'?'Shared WhatsApp':'WhatsApp');}
 var _renderListFix=renderList;
 renderList=function(){
   var q=((document.getElementById('chatSearch')||{}).value||'').toLowerCase();
@@ -2661,7 +2714,7 @@ loadChatsDB=async function(){
       if(_seenChat[_ck])return;_seenChat[_ck]=1;
       var ms=byPhone[/^(fb|ig):/.test(String(r.phone||''))?r.phone:('ph:'+String(r.phone||'').replace(/\D/g,'').slice(-10))]||[];
       var last=ms.length?ms[ms.length-1]:null;
-      chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',
+      chats.push({id:r.id,name:r.name||r.phone,phone:r.phone,agent:r.agent||'',status:r.status||'Open',source:r.source||'',
         msgs:ms,unread:(r.status==='Needs Human'||(last&&last[0]==='c'))?1:0,
         time:last?last[2]:'',timeRaw:last?(last[5]||''):'' ,need:r.last_message||'',value:'-'});
     });
@@ -2702,6 +2755,25 @@ async function crmSend(text){
   if(!r.ok){alert(j.error||'Message could not send. Check connection and the 24-hour messaging window.');return false;}
   if(j.recorded===false)alert('Message was sent to the customer, but it could not be recorded in the CRM, so Mark Done may stay locked. Do not send it again. Please tell the admin.');
   await loadChatsDB(); openChat(cur); return true;
+}
+/* Approved-template send for shared WhatsApp chats (outside the
+   24-hour window). Server verifies the template is approved on the
+   shared WhatsApp account before sending; nothing is recorded on
+   failure. */
+async function sendTemplatePrompt(){
+  var c=chats[cur]; if(!c)return;
+  if(c.source!=='myoperator'){alert('Templates can be sent on Shared WhatsApp chats. This chat replies with a message inside the 24-hour window.');return;}
+  var name=prompt('Approved template name (exactly as approved):','');
+  if(!name||!name.trim())return;
+  var paramsRaw=prompt('Template values in order, separated by commas (leave empty if none):','');
+  var params=paramsRaw?paramsRaw.split(',').map(function(v){return v.trim();}).filter(Boolean):[];
+  if(!confirm('Send template "'+name.trim()+'" to this customer?'))return;
+  var r=await fetch('/api/send-message',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({phone:c.phone,template:{name:name.trim(),language:'en',params:params}})});
+  var j=await r.json().catch(function(){return{};});
+  if(!r.ok){alert(j.error||'Template could not send.');return;}
+  if(j.recorded===false)alert('Template was sent, but it could not be recorded in the CRM. Do not send it again. Please tell the admin.');
+  await loadChatsDB(); openChat(cur);
 }
 /* Admin-only resume: chat status back to Open so the assistant replies
    again on the customer's next message. Server enforces it too: agent

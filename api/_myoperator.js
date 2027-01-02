@@ -15,9 +15,11 @@
 // chat assignment) together with department, current load and daily
 // cap (reusing api/_lead.js). Set ringing priority directly in the
 // MyOperator hunt group. The CRM records assignment + history.
-// Kiara sending stays on the existing Meta path; if MyOperator becomes
-// the BSP, the send path is an external decision (no credentials invented
-// here). Kiara rules are unchanged: reply only to a customer-initiated
+// Kiara sending: Meta path for Meta-sourced chats; MyOperator send API
+// (api/_myoperator-whatsapp.js) for chats recorded source='myoperator',
+// env-gated and dormant until a webhook event arrives. Never both send
+// paths on the same number. Kiara rules unchanged: reply only to a
+// customer-initiated
 // message, quiet hours 21:00-09:00 IST block proactive sends, STOP opts out.
 //
 // Auth: shared secret header, fail closed. Env MYOPERATOR_WEBHOOK_SECRET
@@ -63,7 +65,7 @@ function flatten(payload) {
   const p = (payload && typeof payload === 'object' && !Array.isArray(payload))
     ? payload : {};
   const out = { ...p };
-  for (const k of ['data', 'call', 'message', 'event_data', 'payload', 'details']) {
+  for (const k of ['data', 'call', 'message', 'event_data', 'payload', 'details', 'conversation']) {
     if (p[k] && typeof p[k] === 'object' && !Array.isArray(p[k])) {
       for (const [ik, iv] of Object.entries(p[k])) {
         if (out[ik] === undefined || out[ik] === '') out[ik] = iv;
@@ -164,8 +166,12 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     duration = Math.max(0, Math.round(
       (Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
   }
-  let providerCallId = str(pick(p, ['call_id', 'uuid', 'call_uuid',
-    'unique_id', 'uniqueid', 'id', 'callid', 'session_id', 'reference_id']));
+  // Canonical call identity precedence, identical to API polling
+  // (api/_myoperator-poll.js M2): uuid/call_id first, document _id
+  // last, so webhook and polling dedupe to the same row.
+  let providerCallId = str(pick(p, ['uuid', 'call_id', 'call_uuid',
+    'unique_id', 'uniqueid', '_uid', 'uid', '_cid', 'cid', 'session_id',
+    'reference_id', 'id', 'callid', '_id']));
   if (!providerCallId) {
     // Deterministic fallback so provider retries still dedupe to one row.
     if (!customerPhone && !startedAt) return null;
@@ -198,8 +204,14 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     started_at: startedAt,
     ended_at: endedAt,
     duration_seconds: duration,
-    recording_url: httpsUrl(pick(p, ['recording_url', 'recording',
+    recording_url: httpsUrl(pick(p, ['recording_url',
       'call_recording_url', 'recording_link', 'audio_url'])),
+    // Provider recording filename (API polling refreshes a temporary
+    // link from it). A non-URL 'recording' value is the filename.
+    recording_filename: str(pick(p, ['filename', 'recording_filename',
+      'recording_file']) ||
+      (/^https:\/\//i.test(str(pick(p, ['recording'])))
+        ? '' : pick(p, ['recording']))).slice(0, 300),
     routing_source: 'MyOperator',
     routing_order: [],
     department: detectDepartment(str(pick(p, ['department', 'queue',
@@ -223,9 +235,21 @@ export function mergeCallUpdate(existing, incoming) {
   const rank = (s) => (s === 'answered' || s === 'completed') ? 2
     : terminal.includes(s) ? 1 : 0;
   const incomingWinsTerminal = rank(incoming.status) > rank(existing.status);
-  for (const k of ['customer_phone', 'customer_name', 'recording_url',
-    'department']) {
+  for (const k of ['customer_phone', 'customer_name',
+    'recording_filename', 'department']) {
     if (incoming[k]) out[k] = incoming[k];
+  }
+  // L5: never clobber a stored recording link with an incoming one
+  // for the same/unknown file — the stored link may be a just-
+  // refreshed temporary URL and the incoming one a stale search-hit
+  // URL. Replace only when there is no usable stored link, or the
+  // recording file itself changed. Play refresh-on-demand re-fetches
+  // a fresh link when the stored one expires.
+  if (incoming.recording_url &&
+      (!/^https:\/\/[^\s]+$/i.test(str(existing.recording_url)) ||
+       (incoming.recording_filename && existing.recording_filename &&
+        incoming.recording_filename !== existing.recording_filename))) {
+    out.recording_url = incoming.recording_url;
   }
   // Provider handler identity: once locked, a stale/other event must
   // not overwrite who handled the call.
@@ -557,7 +581,50 @@ export function normalizeMyOperatorWhatsApp(payload) {
     sent_at: parseCallTime(pick(p, ['timestamp', 'created_at', 'sent_at',
       'time'])) || new Date().toISOString(),
     department: detectDepartment(text),
+    conversation_id: str(pick(p, ['conversation_id']) ||
+      (payload && payload.conversation && payload.conversation.id) ||
+      (payload && payload.data && payload.data.conversation &&
+        payload.data.conversation.id)).slice(0, 200),
+    event_type: eventType,
   };
+}
+
+// Non-message WhatsApp webhook events: delivery/read/failed statuses and
+// conversation assigned/resolved. Defensive shapes; unknown -> null so the
+// caller falls through to call ingestion / 400, never inventing a chat.
+export function normalizeMyOperatorWhatsAppEvent(payload) {
+  const msg = normalizeMyOperatorWhatsApp(payload);
+  if (msg && msg.text) return { kind: 'message', msg };
+  const p = flatten(payload);
+  const eventType = str(pick(p, ['event_type', 'event', 'webhook_type',
+    'type'])).toLowerCase();
+  const status = str(pick(p, ['message_status', 'status', 'delivery_status']))
+    .toLowerCase();
+  const conversationId = str(pick(p, ['conversation_id']) ||
+    (payload && payload.conversation && payload.conversation.id)).slice(0, 200);
+  const customerRaw = pick(p, ['customer_number', 'customer_phone', 'phone',
+    'from_number', 'from', 'to_number', 'to']);
+  const phone = canonicalPhone(customerRaw);
+  if (/delivered|read|failed|sent/.test(status) ||
+      /message.*(delivered|read|failed|status)/.test(eventType)) {
+    return { kind: 'status', status: status || eventType,
+      message_id: str(pick(p, ['message_id', 'wa_message_id', 'wamid', 'id']))
+        .slice(0, 200),
+      conversation_id: conversationId, customer_phone: phone || '' };
+  }
+  if (/conversation/.test(eventType) &&
+      /assign|resolved|closed|reopen|open/.test(eventType + ' ' + status)) {
+    if (!phone && !conversationId) return null;
+    return { kind: 'conversation', event_type: eventType, status,
+      conversation_id: conversationId, customer_phone: phone || '',
+      agent_name: str(pick(p, ['agent_name', 'assignee_name', 'agent']))
+        .slice(0, 120),
+      agent_email: str(pick(p, ['agent_email', 'assignee_email']))
+        .toLowerCase().slice(0, 200),
+      agent_extension: str(pick(p, ['agent_extension', 'extension']))
+        .slice(0, 40) };
+  }
+  return msg ? { kind: 'message', msg } : null;
 }
 export function isStopOptOut(text) {
   return /^\s*(stop|unsubscribe|opt[\s-]?out)\s*[.!]?\s*$/i.test(str(text));
@@ -587,7 +654,7 @@ function istDayStartUtc(nowMs = Date.now()) {
   ist.setUTCHours(0, 0, 0, 0);
   return new Date(ist.getTime() - 5.5 * 3600 * 1000).toISOString();
 }
-async function loadUsers(sbImpl) {
+export async function loadMyOperatorUsers(sbImpl) {
   const r = await sbImpl('crm_users?select=id,name,email,role,rights&order=id.asc&limit=200');
   return (r.ok && Array.isArray(r.body)) ? r.body : [];
 }
@@ -609,10 +676,52 @@ async function todayCounts(sbImpl) {
 }
 
 export async function ingestMyOperatorCall(payload, deps = {}) {
-  const sbImpl = deps.sbImpl || sb;
   const row = normalizeMyOperatorCall(payload, deps.eventHint || '');
   if (!row) return { status: 400, json: { ok: false, error: 'Unrecognised call payload.' } };
-  const users = deps.users || await loadUsers(sbImpl);
+  return ingestNormalizedMyOperatorCall(row, deps);
+}
+
+// recording_filename column arrives with sql/010; until it is run the
+// field must be stripped or PostgREST rejects the whole write (which
+// would also break webhook ingestion). Probed per instance and cached;
+// deps.recordingFilenameColumn overrides (tests). L4: a cached
+// "missing" (false) is re-probed after a TTL so warm instances pick
+// the column up soon after sql/010 runs instead of stripping the
+// filename until they recycle; "present" (true) caches for the
+// instance lifetime (the column will not disappear).
+let recordingFilenameColumnCache = null; // {value, at}
+export function _resetRecordingFilenameColumnCacheForTests() {
+  recordingFilenameColumnCache = null;
+}
+async function recordingFilenameSupported(sbImpl, deps) {
+  if (deps.recordingFilenameColumn !== undefined) {
+    return !!deps.recordingFilenameColumn;
+  }
+  const nowMs = Number(deps.now) || Date.now();
+  const ttlMs = Math.max(0,
+    Number(deps.recordingFilenameColumnTtlMs) || 5 * 60 * 1000);
+  if (recordingFilenameColumnCache &&
+      (recordingFilenameColumnCache.value ||
+       nowMs - recordingFilenameColumnCache.at < ttlMs)) {
+    return recordingFilenameColumnCache.value;
+  }
+  let value = false;
+  try {
+    const r = await sbImpl('crm_calls?select=recording_filename&limit=1');
+    value = !!r.ok;
+  } catch { value = false; }
+  recordingFilenameColumnCache = { value, at: nowMs };
+  return value;
+}
+
+// Shared write path for webhook events AND API polling rows: same
+// provider mapping, same merge/no-downgrade, same guarded write.
+// deps.predictRouting=false (polling): a historical call with no
+// known handler stays Unassigned claimable pool instead of getting a
+// routing prediction; admin is never assigned either way.
+export async function ingestNormalizedMyOperatorCall(row, deps = {}) {
+  const sbImpl = deps.sbImpl || sb;
+  const users = deps.users || await loadMyOperatorUsers(sbImpl);
   const mapped = mapProviderAgent(row, users);
   const isTerminal = ['answered', 'completed', 'missed', 'busy', 'failed']
     .includes(row.status) || /after|disposition/.test(row.event_type);
@@ -620,12 +729,13 @@ export async function ingestMyOperatorCall(payload, deps = {}) {
     row.agent = mapped;
     row.agent_locked = isTerminal; // handler locks; ringing prediction does not
   }
-  if (!row.agent && row.direction === 'incoming') {
+  if (!row.agent && row.direction === 'incoming' &&
+      deps.predictRouting !== false) {
     const counts = deps.counts || await todayCounts(sbImpl);
     row.routing_order = routingOrder(users, counts, row.department);
     row.agent = row.routing_order[0] || '';
     row.agent_locked = false;
-  } else if (!row.routing_order.length) {
+  } else if (!row.routing_order.length && deps.predictRouting !== false) {
     const counts = deps.counts || {};
     row.routing_order = routingOrder(users, counts, row.department);
   }
@@ -647,6 +757,10 @@ export async function ingestMyOperatorCall(payload, deps = {}) {
     const existing = Array.isArray(existingR.body) ? existingR.body[0] : null;
     const merged = mergeCallUpdate(existing, row);
     delete merged.id; delete merged.created_at;
+    if (!merged.recording_filename ||
+        !(await recordingFilenameSupported(sbImpl, deps))) {
+      delete merged.recording_filename;
+    }
     const prevUpdated = existing ? Date.parse(existing.updated_at || '') : NaN;
     merged.updated_at = new Date(Math.max(Date.now(),
       Number.isFinite(prevUpdated) ? prevUpdated + 1 : 0)).toISOString();
@@ -702,6 +816,89 @@ export async function ingestMyOperatorCall(payload, deps = {}) {
     error: 'Call update conflicted with a concurrent update. Retry.' } };
 }
 
+// crm_chats.source / provider_conversation_id arrive with
+// sql/011_myoperator_whatsapp.sql. Until it runs, writes strip both
+// fields (probe cached, re-probed after TTL like recording_filename).
+let chatSourceColumnCache = null;
+export function _resetChatSourceColumnCacheForTests() {
+  chatSourceColumnCache = null;
+}
+async function chatSourceSupported(sbImpl, deps) {
+  if (deps.chatSourceColumn !== undefined) return !!deps.chatSourceColumn;
+  const nowMs = Number(deps.now) || Date.now();
+  if (chatSourceColumnCache &&
+      (chatSourceColumnCache.value ||
+       nowMs - chatSourceColumnCache.at < 5 * 60 * 1000)) {
+    return chatSourceColumnCache.value;
+  }
+  let value = false;
+  try {
+    const r = await sbImpl(
+      'crm_chats?select=source,provider_conversation_id&limit=1');
+    value = !!r.ok;
+  } catch { value = false; }
+  chatSourceColumnCache = { value, at: nowMs };
+  return value;
+}
+function sourceFields(msg) {
+  return { source: 'myoperator',
+    ...(msg.conversation_id
+      ? { provider_conversation_id: msg.conversation_id } : {}) };
+}
+
+// Delivery/read/failed + conversation assigned/resolved events.
+// No message row is invented: a failed delivery flags the chat Needs
+// Human so an agent sees it; assignment never steals a chat another
+// agent already holds in the CRM (claim rules unchanged), and admin
+// is never assigned.
+export async function ingestMyOperatorWhatsAppEvent(payload, deps = {}) {
+  const sbImpl = deps.sbImpl || sb;
+  const ev = normalizeMyOperatorWhatsAppEvent(payload);
+  if (!ev) return { status: 400, json: { ok: false,
+    error: 'Unrecognised WhatsApp payload.' } };
+  if (ev.kind === 'message') return ingestMyOperatorWhatsApp(payload, deps);
+  const digits = String(ev.customer_phone || '').replace(/\D/g, '').slice(-10);
+  let chat = null;
+  if (digits.length === 10) {
+    const chatR = await sbImpl(
+      'crm_chats?select=id,phone,agent,status&phone=ilike.*' + digits +
+      '*&limit=5');
+    chat = (chatR.ok && Array.isArray(chatR.body) ? chatR.body : [])
+      .find(c => String(c.phone || '').replace(/\D/g, '').slice(-10) === digits) || null;
+  }
+  if (ev.kind === 'status') {
+    if (/failed/.test(ev.status) && chat) {
+      await sbImpl('crm_chats?id=eq.' + chat.id, { method: 'PATCH',
+        body: JSON.stringify({ status: 'Needs Human',
+          updated_at: new Date().toISOString() }) });
+    }
+    return { status: 200, json: { ok: true, event: 'status',
+      delivery_status: ev.status } };
+  }
+  // conversation event
+  if (!chat) return { status: 200, json: { ok: true,
+    event: 'conversation', recorded: false } };
+  const patch = { updated_at: new Date().toISOString() };
+  if (/resolved|closed/.test(ev.event_type + ' ' + ev.status)) {
+    patch.status = 'Closed';
+  } else if (/reopen|open/.test(ev.event_type + ' ' + ev.status) &&
+      chat.status === 'Closed') {
+    patch.status = 'Open';
+  }
+  if (/assign/.test(ev.event_type)) {
+    const users = deps.users || await loadMyOperatorUsers(sbImpl);
+    const mapped = mapProviderAgent(ev, users);
+    if (mapped && !chat.agent) patch.agent = mapped;
+  }
+  if (await chatSourceSupported(sbImpl, deps)) {
+    Object.assign(patch, sourceFields(ev));
+  }
+  await sbImpl('crm_chats?id=eq.' + chat.id,
+    { method: 'PATCH', body: JSON.stringify(patch) });
+  return { status: 200, json: { ok: true, event: 'conversation',
+    recorded: true } };
+}
+
 export async function ingestMyOperatorWhatsApp(payload, deps = {}) {
   const sbImpl = deps.sbImpl || sb;
   const msg = normalizeMyOperatorWhatsApp(payload);
@@ -712,11 +909,11 @@ export async function ingestMyOperatorWhatsApp(payload, deps = {}) {
   if (dup.ok && Array.isArray(dup.body) && dup.body.length) {
     return { status: 200, json: { ok: true, deduped: true } };
   }
-  const users = deps.users || await loadUsers(sbImpl);
+  const users = deps.users || await loadMyOperatorUsers(sbImpl);
   const digits = msg.customer_phone.replace(/\D/g, '').slice(-10);
   // Existing chat/lead agent wins (no stealing); else priority routing.
   let agent = mapProviderAgent(msg, users);
-  const chatR = await sbImpl('crm_chats?select=id,phone,agent,status&phone=ilike.*' +
+  const chatR = await sbImpl('crm_chats?select=id,phone,agent,status,updated_at&phone=ilike.*' +
     digits + '*&limit=5');
   const chat = (chatR.ok && Array.isArray(chatR.body) ? chatR.body : [])
     .find(c => String(c.phone || '').replace(/\D/g, '').slice(-10) === digits);
@@ -729,13 +926,17 @@ export async function ingestMyOperatorWhatsApp(payload, deps = {}) {
   }
   const gate = kiaraGateForMyOperator({
     text: msg.text, customerInitiated: msg.direction === 'incoming' });
-  const status = gate.optOut ? 'Needs Human' : undefined;
+  const status = gate.optOut ? 'Closed'
+    : (msg.direction === 'incoming' && chat && chat.status === 'Closed')
+      ? 'Open' : undefined;
+  const withSource = await chatSourceSupported(sbImpl, deps);
   let chatId = chat && chat.id;
   if (chat) {
     const patch = { last_message: msg.text, updated_at: msg.sent_at };
     if (!chat.agent && agent) patch.agent = agent;
     if (msg.customer_name) patch.name = msg.customer_name;
     if (status) patch.status = status;
+    if (withSource) Object.assign(patch, sourceFields(msg));
     await sbImpl('crm_chats?id=eq.' + chat.id,
       { method: 'PATCH', body: JSON.stringify(patch) });
   } else {
@@ -743,7 +944,8 @@ export async function ingestMyOperatorWhatsApp(payload, deps = {}) {
       body: JSON.stringify({ name: msg.customer_name || msg.customer_phone,
         phone: msg.customer_phone, agent: agent || '',
         status: status || 'Open', last_message: msg.text,
-        updated_at: msg.sent_at }) });
+        updated_at: msg.sent_at,
+        ...(withSource ? sourceFields(msg) : {}) }) });
     chatId = ins.ok && Array.isArray(ins.body) && ins.body[0]
       ? ins.body[0].id : null;
   }
@@ -783,12 +985,54 @@ export async function ingestMyOperatorWhatsApp(payload, deps = {}) {
       });
     }
   } catch { /* lead step must not lose the recorded message */ }
-  // No Kiara send from here: recording + assignment only. If MyOperator is
-  // the BSP, the send API is an external decision; the existing Meta/Kiara
-  // flow is untouched. gate tells the caller whether a reply is allowed.
+  // Kiara over MyOperator: dormant until a real webhook event arrives
+  // (this code path) AND the caller enables it (webhook.js checks
+  // MYOPERATOR_WHATSAPP_KIARA_ENABLED + kiaraEnabled()). Reply only to a
+  // customer-initiated message; STOP gets one confirmation then Closed;
+  // quiet hours never block a reply to the customer's own message and
+  // proactive sends do not exist here. The outbound row is recorded
+  // only after provider acceptance; failure is recorded honestly as
+  // NOT delivered + Needs Human, never as a sent Kiara reply.
+  let kiara = { attempted: false };
+  if (msg.direction === 'incoming' && typeof deps.kiaraReply === 'function' &&
+      (gate.allowReply || gate.optOut)) {
+    try {
+      const out = await deps.kiaraReply({ msg, agent, chat,
+        optOut: gate.optOut });
+      if (out && out.text) {
+        kiara = { attempted: true, sent: !!out.sentId,
+          handoff: out.handoff || null };
+        const body = out.sentId ? out.text
+          : '[Kiara reply NOT delivered — WhatsApp error ' +
+            String(out.errorCode || 'unknown').slice(0, 60) + '] ' + out.text;
+        await sbImpl('crm_messages?on_conflict=wa_message_id', {
+          method: 'POST',
+          headers: { Prefer: 'return=representation,resolution=ignore-duplicates' },
+          body: JSON.stringify({ phone: msg.customer_phone, sender: 'kiara',
+            body, text: body, agent: '', direction: 'outbound',
+            wa_message_id: out.sentId || ('myop-kiara-failed-' + msg.message_id),
+            created_at: new Date().toISOString(),
+            ...(chatId ? { chat_id: chatId } : {}) }),
+        });
+        const chatStatus = gate.optOut ? 'Closed'
+          : !out.sentId ? 'Needs Human'
+          : out.handoff ? 'Needs Human' : undefined;
+        if (chatStatus && chatId) {
+          await sbImpl('crm_chats?id=eq.' + chatId, { method: 'PATCH',
+            body: JSON.stringify({ status: chatStatus,
+              last_message: body, updated_at: new Date().toISOString() }) });
+        }
+      } else if (out && out.handoff && chatId && !gate.optOut) {
+        kiara = { attempted: true, sent: false, handoff: out.handoff };
+        await sbImpl('crm_chats?id=eq.' + chatId, { method: 'PATCH',
+          body: JSON.stringify({ status: 'Needs Human',
+            updated_at: new Date().toISOString() }) });
+      }
+    } catch { kiara = { attempted: true, sent: false, error: 'kiara_failed' }; }
+  }
   return { status: 200, json: { ok: true, deduped: false, agent: agent || '',
     routing_source: 'MyOperator', routing_order: routing,
-    kiara_reply_allowed: gate.allowReply, opt_out: gate.optOut } };
+    kiara_reply_allowed: gate.allowReply, opt_out: gate.optOut, kiara } };
 }
 
 // Webhook entry: auth first (fail closed), then WhatsApp vs call dispatch.
@@ -814,8 +1058,8 @@ export async function handleMyOperatorWebhook(req, res, raw, deps = {}) {
     : Array.isArray(payload.events) ? payload.events : [payload];
   let last = { status: 400, json: { ok: false, error: 'Unrecognised payload.' } };
   for (const ev of events.slice(0, 20)) {
-    last = normalizeMyOperatorWhatsApp(ev)
-      ? await ingestMyOperatorWhatsApp(ev, deps)
+    last = normalizeMyOperatorWhatsAppEvent(ev)
+      ? await ingestMyOperatorWhatsAppEvent(ev, deps)
       : await ingestMyOperatorCall(ev, deps);
     if (last.status >= 500) break; // let the provider retry the batch
   }

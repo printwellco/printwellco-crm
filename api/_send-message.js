@@ -15,6 +15,8 @@
 // never unlock the Mark Done gate.
 import { sb, dbConfig, readSession, rateLimited, tooMany, audit, whatsappEnv,
   canonicalPhone, identityKey, isQuietHoursIST, quietHoursResumeIST, maskPhone } from './_lib.js';
+import { sendMyOperatorWhatsApp, myOperatorWhatsAppConfig }
+  from './_myoperator-whatsapp.js';
 
 const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
 
@@ -49,7 +51,15 @@ export default async function handler(req, res, nowMs) {
 
   const identity = String((req.body || {}).phone || '').trim();
   const text = String((req.body || {}).text || '').trim().slice(0, 4000);
-  if (!identity || !text) return res.status(400).json({ error: 'Chat and message text are required.' });
+  const tplIn = (req.body || {}).template;
+  const template = tplIn && typeof tplIn === 'object' && String(tplIn.name || '').trim()
+    ? { name: String(tplIn.name).trim().slice(0, 120),
+        language: String(tplIn.language || 'en').trim().slice(0, 20),
+        params: Array.isArray(tplIn.params)
+          ? tplIn.params.slice(0, 20).map(v => String(v).slice(0, 500)) : [] }
+    : null;
+  if (!identity || (!text && !template)) return res.status(400).json({ error: 'Chat and message text are required.' });
+  if (text && template) return res.status(400).json({ error: 'Send either a message or a template, not both.' });
 
   // Chat must exist; agents reply only to their own assigned chats.
   // Lookup is by CANONICAL identity: every format variant row
@@ -59,10 +69,14 @@ export default async function handler(req, res, nowMs) {
   // authorise a reply when another agent holds a second duplicate.
   const canon = canonicalPhone(identity) || identity;
   const key = identityKey(identity);
-  const lookup = /^(fb|ig):/.test(canon)
-    ? 'crm_chats?select=id,phone,agent&phone=eq.' + encodeURIComponent(canon) + '&limit=100'
-    : 'crm_chats?select=id,phone,agent&phone=ilike.*' + canon.slice(3) + '*&limit=100';
-  const found = await sb(lookup);
+  const lookupFor = (cols) => /^(fb|ig):/.test(canon)
+    ? 'crm_chats?select=' + cols + '&phone=eq.' + encodeURIComponent(canon) + '&limit=100'
+    : 'crm_chats?select=' + cols + '&phone=ilike.*' + canon.slice(3) + '*&limit=100';
+  // source/provider_conversation_id arrive with sql/011; pre-011 the
+  // select fails and we retry core columns (route stays Meta).
+  let lookup = lookupFor('id,phone,agent,source,provider_conversation_id');
+  let found = await sb(lookup);
+  if (!found.ok) { lookup = lookupFor('id,phone,agent'); found = await sb(lookup); }
   if (!found.ok || !Array.isArray(found.body)) {
     return res.status(502).json({ error: 'database query failed' });
   }
@@ -87,20 +101,47 @@ export default async function handler(req, res, nowMs) {
   // customer-initiated message within the last 24 hours. Proactive
   // manual sends are deferred (not sent, not silently dropped: the
   // agent is told, and the deferral is audit-logged for admin).
-  if (isQuietHoursIST(clock())) {
+  // Route: a chat recorded source='myoperator' (shared WhatsApp inbox
+  // via MyOperator) replies through the MyOperator WhatsApp API; every
+  // other WhatsApp chat keeps the existing Meta route. Never both send
+  // paths on the same number — the recorded source decides.
+  const isWhatsAppChat = !/^(fb|ig):/.test(canon);
+  const viaMyOperator = isWhatsAppChat &&
+    (String(chat.source || '') === 'myoperator' ||
+     String(process.env.MYOPERATOR_WHATSAPP_DEFAULT_SEND || '') === '1');
+  if (template && !viaMyOperator) {
+    return res.status(400).json({ error: 'Template sending is available on shared WhatsApp chats. For this chat, reply with a message inside the 24-hour window.' });
+  }
+  // Recent thread once: STOP opt-out + last customer message drive the
+  // quiet-hours rule and the MyOperator 24-hour free-text window.
+  let lastInbound = 0; let stopped = false;
+  if (viaMyOperator || isQuietHoursIST(clock())) {
     const msgLookup = /^(fb|ig):/.test(canon)
-      ? 'crm_messages?select=phone,sender,direction,created_at&phone=eq.' +
+      ? 'crm_messages?select=phone,sender,direction,body,created_at&phone=eq.' +
         encodeURIComponent(canon) + '&order=id.desc&limit=100'
-      : 'crm_messages?select=phone,sender,direction,created_at&phone=ilike.*' +
+      : 'crm_messages?select=phone,sender,direction,body,created_at&phone=ilike.*' +
         canon.slice(3) + '*&order=id.desc&limit=100';
     const mr = await sb(msgLookup);
-    const inbound = (mr.ok && Array.isArray(mr.body) ? mr.body : [])
-      .filter(m => identityKey(m.phone) === key &&
-        (String(m.sender || '').toLowerCase() === 'customer' ||
-         String(m.direction || '').toLowerCase() === 'inbound'))
-      .map(m => Date.parse(m.created_at || ''))
+    const thread = (mr.ok && Array.isArray(mr.body) ? mr.body : [])
+      .filter(m => identityKey(m.phone) === key);
+    const inboundRows = thread.filter(m =>
+      String(m.sender || '').toLowerCase() === 'customer' ||
+      String(m.direction || '').toLowerCase() === 'inbound');
+    const times = inboundRows.map(m => Date.parse(m.created_at || ''))
       .filter(Number.isFinite);
-    const lastInbound = inbound.length ? Math.max(...inbound) : 0;
+    lastInbound = times.length ? Math.max(...times) : 0;
+    const latestInbound = inboundRows
+      .slice().sort((a, b) => Date.parse(b.created_at || 0) -
+        Date.parse(a.created_at || 0))[0];
+    stopped = !!(latestInbound &&
+      /^\s*(stop|unsubscribe|opt[\s-]?out)\s*[.!]?\s*$/i
+        .test(String(latestInbound.body || '')));
+  }
+  if (viaMyOperator && stopped) {
+    return res.status(409).json({ ok: false, sent: false,
+      error: 'This customer opted out (STOP). No message was sent.' });
+  }
+  if (isQuietHoursIST(clock())) {
     if (!(lastInbound && clock() - lastInbound <= 24 * 3600 * 1000)) {
       await audit(req, session, 'quiet_hours_deferred_send', 'crm_chats', chat.id,
         { channel: canon.startsWith('fb:') ? 'facebook'
@@ -166,6 +207,32 @@ export default async function handler(req, res, nowMs) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return res.status(502).json({ error: 'Meta could not send this message. The 24-hour reply window may be closed.' });
       waId = j.message_id || null;
+    } else if (viaMyOperator) {
+      const digits = last10(identity);
+      if (digits.length < 10) return res.status(400).json({ error: 'Invalid customer number.' });
+      if (!myOperatorWhatsAppConfig().configured) {
+        return res.status(503).json({ error: 'Shared WhatsApp sending is not configured on the server.' });
+      }
+      // Free text only inside the customer-initiated 24-hour window;
+      // outside it an approved template is required (provider rule).
+      if (!template && !(lastInbound && clock() - lastInbound <= 24 * 3600 * 1000)) {
+        return res.status(409).json({ ok: false, sent: false,
+          error: 'The 24-hour reply window is closed. Send an approved template instead.' });
+      }
+      const sent = await sendMyOperatorWhatsApp({
+        to: identity, text: template ? '' : text, template,
+        conversationId: chat.provider_conversation_id || '' });
+      if (!sent.ok) {
+        const msg = sent.errorCode === 'template_not_approved'
+          ? 'That template is not approved. Pick an approved template.'
+          : sent.errorCode === 'template_not_found'
+            ? 'That template was not found on the shared WhatsApp account.'
+            : sent.errorCode === 'ambiguous_phone_number'
+              ? 'Shared WhatsApp number is not pinned on the server. Ask the admin to set it.'
+              : 'Shared WhatsApp could not send this message. The 24-hour reply window may be closed; use an approved template.';
+        return res.status(502).json({ error: msg });
+      }
+      waId = sent.id;
     } else {
       const digits = last10(identity);
       if (digits.length < 10) return res.status(400).json({ error: 'Invalid customer number.' });
@@ -183,9 +250,15 @@ export default async function handler(req, res, nowMs) {
       }
       waId = j.messages[0].id;
     }
-    const recorded = await recordOutbound(canon, agentName, text, waId);
+    const recordedBody = template
+      ? '[Template: ' + template.name + ']' +
+        (template.params.length ? ' ' + template.params.join(' | ') : '')
+      : text;
+    const recorded = await recordOutbound(canon, agentName, recordedBody, waId);
     await audit(req, session, 'send_message', 'crm_chats', chat.id,
-      { channel: identity.startsWith('fb:') ? 'facebook' : identity.startsWith('ig:') ? 'instagram' : 'whatsapp', recorded });
+      { channel: identity.startsWith('fb:') ? 'facebook' : identity.startsWith('ig:') ? 'instagram' : 'whatsapp',
+        route: viaMyOperator ? 'myoperator' : 'meta',
+        ...(template ? { template: template.name } : {}), recorded });
     return res.status(200).json({ ok: true, recorded });
   } catch (e) {
     return res.status(500).json({ error: 'Something went wrong. Try again.' });
