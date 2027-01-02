@@ -8,7 +8,8 @@ function secretMatches(given, expected) {
 }
 import shopifySyncHandler from './_shopify-sync.js';
 import abandonedCartHandler, { runCartTick } from './_abandoned-cart.js';
-import { pollMyOperatorCalls, POLL_BUDGETS } from './_myoperator-poll.js';
+import { pollMyOperatorCalls, POLL_BUDGETS,
+  debugMyOperatorSearchShape } from './_myoperator-poll.js';
 // nowMs is injectable for tests only (epoch ms, or a clock function
 // for mid-tick 21:00 IST crossing tests); Vercel calls
 // handler(req, res) and the live clock is used (re-read at every
@@ -40,6 +41,13 @@ export default async function handler(req, res, nowMs) {
   // and skips ONLY the 60s throttle — provider/429 backoff is always
   // respected (M1). Time-boxed like every poll trigger (M3).
   if (req.query && req.query.sync === 'myoperator') {
+    // Shape debug: cron-secret only (checked above), field names +
+    // types only, no values/customer data, nothing ingested.
+    if (req.query.debug === 'shape') {
+      const shape = await debugMyOperatorSearchShape();
+      return res.status(shape.configured === false ? 503 : 200)
+        .json({ myoperator_shape: shape });
+    }
     const days = Math.min(31, Math.max(0,
       Math.floor(Number(req.query.days) || 0)));
     const polled = await pollMyOperatorCalls(days

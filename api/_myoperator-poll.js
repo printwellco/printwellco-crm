@@ -107,11 +107,58 @@ const SETTINGS_KEY = 'myoperator_poll';
 const OWN_PUBLIC_LINE_LAST10 = '9879876460';
 
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+// Provider fields sometimes arrive wrapped: {number:'...'}, {value:..},
+// {id:..}. Unwrap one level to a scalar; never stringify an object
+// into "[object Object]" and treat it as a phone/id.
+function scalar(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') {
+    if (Array.isArray(v)) return v.length ? scalar(v[0]) : '';
+    for (const k of ['number', 'value', 'id', 'name', 'label', 'text']) {
+      if (v[k] !== undefined && v[k] !== null && typeof v[k] !== 'object' &&
+          str(v[k]) !== '') return v[k];
+    }
+    return '';
+  }
+  return v;
+}
 function pick(p, keys) {
   for (const k of keys) {
-    if (p && p[k] !== undefined && p[k] !== null && str(p[k]) !== '') return p[k];
+    if (p && p[k] !== undefined && p[k] !== null) {
+      const v = scalar(p[k]);
+      if (str(v) !== '') return v;
+    }
   }
   return '';
+}
+// A hit (or its _source) may be a JSON string, or nested under
+// data/call/log/details. Parse/unwrap defensively, bounded depth.
+function asObject(v, depth = 0) {
+  if (depth > 3 || v === null || v === undefined) return null;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (!t.startsWith('{') && !t.startsWith('[')) return null;
+    try { return asObject(JSON.parse(t), depth + 1); } catch { return null; }
+  }
+  if (Array.isArray(v)) return v.length ? asObject(v[0], depth + 1) : null;
+  return typeof v === 'object' ? v : null;
+}
+function unwrapHit(hit, depth = 0) {
+  const h = asObject(hit);
+  if (!h) return null;
+  if (depth < 3) {
+    for (const k of ['_source', 'source', 'data', 'call', 'log', 'details',
+                     'record', 'result']) {
+      const inner = asObject(h[k]);
+      if (inner && Object.keys(inner).length) {
+        // Recurse (data:{call:{...}}), inner fields win, hit-level
+        // keys (e.g. _id/uuid) stay visible for id precedence.
+        const deeper = unwrapHit(inner, depth + 1);
+        return { src: { ...h, ...(deeper ? deeper.src : inner) }, hit: h };
+      }
+    }
+  }
+  return { src: h, hit: h };
 }
 export function myOperatorToken(deps = {}) {
   const t = deps.token !== undefined ? deps.token
@@ -124,13 +171,22 @@ export function myOperatorPollConfigured(deps = {}) {
 
 // ---- _source normalization (defensive, alias-driven) ---------------------
 function legList(src) {
-  const raw = pick(src, ['_ld', 'ld', 'leg_details', 'legs', 'legdetails']);
+  // Direct access: pick() scalar-unwraps and would destroy the array.
+  let raw = '';
+  for (const k of ['_ld', 'ld', 'leg_details', 'legs', 'legdetails',
+                   '_legs', 'call_legs']) {
+    if (src && src[k] !== undefined && src[k] !== null && src[k] !== '') {
+      raw = src[k]; break;
+    }
+  }
   if (Array.isArray(raw)) return raw.filter(x => x && typeof x === 'object');
   if (raw && typeof raw === 'object') return [raw];
-  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+  if (typeof raw === 'string' &&
+      (raw.trim().startsWith('[') || raw.trim().startsWith('{'))) {
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed.filter(x => x && typeof x === 'object');
+      if (parsed && typeof parsed === 'object') return [parsed];
     } catch { /* unknown leg format: ignore, top-level fields still map */ }
   }
   return [];
@@ -162,7 +218,8 @@ function bestLeg(src) {
 }
 function dispositionText(src) {
   let dsp = pick(src, ['_dsp', 'dsp', 'disposition', '_disposition',
-    'disposition_name', 'wrap_up']);
+    'disposition_name', 'wrap_up', '_dis', 'dis', 'wrapup',
+    'disposition_code']);
   if (dsp && typeof dsp === 'object') {
     dsp = pick(dsp, ['name', 'value', 'disposition', 'label', 'title']);
   }
@@ -173,17 +230,18 @@ function dispositionText(src) {
 }
 function directionOf(src) {
   const raw = str(pick(src, ['direction', '_dir', 'dir', 'call_direction',
-    'call_type', '_type', 'type_of_call'])).toLowerCase();
+    'call_type', '_type', 'type_of_call', '_d', 'call_dir'])).toLowerCase();
   if (['in', 'inbound', 'incoming', 'received', '1'].includes(raw) ||
       /inbound|incoming/.test(raw)) return 'incoming';
   if (['out', 'outbound', 'outgoing', 'dialled', 'dialed', '2'].includes(raw) ||
       /outbound|outgoing/.test(raw)) return 'outgoing';
-  if (pick(src, ['caller_number', 'caller', '_cli', 'cli'])) return 'incoming';
+  if (pick(src, ['caller_number', 'caller', '_cli', 'cli', '_cr'])) return 'incoming';
   return 'unknown';
 }
 function statusOf(src, duration) {
   const raw = str(pick(src, ['call_status', 'status', '_st', 'st',
-    '_status', 'disposition_status', 'result', 'outcome'])).toLowerCase();
+    '_status', 'disposition_status', 'result', 'outcome', '_cs',
+    'call_result', 'final_status'])).toLowerCase();
   const missedFlag = pick(src, ['_missed', 'missed', 'is_missed']);
   if (missedFlag === true || str(missedFlag) === '1' ||
       /miss|no.?answer|unanswered|not.?answered|abandon/.test(raw)) return 'missed';
@@ -197,23 +255,25 @@ function statusOf(src, duration) {
 }
 
 // One search hit -> crm_calls row shape (same as webhook normalization)
-// plus recording_filename. Returns null when there is no provider call
-// id: polling never invents a row it cannot dedupe.
-export function normalizeSearchHit(hit) {
-  const src = (hit && typeof hit === 'object')
-    ? (hit._source && typeof hit._source === 'object' ? hit._source
-      : hit.source && typeof hit.source === 'object' ? hit.source : hit)
-    : null;
-  if (!src) return null;
+// plus recording_filename. Reason-coded variant so the poll result can
+// split skipped counters honestly (no_id vs own_line vs bad_shape)
+// instead of lumping every skip into skipped_no_id (first live sync:
+// 32 hits, all counted no_id, shape unknown). Polling never invents a
+// row it cannot dedupe.
+export function normalizeSearchHitWithReason(hit) {
+  const unwrapped = unwrapHit(hit);
+  if (!unwrapped) return { row: null, reason: 'bad_shape' };
+  const { src } = unwrapped;
+  hit = unwrapped.hit;
   // M2: canonical call identity first (uuid/call_id/.../callid — the
   // identical precedence as the webhook normalizer, so webhook and
   // polling dedupe to one row). A search-document _id is only a
   // last-resort fallback. Resolve key-by-key across _source and the
   // hit level: a canonical key anywhere (e.g. hit-level uuid) beats
   // _id anywhere (e.g. _source._id); for the same key, _source wins.
-  const idKeys = ['uuid', 'call_id', 'call_uuid', 'unique_id',
-    'uniqueid', '_uid', 'uid', '_cid', 'cid', 'session_id',
-    'reference_id', 'id', 'callid', '_id'];
+  const idKeys = ['uuid', 'call_id', 'call_uuid', 'call_uid', 'unique_id',
+    'uniqueid', '_uid', 'uid', '_cid', 'cid', 'session_id', 'log_id',
+    '_log_id', 'call_log_id', 'reference_id', 'id', 'callid', '_id'];
   let providerCallId = '';
   for (const key of idKeys) {
     providerCallId = str(pick(src, [key]) ||
@@ -221,53 +281,61 @@ export function normalizeSearchHit(hit) {
     if (providerCallId) break;
   }
   providerCallId = providerCallId.slice(0, 200);
-  if (!providerCallId) return null;
+  if (!providerCallId) return { row: null, reason: 'no_id' };
   const direction = directionOf(src);
-  const caller = pick(src, ['caller_number', 'caller', 'from_number', 'from',
-    '_from', 'source_number', 'src', '_src', 'cli', '_cli',
-    'customer_number', 'customer_phone', 'phone']);
-  const callee = pick(src, ['callee_number', 'callee', 'to_number', 'to',
-    '_to', 'destination_number', 'called_number', 'dst', '_dst',
-    'customer_number', 'customer_phone', 'phone']);
+  // Short provider names: _cr = caller, _cl = callee (search _source).
+  const caller = pick(src, ['caller_number', 'caller', '_cr', 'cr',
+    'from_number', 'from', '_from', 'source_number', 'src', '_src',
+    'cli', '_cli', 'customer_number', 'customer_phone', 'phone']);
+  const callee = pick(src, ['callee_number', 'callee', '_cl', 'cl',
+    'to_number', 'to', '_to', 'destination_number', 'called_number',
+    'dst', '_dst', 'customer_number', 'customer_phone', 'phone']);
   const customerRaw = direction === 'outgoing' ? (callee || caller)
     : (caller || callee);
   const digits = str(customerRaw).replace(/\D/g, '');
-  if (digits.slice(-10) === OWN_PUBLIC_LINE_LAST10) return null; // internal leg
+  if (digits.slice(-10) === OWN_PUBLIC_LINE_LAST10) {
+    return { row: null, reason: 'own_line' }; // internal leg
+  }
   const customerPhone = canonicalPhone(customerRaw) ||
     (digits.length >= 10 ? '+' + digits : '');
   const leg = bestLeg(src);
   const agentName = (str(pick(src, ['agent_name', 'executive_name',
-    'user_name', 'handled_by', 'answered_by', 'employee_name', '_an', 'an']))
+    'user_name', 'handled_by', 'answered_by', 'employee_name', '_an', 'an',
+    'agent', '_agent', 'executive', 'handled_by_name']))
     || (leg ? leg.name : '')).slice(0, 120);
   const agentEmailRaw = (str(pick(src, ['agent_email', 'executive_email',
-    'user_email', '_ae', 'ae'])) || (leg ? leg.email : '')).toLowerCase();
+    'user_email', '_ae', 'ae', 'email', '_email'])) || (leg ? leg.email : '')).toLowerCase();
   const agentExtension = (str(pick(src, ['agent_extension', 'extension',
-    'ext', '_ext', 'agent_ext', 'executive_extension']))
+    'ext', '_ext', 'agent_ext', 'executive_extension', '_ex', 'ex',
+    'extension_number']))
     || (leg ? leg.extension : '')).slice(0, 40);
   const startedAt = parseCallTime(pick(src, ['start_time', 'started_at',
     'call_start_time', '_ts', 'ts', 'timestamp', 'created_at', 'call_time',
-    'date_time', '_stime', 'stime', 'start', 'time']));
+    'date_time', '_stime', 'stime', 'start', 'time', '_ct', 'call_date',
+    'date', '_date', 'ring_time', 'initiated_at']));
   const endedAt = parseCallTime(pick(src, ['end_time', 'ended_at',
     'call_end_time', 'hangup_time', 'completed_at', '_etime', 'etime',
-    'end']));
+    'end', '_et', 'hangup_at', 'disconnected_at']));
   let duration = parseDurationSeconds(pick(src, ['duration_seconds',
     'duration', 'call_duration', 'talk_time', 'billsec', '_billsec',
-    'duration_sec', '_dur', 'dur']));
+    'duration_sec', '_dur', 'dur', '_bs', 'talk_duration',
+    'conversation_duration', 'answered_duration']));
   if (!duration && leg) duration = leg.duration;
   if (!duration && startedAt && endedAt) {
     duration = Math.max(0, Math.round(
       (Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
   }
   const recordingRaw = str(pick(src, ['filename', '_filename',
-    'recording_filename', 'recording_file', 'file', '_file']));
+    'recording_filename', 'recording_file', 'file', '_file', '_fn',
+    '_rec', 'rec_file', 'audio_file', 'voice_file']));
   const recordingUrlRaw = str(pick(src, ['recording_url', 'recording_link',
-    'call_recording_url', 'audio_url', 'recording']));
+    'call_recording_url', 'audio_url', 'recording', '_recording_url']));
   const recordingUrl = /^https:\/\/[^\s]+$/i.test(recordingUrlRaw)
     ? recordingUrlRaw.slice(0, 1000) : '';
   // A non-URL "recording" value is the provider filename.
   const recordingFilename = (recordingRaw ||
     (recordingUrlRaw && !recordingUrl ? recordingUrlRaw : '')).slice(0, 300);
-  return {
+  return { row: {
     provider: 'myoperator',
     provider_call_id: providerCallId,
     event_type: 'api_poll',
@@ -290,8 +358,12 @@ export function normalizeSearchHit(hit) {
     routing_source: 'MyOperator',
     routing_order: [],
     department: detectDepartment(str(pick(src, ['department', 'queue',
-      '_dept', 'dept', 'ivr_option'])) + ' ' + dispositionText(src)),
-  };
+      '_dept', 'dept', 'ivr_option', '_q', '_ivr'])) + ' ' +
+      dispositionText(src)),
+  }, reason: '' };
+}
+export function normalizeSearchHit(hit) {
+  return normalizeSearchHitWithReason(hit).row;
 }
 
 // ---- Provider HTTP (token never logged / echoed) --------------------------
@@ -604,7 +676,8 @@ export async function pollMyOperatorCalls(deps = {}) {
     // instead of polling concurrently for the whole poll duration.
     if (!deps.skipPersistedState) await persistState(sbImpl, memState);
     const rowsById = new Map();
-    let total = null, pages = 0, skippedNoId = 0, budgetExceeded = false;
+    let total = null, pages = 0, skippedNoId = 0, skippedOwnLine = 0,
+      skippedBadShape = 0, budgetExceeded = false;
     for (let page = 0; page < maxPages; page++) {
       if (page > 0 && remainingMs() <= 0) { budgetExceeded = true; break; }
       const payload = { token, from: fromSec, to: toSec,
@@ -627,21 +700,33 @@ export async function pollMyOperatorCalls(deps = {}) {
       if (!res.ok) return await fail('http_' + res.status);
       const bErr = bodyError(body);
       if (bErr) return await fail(bErr);
-      const data = (body && typeof body === 'object' &&
-          body.data && typeof body.data === 'object')
-        ? body.data : body;
-      const hits = Array.isArray(data && data.hits) ? data.hits
-        : Array.isArray(body && body.hits) ? body.hits
-        : Array.isArray(data) ? data : null;
+      const parsedBody = asObject(body) || body;
+      const data = (parsedBody && typeof parsedBody === 'object' &&
+          asObject(parsedBody.data))
+        ? asObject(parsedBody.data) : parsedBody;
+      const hitsRaw = (data && data.hits !== undefined) ? data.hits
+        : (parsedBody && parsedBody.hits !== undefined)
+          ? parsedBody.hits : data;
+      const hits = Array.isArray(hitsRaw) ? hitsRaw
+        : (hitsRaw && typeof hitsRaw === 'object')
+          ? Object.values(hitsRaw)
+          : (typeof hitsRaw === 'string' && asObject(hitsRaw))
+            ? [hitsRaw] : null;
       if (!hits) return await fail('bad_response');
-      const rawTotal = data.total !== undefined ? data.total : body.total;
+      const rawTotal = (data && data.total !== undefined) ? data.total
+        : (parsedBody && parsedBody.total);
       total = (rawTotal && typeof rawTotal === 'object')
         ? Number(rawTotal.value) : Number(rawTotal);
       if (!Number.isFinite(total)) total = null;
       pages += 1;
       for (const hit of hits) {
-        const row = normalizeSearchHit(hit);
-        if (!row) { skippedNoId += 1; continue; }
+        const { row, reason } = normalizeSearchHitWithReason(hit);
+        if (!row) {
+          if (reason === 'own_line') skippedOwnLine += 1;
+          else if (reason === 'bad_shape') skippedBadShape += 1;
+          else skippedNoId += 1;
+          continue;
+        }
         const prev = rowsById.get(row.provider_call_id);
         rowsById.set(row.provider_call_id,
           prev ? mergeCallUpdate(prev, row) : row);
@@ -760,7 +845,9 @@ export async function pollMyOperatorCalls(deps = {}) {
     }
     memState.inFlight = false;
     const result = { ok: true, configured: true, fetched: rows.length,
-      inserted, deduped, skipped_no_id: skippedNoId, errors,
+      inserted, deduped, skipped_no_id: skippedNoId,
+      skipped_own_line: skippedOwnLine, skipped_bad_shape: skippedBadShape,
+      skipped_total: skippedNoId + skippedOwnLine + skippedBadShape, errors,
       pages, total, truncated, partial,
       budget_exceeded: budgetExceeded,
       deferred_ingests: deferredIngests,
@@ -779,6 +866,88 @@ export async function pollMyOperatorCalls(deps = {}) {
   } finally {
     memState.inFlight = false;
   }
+}
+
+// ---- Shape debug (cron-secret caller only, enforced in reminders.js) ----
+// First live sync returned total:32, fetched:0 — every hit skipped.
+// This returns FIELD NAMES + TYPES ONLY from one bounded search page:
+// no values, no customer data, no token, nothing ingested/persisted.
+// Key names are sanitised so a value can never smuggle itself out as
+// a "key". Use after deploy to learn the real _source shape, then map
+// aliases from evidence instead of guessing.
+function safeKey(k) {
+  const s = String(k).slice(0, 64);
+  return /^[A-Za-z0-9_.\-]+$/.test(s) ? s : '<redacted-key>';
+}
+function typeOf(v) {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  return typeof v; // string/number/boolean/object/undefined
+}
+function shapeOf(v, depth = 0) {
+  const obj = asObject(v);
+  if (!obj || depth > 2) return { type: typeOf(v) };
+  const fields = {};
+  for (const k of Object.keys(obj).slice(0, 80)) {
+    const val = obj[k];
+    fields[safeKey(k)] = (val && typeof val === 'object')
+      ? shapeOf(val, depth + 1)
+      : (typeof val === 'string' && asObject(val))
+        ? { type: 'json-string', fields: shapeOf(val, depth + 1).fields }
+        : { type: typeOf(val) };
+  }
+  return { type: Array.isArray(v) ? 'array' : 'object', fields };
+}
+export async function debugMyOperatorSearchShape(deps = {}) {
+  const token = myOperatorToken(deps);
+  if (!token) {
+    return { ok: false, configured: false,
+      error: 'MyOperator API token is not configured on the server.' };
+  }
+  const now = deps.now || Date.now();
+  const fetchImpl = deps.fetchImpl || fetch;
+  const payload = { token, from: Math.floor((now - MAX_WINDOW_MS) / 1000),
+    to: Math.floor(now / 1000), log_from: 0, page_size: 5 };
+  const companyId = str(deps.companyId !== undefined ? deps.companyId
+    : process.env.MYOPERATOR_COMPANY_ID);
+  if (companyId) payload.company_id = companyId;
+  let res, body;
+  try {
+    ({ res, body } = await fetchJson(fetchImpl, SEARCH_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }, deps.timeoutMs || 10000));
+  } catch { return { ok: false, configured: true, error: 'network_error' }; }
+  if (res.status === 429) {
+    return { ok: false, configured: true, error: 'rate_limited' };
+  }
+  if (!res.ok) return { ok: false, configured: true, error: 'http_' + res.status };
+  const bErr = bodyError(body);
+  if (bErr) return { ok: false, configured: true, error: bErr };
+  const parsedBody = asObject(body) || body;
+  const data = (parsedBody && asObject(parsedBody.data))
+    ? asObject(parsedBody.data) : parsedBody;
+  const hitsRaw = (data && data.hits !== undefined) ? data.hits
+    : (parsedBody && parsedBody.hits !== undefined)
+      ? parsedBody.hits : data;
+  const hits = Array.isArray(hitsRaw) ? hitsRaw
+    : (hitsRaw && typeof hitsRaw === 'object') ? Object.values(hitsRaw)
+    : [];
+  const outcomes = { normalized: 0, no_id: 0, own_line: 0, bad_shape: 0 };
+  for (const hit of hits) {
+    const { row, reason } = normalizeSearchHitWithReason(hit);
+    if (row) outcomes.normalized += 1;
+    else outcomes[reason] = (outcomes[reason] || 0) + 1;
+  }
+  const rawTotal = (data && data.total !== undefined) ? data.total
+    : (parsedBody && parsedBody.total);
+  const total = (rawTotal && typeof rawTotal === 'object')
+    ? Number(rawTotal.value) : Number(rawTotal);
+  return { ok: true, configured: true, debug: 'shape_only_no_values',
+    total: Number.isFinite(total) ? total : null,
+    hits_on_page: hits.length, outcomes,
+    body_shape: shapeOf(parsedBody),
+    first_hit_shape: hits.length ? shapeOf(hits[0]) : null };
 }
 
 // Refresh-on-demand: fresh temporary link for a stored filename.

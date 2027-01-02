@@ -145,9 +145,11 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     'type', 'action']) || eventHint).toLowerCase().replace(/[\s-]+/g, '_');
   const direction = normalizeDirection(
     pick(p, ['direction', 'call_direction', 'call_type', 'type_of_call']), p);
-  const caller = pick(p, ['caller_number', 'caller', 'from_number', 'from',
+  const caller = pick(p, ['caller_number', 'caller', '_cr', 'cr',
+    'from_number', 'from',
     'source_number', 'cli', 'customer_number', 'customer_phone', 'phone']);
-  const callee = pick(p, ['callee_number', 'callee', 'to_number', 'to',
+  const callee = pick(p, ['callee_number', 'callee', '_cl', 'cl',
+    'to_number', 'to',
     'destination_number', 'called_number', 'customer_number',
     'customer_phone', 'phone']);
   const customerRaw = direction === 'outgoing' ? (callee || caller)
@@ -170,8 +172,9 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
   // (api/_myoperator-poll.js M2): uuid/call_id first, document _id
   // last, so webhook and polling dedupe to the same row.
   let providerCallId = str(pick(p, ['uuid', 'call_id', 'call_uuid',
-    'unique_id', 'uniqueid', '_uid', 'uid', '_cid', 'cid', 'session_id',
-    'reference_id', 'id', 'callid', '_id']));
+    'call_uid', 'unique_id', 'uniqueid', '_uid', 'uid', '_cid', 'cid',
+    'session_id', 'log_id', '_log_id', 'call_log_id', 'reference_id',
+    'id', 'callid', '_id']));
   if (!providerCallId) {
     // Deterministic fallback so provider retries still dedupe to one row.
     if (!customerPhone && !startedAt) return null;

@@ -621,6 +621,83 @@ l5 = mo.mergeCallUpdate({ ...l5Existing, recording_url: '' },
 ok(l5.recording_url.includes('first.mp3'),
   'L5 incoming link stored when none exists yet');
 
+// ---- Shape fix: string/JSON hits, _cr/_cl, call_uid/log_id, split skips -----
+r = poll.normalizeSearchHit(JSON.stringify({ _source: {
+  call_uid: 'uid-1', _cr: '9812345678', _cl: '01140000000',
+  _dir: 'incoming', _dur: 45, _st: 'answered', _fn: 'uid-1.mp3',
+  _ts: NOW / 1000 - 600, _ld: [{ _ext: '14', _an: 'Mansi Mam',
+    status: 'answered', duration: 45 }] } }));
+ok(r && r.provider_call_id === 'uid-1' && r.customer_phone === '+919812345678' &&
+   r.direction === 'incoming' && r.duration_seconds === 45 &&
+   r.recording_filename === 'uid-1.mp3' && r.agent_extension === '14',
+  'JSON-string hit + _cr/_cl/call_uid/_fn aliases normalized');
+r = poll.normalizeSearchHit({ _source: JSON.stringify({
+  log_id: 'log-9', _cr: { number: '9812345678' }, direction: 'incoming',
+  duration: 0, status: 'missed', start_time: NOW / 1000 - 300 }) });
+ok(r && r.provider_call_id === 'log-9' &&
+   r.customer_phone === '+919812345678' && r.status === 'missed',
+  'JSON-string _source + log_id + wrapped {number} caller normalized');
+r = poll.normalizeSearchHit({ data: { call: {
+  call_uid: 'nested-1', _cl: '9812345678', direction: 'outgoing',
+  duration: 20, status: 'answered', start_time: NOW / 1000 - 300 } } });
+ok(r && r.provider_call_id === 'nested-1' && r.direction === 'outgoing' &&
+   r.customer_phone === '+919812345678',
+  'nested data/call hit unwrapped recursively');
+ok(poll.normalizeSearchHitWithReason('not json').reason === 'bad_shape' &&
+   poll.normalizeSearchHitWithReason(null).reason === 'bad_shape' &&
+   poll.normalizeSearchHitWithReason(hit({ _cr: '9812345678' })).reason === 'no_id' &&
+   poll.normalizeSearchHitWithReason(hit({ call_uid: 'own-1',
+     _cr: '+91 98798 76460', direction: 'incoming' })).reason === 'own_line',
+  'skip reasons split: bad_shape / no_id / own_line');
+ok(mo.normalizeMyOperatorCall({ call_uid: 'uid-1', _cr: '9812345678' })
+    .provider_call_id === 'uid-1' &&
+   mo.normalizeMyOperatorCall({ log_id: 'log-9', _cr: '9812345678' })
+    .provider_call_id === 'log-9',
+  'webhook normalizer shares call_uid/log_id dedupe precedence');
+
+poll._resetPollStateForTests();
+const dbShape = makeSb();
+out = await poll.pollMyOperatorCalls({ token: TOKEN, sbImpl: dbShape.sbImpl,
+  now: NOW, users: USERS, recordingFilenameColumn: true,
+  fetchImpl: async (url) => url.includes('/search')
+    ? resp({ data: { total: 4, hits: [
+        hit({ call_uid: 'ok-1', _cr: '9812345678', direction: 'incoming',
+          duration: 10, status: 'answered', start_time: NOW / 1000 - 600 }),
+        hit({ _cr: '9812345678', direction: 'incoming' }),
+        hit({ call_uid: 'own-2', _cr: '+91 98798 76460',
+          direction: 'incoming' }),
+        'garbage-hit',
+      ] } })
+    : resp({ data: [] }) });
+ok(out.ok && out.inserted === 1 && out.skipped_no_id === 1 &&
+   out.skipped_own_line === 1 && out.skipped_bad_shape === 1 &&
+   out.skipped_total === 3,
+  'poll result splits skipped counters (no_id/own_line/bad_shape)');
+
+// Shape debug: field names/types only, no values anywhere.
+let shapeBody = null;
+const shape = await poll.debugMyOperatorSearchShape({ token: TOKEN, now: NOW,
+  fetchImpl: async (url, options) => { shapeBody = JSON.parse(options.body);
+    return resp({ status: 'success', data: { total: 32, hits: [
+      { _id: 'secret-doc-id', _source: { call_uid: 'secret-call-id',
+        _cr: '9812345678', customer_name: 'Private Person',
+        _ld: [{ extension: '14', name: 'Agent Private' }],
+        'bad key with value 9812345678': 'x' } },
+    ] } }); } });
+const shapeJson = JSON.stringify(shape);
+ok(shape.ok && shape.total === 32 && shape.hits_on_page === 1 &&
+   shape.outcomes.normalized === 1 && shapeBody.page_size === 5,
+  'shape debug bounded page, outcome counted');
+ok(!shapeJson.includes('9812345678') && !shapeJson.includes('Private') &&
+   !shapeJson.includes('secret-call-id') && !shapeJson.includes(TOKEN) &&
+   shapeJson.includes('call_uid') && shapeJson.includes('_cr') &&
+   shapeJson.includes('<redacted-key>'),
+  'shape debug returns names/types only, values/token never leak');
+const shapeNoToken = await poll.debugMyOperatorSearchShape({ token: '',
+  fetchImpl: async () => { throw new Error('must not fetch'); } });
+ok(!shapeNoToken.ok && shapeNoToken.configured === false,
+  'shape debug fails closed without token, provider not called');
+
 // ---- Static guards --------------------------------------------------------------
 const apiFiles = readdirSync(new URL('../api/', import.meta.url))
   .filter(f => f.endsWith('.js') && !f.startsWith('_'));
@@ -643,6 +720,10 @@ ok(!index.includes(personal) && !sharedPattern.test(index),
 const remindersSrc = readFileSync(
   new URL('../api/reminders.js', import.meta.url), 'utf8');
 const dbSrc = readFileSync(new URL('../api/db.js', import.meta.url), 'utf8');
+ok(remindersSrc.includes("req.query.debug === 'shape'") &&
+   remindersSrc.indexOf('secretMatches(token') <
+     remindersSrc.indexOf("req.query.debug === 'shape'"),
+  'shape debug route sits behind cron-secret check');
 ok(remindersSrc.includes('skipThrottle: true') &&
    !remindersSrc.includes('force: true'),
   'M1 reminders backfill uses skipThrottle, never force');
