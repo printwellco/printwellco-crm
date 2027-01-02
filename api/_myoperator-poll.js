@@ -65,6 +65,7 @@
 // Pagination: page_size 100, bounded pages (5 regular = 500 calls,
 // 20 for backfill); if total exceeds the bound the result says
 // truncated:true instead of pretending completeness.
+import crypto from 'node:crypto';
 import { sb, canonicalPhone } from './_lib.js';
 import { parseCallTime, parseDurationSeconds, mergeCallUpdate,
   ingestNormalizedMyOperatorCall, loadMyOperatorUsers } from './_myoperator.js';
@@ -131,6 +132,18 @@ function pick(p, keys) {
   }
   return '';
 }
+// Explicit talk duration incl. 0: present means provider stated it, so
+// ring time (end-start) must never overwrite it (missed-call High fix).
+function explicitDuration(p, keys) {
+  for (const k of keys) {
+    if (p && p[k] !== undefined && p[k] !== null) {
+      const v = scalar(p[k]);
+      if (str(v) !== '') return { present: true,
+        value: parseDurationSeconds(v) };
+    }
+  }
+  return { present: false, value: 0 };
+}
 // A hit (or its _source) may be a JSON string, or nested under
 // data/call/log/details. Parse/unwrap defensively, bounded depth.
 function asObject(v, depth = 0) {
@@ -173,7 +186,7 @@ export function myOperatorPollConfigured(deps = {}) {
 function legList(src) {
   // Direct access: pick() scalar-unwraps and would destroy the array.
   let raw = '';
-  for (const k of ['_ld', 'ld', 'leg_details', 'legs', 'legdetails',
+  for (const k of ['_ld', 'ld', 'leg_details', 'log_details', 'legs', 'legdetails',
                    '_legs', 'call_legs']) {
     if (src && src[k] !== undefined && src[k] !== null && src[k] !== '') {
       raw = src[k]; break;
@@ -192,17 +205,25 @@ function legList(src) {
   return [];
 }
 function legAgent(leg) {
+  // Real search shape: log_details[].received_by / transfered_to carry
+  // the handler — a short numeric value is an extension, else a name.
+  const receivedBy = str(pick(leg, ['received_by', 'transfered_to',
+    'transferred_to']));
+  const receivedExt = /^\d{1,6}$/.test(receivedBy) ? receivedBy : '';
   return {
-    name: str(pick(leg, ['agent_name', 'name', 'executive_name', 'user_name',
-      '_an', 'an', 'agent'])).slice(0, 120),
+    name: (str(pick(leg, ['agent_name', 'name', 'executive_name', 'user_name',
+      '_an', 'an', 'agent'])) || (receivedExt ? '' : receivedBy)).slice(0, 120),
     email: str(pick(leg, ['agent_email', 'email', 'executive_email',
       'user_email', '_ae', 'ae'])).toLowerCase().slice(0, 200),
-    extension: str(pick(leg, ['agent_extension', 'extension', 'ext',
-      '_ext', 'agent_ext', 'executive_extension'])).slice(0, 40),
-    duration: parseDurationSeconds(pick(leg, ['duration', 'duration_seconds',
-      'talk_time', 'billsec', '_dur', 'dur'])),
+    extension: (str(pick(leg, ['agent_extension', 'extension', 'ext',
+      '_ext', 'agent_ext', 'executive_extension', '_did'])) ||
+      receivedExt).slice(0, 40),
+    duration: explicitDuration(leg, ['duration', 'duration_seconds',
+      'talk_time', 'billsec', '_dur', 'dur']).value,
+    durationPresent: explicitDuration(leg, ['duration',
+      'duration_seconds', 'talk_time', 'billsec', '_dur', 'dur']).present,
     status: str(pick(leg, ['status', 'call_status', '_st', 'st',
-      'leg_status'])).toLowerCase(),
+      'leg_status', 'action', '_rst'])).toLowerCase(),
   };
 }
 function bestLeg(src) {
@@ -223,14 +244,19 @@ function dispositionText(src) {
   if (dsp && typeof dsp === 'object') {
     dsp = pick(dsp, ['name', 'value', 'disposition', 'label', 'title']);
   }
-  const comment = str(pick(src, ['comments', 'comment', '_comments', '_cm',
-    'cm', 'notes', 'remark', 'remarks']));
+  const commentRaw = src && (src.comments !== undefined ? src.comments
+    : src.comment !== undefined ? src.comment : '');
+  const comment = (Array.isArray(commentRaw)
+    ? commentRaw.map(x => str(scalar(x))).filter(Boolean).join('; ')
+    : str(pick(src, ['comments', 'comment', '_comments', '_cm',
+        'cm', 'notes', 'remark', 'remarks']))).slice(0, 300);
   const parts = [str(dsp), comment].filter(Boolean);
   return [...new Set(parts)].join(' — ').slice(0, 300);
 }
 function directionOf(src) {
   const raw = str(pick(src, ['direction', '_dir', 'dir', 'call_direction',
-    'call_type', '_type', 'type_of_call', '_d', 'call_dir'])).toLowerCase();
+    'call_type', '_type', 'type_of_call', '_d', 'call_dir', 'type',
+    'event'])).toLowerCase();
   if (['in', 'inbound', 'incoming', 'received', '1'].includes(raw) ||
       /inbound|incoming/.test(raw)) return 'incoming';
   if (['out', 'outbound', 'outgoing', 'dialled', 'dialed', '2'].includes(raw) ||
@@ -250,6 +276,11 @@ function statusOf(src, duration) {
   if (/ring|in.?progress|ongoing|incall|in_call|started/.test(raw)) return 'ringing';
   if (duration > 0 || /answer|connect|complete|success|ended|hangup/.test(raw)) {
     return duration > 0 ? 'answered' : 'completed';
+  }
+  // Real search shape: numeric status/event with zero talk time is a
+  // finished unanswered call, not ringing forever.
+  if (/^\d+$/.test(raw) || /^\d+$/.test(str(pick(src, ['event'])))) {
+    return 'missed';
   }
   return 'unknown';
 }
@@ -281,10 +312,9 @@ export function normalizeSearchHitWithReason(hit) {
     if (providerCallId) break;
   }
   providerCallId = providerCallId.slice(0, 200);
-  if (!providerCallId) return { row: null, reason: 'no_id' };
   const direction = directionOf(src);
   // Short provider names: _cr = caller, _cl = callee (search _source).
-  const caller = pick(src, ['caller_number', 'caller', '_cr', 'cr',
+  const caller = pick(src, ['caller_number', 'caller_number_raw', 'caller', '_cr', 'cr',
     'from_number', 'from', '_from', 'source_number', 'src', '_src',
     'cli', '_cli', 'customer_number', 'customer_phone', 'phone']);
   const callee = pick(src, ['callee_number', 'callee', '_cl', 'cl',
@@ -313,22 +343,38 @@ export function normalizeSearchHitWithReason(hit) {
     'call_start_time', '_ts', 'ts', 'timestamp', 'created_at', 'call_time',
     'date_time', '_stime', 'stime', 'start', 'time', '_ct', 'call_date',
     'date', '_date', 'ring_time', 'initiated_at']));
+  if (!providerCallId) {
+    // Real search _source has NO canonical id field (candidates
+    // allcaller_id/_ri/_ji/_cri/_ivid have unverified semantics — never
+    // guess one as unique). Deterministic composite, IDENTICAL formula
+    // to the webhook fallback, so re-syncs and webhook retries dedupe
+    // to one row. Requires customer + start time; else honest no_id.
+    if (!customerPhone || !startedAt) return { row: null, reason: 'no_id' };
+    providerCallId = 'fallback-' + crypto.createHash('sha256')
+      .update([customerPhone, startedAt, direction].join('|'))
+      .digest('hex').slice(0, 32);
+  }
   const endedAt = parseCallTime(pick(src, ['end_time', 'ended_at',
     'call_end_time', 'hangup_time', 'completed_at', '_etime', 'etime',
     'end', '_et', 'hangup_at', 'disconnected_at']));
-  let duration = parseDurationSeconds(pick(src, ['duration_seconds',
+  const topDuration = explicitDuration(src, ['duration_seconds',
     'duration', 'call_duration', 'talk_time', 'billsec', '_billsec',
-    'duration_sec', '_dur', 'dur', '_bs', 'talk_duration',
-    'conversation_duration', 'answered_duration']));
-  if (!duration && leg) duration = leg.duration;
-  if (!duration && startedAt && endedAt) {
+    'duration_sec', 'seconds', '_dur', 'dur', '_bs', 'talk_duration',
+    'conversation_duration', 'answered_duration']);
+  let duration = topDuration.value;
+  const explicitZero = (topDuration.present && duration === 0) ||
+    (!topDuration.present && !!(leg && leg.durationPresent &&
+      leg.duration === 0));
+  if (!topDuration.present && leg) duration = leg.duration;
+  if (!topDuration.present && !(leg && leg.durationPresent) &&
+      startedAt && endedAt) {
     duration = Math.max(0, Math.round(
       (Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
   }
   const recordingRaw = str(pick(src, ['filename', '_filename',
     'recording_filename', 'recording_file', 'file', '_file', '_fn',
     '_rec', 'rec_file', 'audio_file', 'voice_file']));
-  const recordingUrlRaw = str(pick(src, ['recording_url', 'recording_link',
+  const recordingUrlRaw = str(pick(src, ['fileurl', 'file_url', 'recording_url', 'recording_link',
     'call_recording_url', 'audio_url', 'recording', '_recording_url']));
   const recordingUrl = /^https:\/\/[^\s]+$/i.test(recordingUrlRaw)
     ? recordingUrlRaw.slice(0, 1000) : '';
@@ -348,7 +394,23 @@ export function normalizeSearchHitWithReason(hit) {
     agent_email: agentEmailRaw.includes('@') ? agentEmailRaw : '',
     agent_extension: agentExtension,
     agent_locked: false,
-    status: statusOf(src, duration),
+    status: (() => {
+      // Missed precedence: explicit zero talk + leg/top missed status
+      // is missed even if other fields suggest answered/completed.
+      const topRaw = str(pick(src, ['call_status', 'status', '_st', 'st',
+        '_status', 'result', 'outcome', '_cs'])).toLowerCase();
+      if (explicitZero && (/miss|no.?answer|unanswer|abandon/.test(topRaw) ||
+          (leg && /miss|no.?answer|unanswer|abandon/.test(leg.status)) ||
+          pick(src, ['_missed', 'missed', 'is_missed']) === true ||
+          str(pick(src, ['_missed', 'missed', 'is_missed'])) === '1')) {
+        return 'missed';
+      }
+      const st = statusOf(src, duration);
+      if (st !== 'unknown' || !leg) return st;
+      if (/miss|no.?answer|unanswer|abandon/.test(leg.status)) return 'missed';
+      if (/busy/.test(leg.status)) return 'busy';
+      if (/fail|reject|declin|cancel/.test(leg.status)) return 'failed';
+      return duration > 0 ? 'answered' : st; })(),
     disposition: dispositionText(src),
     started_at: startedAt,
     ended_at: endedAt,
@@ -357,7 +419,7 @@ export function normalizeSearchHitWithReason(hit) {
     recording_filename: recordingFilename,
     routing_source: 'MyOperator',
     routing_order: [],
-    department: detectDepartment(str(pick(src, ['department', 'queue',
+    department: detectDepartment(str(pick(src, ['department_name', 'department', 'queue',
       '_dept', 'dept', 'ivr_option', '_q', '_ivr'])) + ' ' +
       dispositionText(src)),
   }, reason: '' };

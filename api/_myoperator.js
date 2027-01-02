@@ -80,6 +80,15 @@ function pick(p, keys) {
   }
   return '';
 }
+// Explicit talk duration incl. 0 (missed-call High fix, same as polling).
+function explicitDuration(p, keys) {
+  for (const k of keys) {
+    if (p && p[k] !== undefined && p[k] !== null && str(p[k]) !== '') {
+      return { present: true, value: parseDurationSeconds(p[k]) };
+    }
+  }
+  return { present: false, value: 0 };
+}
 export function parseCallTime(v) {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number' || /^\d{10,13}$/.test(str(v))) {
@@ -117,10 +126,12 @@ function normalizeDirection(v, p) {
   if (pick(p, ['caller_number', 'caller', 'from_number'])) return 'incoming';
   return 'unknown';
 }
-function normalizeStatus(p, eventType, duration) {
+function normalizeStatus(p, eventType, duration, legStatus = '', explicitZero = false) {
   const raw = str(pick(p, ['call_status', 'status', 'disposition_status',
     'call_disposition', 'result', 'outcome'])).toLowerCase();
   if (/miss|no.?answer|unanswered|not.?answered|abandon/.test(raw)) return 'missed';
+  if (explicitZero && /miss|no.?answer|unanswered|not.?answered|abandon/
+      .test(str(legStatus).toLowerCase())) return 'missed';
   if (/busy/.test(raw)) return 'busy';
   if (/fail|error|reject|declin|cancel/.test(raw)) return 'failed';
   if (/ring|in.?progress|ongoing|incall|in_call|started/.test(raw) ||
@@ -145,7 +156,7 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     'type', 'action']) || eventHint).toLowerCase().replace(/[\s-]+/g, '_');
   const direction = normalizeDirection(
     pick(p, ['direction', 'call_direction', 'call_type', 'type_of_call']), p);
-  const caller = pick(p, ['caller_number', 'caller', '_cr', 'cr',
+  const caller = pick(p, ['caller_number', 'caller_number_raw', 'caller', '_cr', 'cr',
     'from_number', 'from',
     'source_number', 'cli', 'customer_number', 'customer_phone', 'phone']);
   const callee = pick(p, ['callee_number', 'callee', '_cl', 'cl',
@@ -162,9 +173,19 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     'call_time', 'date_time']));
   const endedAt = parseCallTime(pick(p, ['end_time', 'ended_at',
     'call_end_time', 'endtime', 'hangup_time', 'completed_at']));
-  let duration = parseDurationSeconds(pick(p, ['duration_seconds',
-    'duration', 'call_duration', 'talk_time', 'billsec', 'duration_sec']));
-  if (!duration && startedAt && endedAt) {
+  const topDuration = explicitDuration(p, ['duration_seconds',
+    'duration', 'call_duration', 'talk_time', 'billsec', 'duration_sec',
+    'seconds']);
+  let duration = topDuration.value;
+  const earlyLegs = Array.isArray(p.log_details) ? p.log_details
+    : Array.isArray(p._ld) ? p._ld : [];
+  const legDuration = earlyLegs.filter(x => x && typeof x === 'object')
+    .map(x => explicitDuration(x, ['duration', 'duration_seconds',
+      'talk_time', 'billsec'])).find(x => x.present);
+  const explicitZero = (topDuration.present && duration === 0) ||
+    (!topDuration.present && !!(legDuration && legDuration.value === 0));
+  if (!topDuration.present && legDuration) duration = legDuration.value;
+  if (!topDuration.present && !legDuration && startedAt && endedAt) {
     duration = Math.max(0, Math.round(
       (Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
   }
@@ -182,12 +203,24 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
       .update([customerPhone, startedAt || '', direction].join('|'))
       .digest('hex').slice(0, 32);
   }
-  const agentName = str(pick(p, ['agent_name', 'agent', 'executive_name',
-    'user_name', 'handled_by', 'answered_by', 'employee_name'])).slice(0, 120);
+  const legs = Array.isArray(p.log_details) ? p.log_details
+    : Array.isArray(p._ld) ? p._ld : [];
+  const leg = legs.filter(x => x && typeof x === 'object')
+    .sort((a, b) => parseDurationSeconds(b.duration) -
+      parseDurationSeconds(a.duration))[0] || {};
+  const receivedBy = str(pick(leg, ['received_by', 'transfered_to',
+    'transferred_to']));
+  const receivedExt = /^\d{1,6}$/.test(receivedBy) ? receivedBy : '';
+  const agentName = (str(pick(p, ['agent_name', 'agent', 'executive_name',
+    'user_name', 'handled_by', 'answered_by', 'employee_name', '_an'])) ||
+    str(pick(leg, ['_an', 'agent_name', 'name'])) ||
+    (receivedExt ? '' : receivedBy)).slice(0, 120);
   const agentEmail = str(pick(p, ['agent_email', 'executive_email',
     'user_email', 'email'])).toLowerCase().slice(0, 200);
-  const agentExtension = str(pick(p, ['agent_extension', 'extension',
-    'ext', 'agent_ext', 'executive_extension'])).slice(0, 40);
+  const agentExtension = (str(pick(p, ['agent_extension', 'extension',
+    'ext', 'agent_ext', 'executive_extension'])) ||
+    str(pick(leg, ['extension', 'ext', '_ext', '_did'])) ||
+    receivedExt).slice(0, 40);
   return {
     provider: 'myoperator',
     provider_call_id: providerCallId.slice(0, 200),
@@ -201,13 +234,15 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
     agent_email: agentEmail.includes('@') ? agentEmail : '',
     agent_extension: agentExtension,
     agent_locked: false,
-    status: normalizeStatus(p, eventType, duration),
+    status: normalizeStatus(p, eventType, duration,
+      str(pick(leg, ['status', 'call_status', 'action', '_rst'])),
+      explicitZero),
     disposition: str(pick(p, ['disposition', 'call_disposition',
-      'disposition_name', 'wrap_up', 'notes'])).slice(0, 300),
+      'disposition_name', 'wrap_up', 'comments', 'comment', 'notes'])).slice(0, 300),
     started_at: startedAt,
     ended_at: endedAt,
     duration_seconds: duration,
-    recording_url: httpsUrl(pick(p, ['recording_url',
+    recording_url: httpsUrl(pick(p, ['fileurl', 'file_url', 'recording_url',
       'call_recording_url', 'recording_link', 'audio_url'])),
     // Provider recording filename (API polling refreshes a temporary
     // link from it). A non-URL 'recording' value is the filename.
@@ -217,7 +252,7 @@ export function normalizeMyOperatorCall(payload, eventHint = '') {
         ? '' : pick(p, ['recording']))).slice(0, 300),
     routing_source: 'MyOperator',
     routing_order: [],
-    department: detectDepartment(str(pick(p, ['department', 'queue',
+    department: detectDepartment(str(pick(p, ['department_name', 'department', 'queue',
       'ivr_option', 'disposition', 'notes']))),
   };
 }

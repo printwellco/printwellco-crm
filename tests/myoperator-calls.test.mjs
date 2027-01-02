@@ -62,6 +62,19 @@ ok(mo.normalizeMyOperatorCall({}) === null, 'empty payload rejected');
 c = mo.normalizeMyOperatorCall({ call_id: 'm1', status: 'No Answer',
   caller_number: '9812345678' });
 ok(c.status === 'missed', 'no-answer maps to missed');
+// Architect High regression (webhook): ring 30s, explicit 0, leg missed.
+c = mo.normalizeMyOperatorCall({ call_id: 'ring30', type: 1,
+  caller_number: '9812345678', duration: 0, seconds: 0, status: 1,
+  start_time: '2027-01-02 10:00:00', end_time: '2027-01-02 10:00:30',
+  log_details: [{ received_by: '14', _did: '14', status: 'missed',
+    duration: 0, action: 'ring' }] });
+ok(c.status === 'missed' && c.duration_seconds === 0,
+  'webhook ring-30s explicit-zero missed, duration stays 0');
+c = mo.normalizeMyOperatorCall({ call_id: 'derive60',
+  caller_number: '9812345678', status: 'answered',
+  start_time: '2027-01-02 10:10:00', end_time: '2027-01-02 10:11:00' });
+ok(c.duration_seconds === 60 && c.status === 'answered',
+  'webhook absent duration still derives end-start');
 
 // ---- Dedupe / merge -------------------------------------------------------
 const incall = mo.normalizeMyOperatorCall({ event_type: 'incall',

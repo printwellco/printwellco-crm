@@ -698,6 +698,149 @@ const shapeNoToken = await poll.debugMyOperatorSearchShape({ token: '',
 ok(!shapeNoToken.ok && shapeNoToken.configured === false,
   'shape debug fails closed without token, provider not called');
 
+
+// ---- Real search shape (2027-01-02 live debug field names) -----------------
+// _source: allcaller_id,caller_number,caller_number_raw,start_time,end_time,
+// duration,seconds,type,event,filename,fileurl,status,department_name,
+// comments,log_details[{received_by,transfered_to,status,duration,action}],
+// _an,_ri,_ji,_cri,_ivid. No canonical id -> composite fallback dedupe.
+const realHit = (over = {}) => ({ _index: 'calls', _type: '_doc',
+  user_id: 'provider-user-uuid', _score: 1, _source: {
+    allcaller_id: 'ac-1', source: 'heyo', company_id: 'co-1',
+    caller_number_raw: '09812345678', _cm: '', caller_number: '9812345678',
+    country: 'IN', state: 'Delhi', synced_time: NOW / 1000,
+    start_time: '2027-01-02 16:00:00', _ms: 0, seconds: 125,
+    end_time: '2027-01-02 16:02:05', duration: 125, _drm: '',
+    type: 1, event: 1, filename: 'real-rec-1.mp3',
+    fileurl: 'https://recordings.example.com/real-rec-1.mp3?sig=a',
+    _ns: '', status: 1, department_name: 'Hoodies', department_id: 7,
+    additional_parameters: {}, comments: ['Asked hoodie rates'],
+    log_details: [
+      { _an: 'Print Well Service', _wr: '', _rst: '', _ds: '', _did: '11',
+        received_by: '11', transfered_to: '', status: 'no answer',
+        start_time: '2027-01-02 16:00:00', end_time: '2027-01-02 16:00:20',
+        duration: 0, action: 'ring' },
+      { _an: 'Mansi Mam', _wr: '', _rst: '', _ds: '', _did: '14',
+        received_by: 'Mansi Mam', transfered_to: '', status: 'answered',
+        start_time: '2027-01-02 16:00:20', end_time: '2027-01-02 16:02:05',
+        duration: 125, action: 'answer' },
+    ],
+    _an: 'Mansi Mam', _us: '', _tc: '', _ri: 'ri-1', _ji: 'ji-1',
+    _ivid: 'iv-1', _cri: 'cri-1', _rv: '', ...over } });
+r = poll.normalizeSearchHit(realHit());
+ok(r && r.provider_call_id.startsWith('fallback-') &&
+   r.customer_phone === '+919812345678' && r.direction === 'incoming' &&
+   r.status === 'answered' && r.duration_seconds === 125 &&
+   r.agent_name === 'Mansi Mam' && r.agent_extension === '14' &&
+   r.recording_filename === 'real-rec-1.mp3' &&
+   r.recording_url.includes('real-rec-1.mp3') &&
+   r.disposition.includes('Asked hoodie rates'),
+  'real search shape normalized (composite id, log_details, fileurl)');
+ok(poll.normalizeSearchHit(realHit()).provider_call_id ===
+   r.provider_call_id &&
+   poll.normalizeSearchHit(realHit({ start_time: '2027-01-02 17:00:00' }))
+     .provider_call_id !== r.provider_call_id,
+  'composite id stable on re-sync, distinct per call time');
+ok(mo.normalizeMyOperatorCall({ caller_number: '9812345678', type: 1,
+    start_time: '2027-01-02 16:00:00', duration: 125,
+    filename: 'real-rec-1.mp3',
+    log_details: [{ received_by: 'Mansi Mam', _did: '14',
+      status: 'answered', duration: 125 }] }).provider_call_id ===
+   r.provider_call_id,
+  'webhook fallback id matches polling composite (one dedupe row)');
+r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 2,
+  filename: '', fileurl: '', _an: '', comments: '',
+  start_time: '2027-01-02 16:10:00',
+  log_details: [{ received_by: '11', _did: '11', status: 'no answer',
+    duration: 0, action: 'ring' }] }));
+ok(r && r.status === 'missed' && r.agent_extension === '11' &&
+   r.agent_name === '',
+  'real missed shape: numeric status, pool extension, no fake agent name');
+ok(poll.normalizeSearchHitWithReason(realHit({ caller_number: '',
+    caller_number_raw: '', start_time: '' })).reason === 'no_id',
+  'real shape without customer/start still honest no_id');
+// Architect High regression: ring 30s, explicit duration/seconds 0,
+// leg missed -> missed + duration 0 (never ring time as talk time).
+r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 1,
+  filename: '', fileurl: '', _an: '', comments: '',
+  start_time: '2027-01-02 10:00:00', end_time: '2027-01-02 10:00:30',
+  log_details: [{ received_by: '14', _did: '14', status: 'missed',
+    start_time: '2027-01-02 10:00:00', end_time: '2027-01-02 10:00:30',
+    duration: 0, action: 'ring' }] }));
+ok(r && r.status === 'missed' && r.duration_seconds === 0,
+  'ring-30s explicit-zero missed, duration stays 0');
+// Pool/claimable path for that missed shape on ext 11.
+r = poll.normalizeSearchHit(realHit({ duration: 0, seconds: 0, status: 1,
+  filename: '', fileurl: '', _an: '', comments: '',
+  start_time: '2027-01-02 10:05:00', end_time: '2027-01-02 10:05:30',
+  log_details: [{ received_by: '11', _did: '11', status: 'missed',
+    duration: 0, action: 'ring' }] }));
+ok(r && r.status === 'missed' && r.duration_seconds === 0 &&
+   r.agent_extension === '11' && !r.agent_locked,
+  'ring-30s missed on pool ext stays claimable (unlocked)');
+// Absent duration still derives from start/end (answered inference kept).
+r = poll.normalizeSearchHit(realHit({ duration: '', seconds: '',
+  status: 'answered', start_time: '2027-01-02 10:10:00',
+  end_time: '2027-01-02 10:11:00', log_details: [] }));
+ok(r && r.duration_seconds === 60 && r.status === 'answered',
+  'absent duration still derives end-start');
+
+// Full poll twice with real shape: insert then dedupe, scope + recording.
+poll._resetPollStateForTests();
+const dbReal = makeSb();
+const realFetch = async (url) => url.includes('/search')
+  ? resp({ status: 'success', data: { total: 3, hits: [
+      realHit(),
+      realHit({ caller_number: '9812345679', duration: 0, seconds: 0,
+        status: 2, filename: '', fileurl: '', _an: '', comments: '',
+        start_time: '2027-01-02 16:10:00',
+        log_details: [{ received_by: '11', _did: '11',
+          status: 'no answer', duration: 0 }] }),
+      realHit({ caller_number: '9812345680', _an: 'Srikant Pw',
+        start_time: '2027-01-02 16:20:00', filename: 'real-rec-3.mp3',
+        fileurl: '',
+        log_details: [{ received_by: 'Srikant Pw', _did: '13',
+          status: 'answered', duration: 60 }] }),
+    ] } })
+  : url.includes('/recordings/link')
+    ? resp({ status: 'success',
+        data: { url: 'https://recordings.example.com/fresh.mp3?sig=b' } })
+    : resp({ status: 'success', data: [] });
+out = await poll.pollMyOperatorCalls({ token: TOKEN, sbImpl: dbReal.sbImpl,
+  now: NOW, users: USERS, poolExtensions: '11',
+  recordingFilenameColumn: true, fetchImpl: realFetch });
+ok(out.ok && out.inserted === 3 && out.skipped_no_id === 0 &&
+   dbReal.calls.length === 3,
+  'real-shape poll inserts all 3 (was 0/32 live)');
+poll._resetPollStateForTests();
+out = await poll.pollMyOperatorCalls({ token: TOKEN, sbImpl: dbReal.sbImpl,
+  now: NOW + 120000, users: USERS, poolExtensions: '11',
+  recordingFilenameColumn: true, fetchImpl: realFetch });
+ok(out.ok && out.inserted === 0 && out.deduped === 3 &&
+   dbReal.calls.length === 3,
+  'real-shape re-sync dedupes, no duplicate rows');
+const mansiCall = dbReal.calls.find(c => c.agent === 'Mansi');
+const poolCall = dbReal.calls.find(c => c.status === 'missed');
+const srikantCall = dbReal.calls.find(c => c.agent_extension === '13');
+ok(mansiCall && mansiCall.agent_locked === true &&
+   poolCall && !poolCall.agent && !poolCall.agent_name &&
+   srikantCall && !srikantCall.agent,
+  'mapping: Mansi locked, ext11 pool cleared, ext13 unmapped admin-only');
+const scopeFor = (name, ext) => mo.scopeCallsForSession(dbReal.calls,
+  { role: 'Agent', name }, { name, extension: ext, emails: [], names: [name] });
+ok(scopeFor('Mansi', '14').some(c => c.id === mansiCall.id) &&
+   !scopeFor('Gagan', '12').some(c => c.id === mansiCall.id) &&
+   scopeFor('Gagan', '12').some(c => c.id === poolCall.id) &&
+   !scopeFor('Mansi', '14').some(c => c.id === srikantCall.id) &&
+   mo.scopeCallsForSession(dbReal.calls, { role: 'Admin', name: 'Tarun' })
+     .length === 3,
+  'scope: locked owner only, pool claimable, unknown admin-only');
+const refresh = await poll.refreshRecordingLink(
+  { id: mansiCall.id, recording_filename: mansiCall.recording_filename },
+  { token: TOKEN, sbImpl: dbReal.sbImpl, fetchImpl: realFetch });
+ok(refresh.status === 200 && refresh.json.url.includes('fresh.mp3'),
+  'recording refresh-on-demand returns fresh temporary link');
+
 // ---- Static guards --------------------------------------------------------------
 const apiFiles = readdirSync(new URL('../api/', import.meta.url))
   .filter(f => f.endsWith('.js') && !f.startsWith('_'));
